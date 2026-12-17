@@ -44,6 +44,104 @@ VIEW = {
 }
 TERMINAL = {"COMPLETED", "FAILED", "TIMEOUT", "CANCELLED", "EXPIRED"}
 
+# ── Level 1 (tool spec T20; lane S2): every row by page, and what is left of the meter ──────────────────────────
+#
+# The envelope carries the head of a ranking (at most 50 rows) and this text lists 25 of them; nothing read the
+# rest. With the capability ``screens`` a run's rows are read by page from keel-api's ``…/rows`` (25 a page, a total
+# and a cursor), and the answer says what is left of the meter. Off, nothing here runs and every answer is today's.
+
+SCREENS_CAPABILITY = "screens"
+#: The one new input, declared as lane D1's switch reads it (``handoffs/D1.md`` §4).
+CURSOR = {
+    "type": "string",
+    "description": (
+        # Q-10710: shortened (no fact cut) to make room for keel_screener_run's level 1 `name` on the same lists.
+        "The next page (25 rows): the last answer's `next_cursor`, same subject, ranked_by, order and view; "
+        "omitted, the first page."
+    ),
+    "x-level1": SCREENS_CAPABILITY,
+}
+ROWS_SCHEMA = "keel.screener.rows/1"
+
+
+def paged_properties():
+    """The level 1 input of ``keel_screener_view``: ``cursor``. Lane D1's adapters publish it only while the
+    caller's service lists ``screens``, and refuse it otherwise; the marker is never published."""
+    return {"cursor": dict(CURSOR)}
+
+
+def rows_on():
+    """Whether this caller's rows are read by page: level 1 is on and the caller's service lists ``screens``."""
+    from ._toolsets import level1_on
+
+    return level1_on(SCREENS_CAPABILITY)
+
+
+def read_rows(envelope, args, ctx):
+    """One page of the result's rows and the meter, or ``None`` while level 1 is off for this caller.
+
+    A completed run of the caller's: keel-api's ``GET /v1/result-runs/{run}/rows`` under the same ``ranked_by``,
+    ``order`` and ``view`` the envelope was read with, so the page's rows are the envelope's rows continued. No
+    completed result yet: the meter alone. A shared screen: ``None``, today's answer (keel-api serves no
+    ``…/rows`` for a share: its snapshot holds only what the envelope carries), and a ``cursor`` with one is
+    refused in words.
+    """
+    if not rows_on():
+        return None
+    client = ctx.get_client()
+    if envelope.get("completed") is None:
+        answer = client.get("/v1/screener-meter")
+        return {"meter": answer.get("meter") if isinstance(answer, dict) else None}
+    if args.get("share_id"):
+        if args.get("cursor") is not None:
+            invalid("A shared screen's rows are not paged: its answer lists what the share holds.")
+        return None
+    run = envelope.get("run") or {}
+    rid = run.get("run_id") or run.get("result_run_id")
+    if not rid:
+        return None
+    params = {
+        key: args[key]
+        for key in ("cursor", "ranked_by", "order", "view")
+        if args.get(key) is not None
+    }
+    if isinstance(params.get("view"), dict):
+        params["view"] = json.dumps(params["view"], separators=(",", ":"))
+    page = client.get(f"/v1/result-runs/{seg(rid)}/rows", **params)
+    if not isinstance(page, dict) or page.get("schema") != ROWS_SCHEMA:
+        raise KeelError("The rows answer has an unsupported schema.", error_code="invalid_response")
+    return page
+
+
+def meter_line(blocks):
+    """``Backtests: 1,998 of 2,000 left.`` for each unit the service served, or None. The counts are the
+    service's; a unit with no limit is left out (there is no allowance to state)."""
+    parts = []
+    for block in blocks if isinstance(blocks, list) else []:
+        if not isinstance(block, dict) or block.get("unlimited"):
+            continue
+        remaining, limit = _count(block.get("remaining")), _count(block.get("limit"))
+        if remaining is None or limit is None:
+            continue
+        label = str(block.get("label") or block.get("unit") or "").strip()
+        if label:
+            parts.append(f"{label[:1].upper()}{label[1:]}: {remaining:,} of {limit:,} left")
+    return "; ".join(parts) + "." if parts else None
+
+
+def page_line(page, rid=None, ctx_words="Rows"):
+    """``Rows 26 to 50 of 120. Next page: keel_screener_view with run_id="res_…" and cursor="…".`` for a page
+    that was read. The next call names the run, so it reads the same result whichever tool returned the page."""
+    shown = len(page["rows"])
+    if not shown:
+        return f"No rows on this page (of {page['total']})."
+    first = page["offset"] + 1
+    line = f"{ctx_words} {first} to {page['offset'] + shown} of {page['total']}."
+    if page.get("next_cursor"):
+        subject = f'run_id="{rid}" and ' if rid else ""
+        line += f' Next page: keel_screener_view with {subject}cursor="{page["next_cursor"]}".'
+    return line
+
 
 def invalid(message):
     raise KeelError(message, error_code="invalid_arguments", exit_code=2)
@@ -58,7 +156,10 @@ def read_envelope(args, ctx):
     elif args.get("strategy_id"):
         path = f"/v1/screeners/{seg(args['strategy_id'])}/envelope"
     elif args.get("share_id"):
-        path = f"/v1/screener-shares/{seg(args['share_id'])}/envelope"
+        from ._share_ref import share_argument
+
+        # A share link is read as its id while level 1 is on (T14); a bare id, every call today, is untouched.
+        path = f"/v1/screener-shares/{seg(share_argument(args['share_id']))}/envelope"
     else:
         path = "/v1/result-runs/latest/envelope"
     params = {
@@ -362,7 +463,12 @@ def view_source_text(block):
     return f"{head}\n```python\n{source}\n```"
 
 
-def build_result(envelope, ctx, *, size="view", full_passing=None):
+def build_result(envelope, ctx, *, size="view", full_passing=None, page=None):
+    """``page`` (level 1): what :func:`read_rows` returned. ``None``, every caller's today, changes nothing; with
+    rows, the text and ``rows`` are that page and the paging line replaces "N more"; with a meter, it is said."""
+    paged = isinstance(page, dict) and isinstance(page.get("rows"), list)
+    meter = page.get("meter") if isinstance(page, dict) else None
+    meter_words = meter_line(meter)
     screen = envelope.get("screener") or {}
     run = envelope.get("run") or {}
     completed = envelope.get("completed")
@@ -374,7 +480,9 @@ def build_result(envelope, ctx, *, size="view", full_passing=None):
         if sid
         else app_url_for("result", rid, ctx)
     )
-    name = cell(screen.get("name") or "Untitled screen")
+    # Q-10710: a run of unsaved source has no name unless its caller gave one (keel_screener_run's level 1 `name`);
+    # it is unsaved, not untitled. A saved screen always has a name; "Untitled screen" stays its fallback.
+    name = cell(screen.get("name") or ("Untitled screen" if sid else "Unsaved screen"))
     version = screen.get("version") or screen.get("sequence")
     revision = _count(screen.get("view_revision"))
     status = run.get("status", "QUEUED")
@@ -408,8 +516,11 @@ def build_result(envelope, ctx, *, size="view", full_passing=None):
             + f" · {words}"
             # The run id, so a host that reads only text can read it when done.
             + (f" · run {rid}" if rid else "")
+            + (f"\n{meter_words}" if meter_words else "")
             + f"\n{link}"
         )
+        if meter is not None:
+            extra["meter"] = meter
         return OutcomeResult(run_id=rid, hero_url=url, extra=extra)
     copy = completed.get("copy") or {}
     manifest = completed.get("manifest") or {}
@@ -419,6 +530,9 @@ def build_result(envelope, ctx, *, size="view", full_passing=None):
     latest = completed.get("latest") or {}
     columns = latest.get("columns", [])
     rows = latest.get("rows", [])
+    if paged:
+        # The page's own columns (every output) and rows: already the rows the view lists, in its order.
+        columns, rows = page["columns"], page["rows"]
     ranked = completed.get("ranked_by")
     labels = completed.get("labels") or []
     output_names = [o.get("name") for o in manifest.get("outputs", [])]
@@ -439,7 +553,7 @@ def build_result(envelope, ctx, *, size="view", full_passing=None):
     # The coins the view shows, in rank order: keel-api filters the rows by
     # the view's filter, and the hero's list names exactly the passing coins.
     allowed = set((completed.get("hero") or {}).get("passing") or [])
-    if facts is not None and allowed and columns[:1] == ["asset"]:
+    if facts is not None and allowed and columns[:1] == ["asset"] and not paged:
         rows = [row for row in rows if row and row[0] in allowed]
     coverage = completed.get("coverage") or {}
     with_value, of_coverage = _count(coverage.get("with_value")), _count(coverage.get("of"))
@@ -451,6 +565,10 @@ def build_result(envelope, ctx, *, size="view", full_passing=None):
     else:
         listed = len(rows)
     shown_rows = rows[: min(listed, TEXT_ROWS)] if listed else rows[:TEXT_ROWS]
+    row_offset = 0
+    if paged:
+        # A page is the rows to list (25 at most), counted against the service's total.
+        listed, shown_rows, row_offset = page["total"], rows[:TEXT_ROWS], page["offset"]
     order_words = "lowest first" if completed.get("order") == "asc" else "highest first"
     ranked_words = f", ranked by {plain(ranked)} ({order_words})" if ranked else ""
     tie_words = None
@@ -531,11 +649,13 @@ def build_result(envelope, ctx, *, size="view", full_passing=None):
             "| --- | " + " | ".join("---" for _ in index) + " |",
         ]
         lines += [
-            f"| {n + 1} | " + " | ".join(row_cells(row, index)) + " |"
+            f"| {n + 1 + row_offset} | " + " | ".join(row_cells(row, index)) + " |"
             for n, row in enumerate(shown_rows)
         ]
         hidden = listed - len(shown_rows) if listed else 0
-        if hidden > 0:
+        if paged:
+            lines.append(page_line(page, rid))
+        elif hidden > 0:
             lines.append(
                 f"{hidden} more pass — see Keel."
                 if facts is not None
@@ -548,6 +668,10 @@ def build_result(envelope, ctx, *, size="view", full_passing=None):
         notes.append(copy.get("coverage"))
     notes += [copy.get("gaps"), copy.get("rebased")]
     lines += [note for note in notes if isinstance(note, str) and note.strip()]
+    if paged and size == "view" and not (shown_rows and index):
+        lines.append(page_line(page, rid))
+    if meter_words:
+        lines.append(meter_words)
     lines.append(link)
     view.update(
         {
@@ -568,6 +692,14 @@ def build_result(envelope, ctx, *, size="view", full_passing=None):
         # The ranked output's range over every coin with a value, for the
         # screen card and for any host whose model reads structuredContent.
         extra["range"] = span
+    if paged:
+        # The page as data: every output of every row on it, the total, and the cursor of the next page.
+        extra["rows"] = {
+            key: page.get(key)
+            for key in ("columns", "rows", "total", "offset", "limit", "next_cursor")
+        }
+    if meter is not None:
+        extra["meter"] = meter
     extra["manifest"] = {
         "clock": manifest.get("clock"),
         "universe": {
@@ -616,8 +748,12 @@ def build_result(envelope, ctx, *, size="view", full_passing=None):
         extra["latest"] = completed.get("latest")
     if size == "receipt":
         # The first few coins with their ranked value: what a run answers,
-        # on the one line a receipt has.
-        first = value_index[:1]
+        # on the one line a receipt has. The value is the RANKED output's,
+        # the one the line names and the order the coins are in; a Table
+        # whose first column is another output said "ranked by Funding, 7-day"
+        # beside funding-now numbers (Q-3646). When the ranked output is not
+        # among the carried columns, the coins are named in rank order alone.
+        first = carried([ranked]) if ranked else value_index[:1]
         top = ", ".join(
             " ".join(row_cells(row, index[:1] + first))
             for row in shown_rows[:RECEIPT_ROWS]
@@ -631,5 +767,9 @@ def build_result(envelope, ctx, *, size="view", full_passing=None):
             span_words,
             f"as of {date_words(completed.get('as_of_ms'))}",
         ]
-        view["markdown"] = " · ".join(p for p in parts if p) + f"\n{link}"
+        tail = [page_line(page, rid, "Returned rows")] if paged else []
+        tail += [meter_words] if meter_words else []
+        view["markdown"] = (
+            " · ".join(p for p in parts if p) + "".join(f"\n{t}" for t in tail) + f"\n{link}"
+        )
     return OutcomeResult(run_id=rid, hero_url=url, share_url=share.get("url"), extra=extra)

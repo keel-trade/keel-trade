@@ -8,6 +8,7 @@
 # the same transaction. A note never feeds a measurement.
 
 from keel.api_path import seg
+from keel.errors import KeelError
 
 from ._output_schemas import RESEARCH_INPUT_SCHEMAS
 from ._research_commands import call, invalid, register_research, study_result
@@ -22,9 +23,74 @@ DESCRIPTION = (
 
 _SCHEMA = RESEARCH_INPUT_SCHEMAS["keel_research_note"]
 PROPERTIES = dict(_SCHEMA["properties"])
+# Level 1 (T1, lane C1): the note is on any reference and is kept in the account's one list of records.
+PROPERTIES["about"] = {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 500,
+    "description": (
+        "The thing the note is on, as any reference (str_…@3, str_…@3{step[2].period=7}, btr_…, "
+        "stu_…@1/out:check). It is kept in the account's records, resting on anchor; kind hypothesis is kept as "
+        "a hypothesis and kind note as a finding. Up to 500 characters of body."
+    ),
+    "x-level1": "records",
+}
+
+#: The note kinds a note on a reference is kept as (lane C1's record kinds). ``decision`` takes a choice and
+#: ``set_aside`` and ``restored`` act on a study, which a note's input cannot say: each is refused before any request.
+ABOUT_KINDS = {"hypothesis": "hypothesis", "note": "finding", "agent_session": "finding"}
+
+
+def _record(args, ctx):
+    """Level 1 (T1): ``POST /v1/records`` with the note on ``about``, resting on ``anchor`` (the study or project it
+    was written from). The stored record is the echo: its ``about.ref`` must be there (in the reference's canonical
+    text, which may differ from the text sent)."""
+    from ._base import require_applied
+    from ._research_commands import research_url
+
+    kind = args["kind"]
+    if kind not in ABOUT_KINDS:
+        invalid(
+            f"A note of kind {kind} is not kept on a reference: send it on its study or project without about"
+            + (
+                ", or record the decision with its choice in keel_record."
+                if kind == "decision"
+                else "."
+            )
+        )
+    sent = {
+        "kind": ABOUT_KINDS[kind],
+        "about": {"ref": args["about"]},
+        "fact": args["body"],
+        "rests_on": [args["anchor"]],
+    }
+    # One Idempotency-Key per call (L2-13, Q-9913): a note resent after a lost answer is one record.
+    from ._idempotent import UNCODED, failure_code, write_key
+
+    key = write_key("record")
+    try:
+        env = call(ctx, "post", "/v1/records", body=sent, headers=key)
+    except KeelError as err:
+        if failure_code(err) not in UNCODED:
+            raise
+        env = call(ctx, "post", "/v1/records", body=sent, headers=key)
+    about = env.get("about") if isinstance(env.get("about"), dict) else {}
+    require_applied(
+        "keel_research_note",
+        {"about": args["about"]},
+        {"about": about.get("ref")} if about.get("ref") else None,
+    )
+    link = research_url(ctx)
+    text = (
+        f"Kept as a {env.get('kind') or ABOUT_KINDS[kind]} on {about.get('ref')} ({env.get('record_id')}), "
+        f"resting on {args['anchor']}.\nView in Keel: {link}"
+    )
+    return study_result({**env, "links": {"app": link}}, text, size="receipt")
 
 
 def _handler(args, ctx):
+    if args.get("about"):
+        return _record(args, ctx)
     anchor, kind, body = args["anchor"], args["kind"], args["body"]
     if kind in ("set_aside", "restored"):
         if not anchor.startswith("stu_"):

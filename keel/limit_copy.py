@@ -269,32 +269,37 @@ class LimitRow:
     near: str | None
     at: str
     free_way: str | None = None
-    suggestion: str = "Plan limit; don't retry before the reset. Tell the user the numbers and which plans include more."
+    suggestion: str = (
+        "Plan limit; a call before the reset is refused the same way. The message carries the person's numbers "
+        "and which plans include more."
+    )
     paused: str | None = None
     first_week: dict[str, str] | None = None
     feature: FeatureName | None = None
 
 
 _CAP_SUGGESTION = (
-    "Plan limit. Tell the user the numbers and which plans include more; ask before stopping "
-    "or replacing anything of theirs."
+    "Plan limit. The message carries the person's numbers and which plans include more. Every "
+    "slot in use holds something of the person's, and stopping or replacing one ends it."
 )
 _FLOOR_SUGGESTION = (
-    "Plan limit. Tell the user the timeframe the plan runs and which plans run faster; offer "
-    "the admitted timeframe, and never suggest live trading to get around a paper limit."
+    "Plan limit. The message carries the timeframe the plan runs and which plans run faster; "
+    "the admitted timeframe runs on this plan. Live trading uses real money and is not part "
+    "of the paper allowance."
 )
 _FEATURE_SUGGESTION = (
-    "Plan limit. Tell the user what the plan includes and which plans include this; offer "
-    "what the plan does run."
+    "Plan limit. The message carries what the plan includes and which plans include this; "
+    "what the plan includes keeps working."
 )
 _TEMPLATE_SUGGESTION = (
-    "Plan limit. Tell the user which plans include this study type; offer a Check on their "
-    "plan, and Keel's example study of this type."
+    "Plan limit. The message carries which plans include this study type; a Check runs on "
+    "this plan, and so does reading Keel's example study of this type."
 )
 #: Spec 02 §C4.4: the never-split rule, read at the moment it matters.
 _COINS_SUGGESTION = (
-    "Plan limit. Tell the user the coin limit and which plans include more; use the top "
-    "{limit} or a {limit}-coin pick. Don't split the screen into several runs to get past it."
+    "Plan limit. The message carries the coin limit and which plans include more; the top "
+    "{limit} or a {limit}-coin pick runs on this plan. A screen split into several runs to get "
+    "past the limit goes around the plan."
 )
 
 _METER_BEFORE = "{Label}: {used} of {limit} used on {plan}; resets {reset}."
@@ -315,6 +320,31 @@ _CAP_AT = "{Label}: {used} of {limit} on {plan}."
 _FEATURE_AT = "{Label} isn't on {plan}."
 #: A study type's included alternative (spec 02 §C4.8): the Check, on every plan.
 _CHECK_INSTEAD = "{plan} runs the Check, which covers costs, delay and chance."
+#: Each study type by the words a sentence about what a plan runs uses (platform_auth's twin, Q-10664).
+TEMPLATE_WORDS: dict[str, str] = {
+    "check": "the Check",
+    "signal": "signal studies",
+    "compare": "compare studies",
+    "map": "settings maps",
+    "entries": "entries and exits studies",
+}
+#: A compare study's wall: the with-and-without question two backtests answer without one (Q-10665).
+_SIDE_BY_SIDE = "Backtests compared side by side are not a study, and {plan} runs them."
+TEMPLATE_UNIT_PREFIX = "feature:research_template_"
+
+
+def template_also(unit: str, plan_name: str, included: Sequence[str] | None) -> str | None:
+    """What else ``plan_name`` runs at the wall of a study type it lacks (platform_auth's ``template_also``, the same
+    words from the same served ``included``); ``None`` for any other unit or when ``included`` was not served."""
+    if included is None or not unit.startswith(TEMPLATE_UNIT_PREFIX):
+        return None
+    walled = unit.removeprefix(TEMPLATE_UNIT_PREFIX)
+    others = [w for t, w in TEMPLATE_WORDS.items() if t in included and t not in ("check", walled)]
+    parts = [f"{plan_name} also runs {join_names(others)}."] if others else []
+    if walled == "compare":
+        parts.append(_SIDE_BY_SIDE.format(plan=plan_name))
+    return " ".join(parts) or None
+
 
 #: The founder's screens fact, at the backtest wall and nowhere else (PLANS-REVIEW R6): screen runs spend backtests,
 #: refreshes don't.
@@ -490,7 +520,10 @@ LIMIT_ROWS: dict[str, LimitRow] = {
             "Paper on {plan} runs {floor}.",
             None,
             "Paper on {plan} runs {floor}; this strategy is {requested}.",
-            "Change `target_timeframe` to {admitted} to deploy it; the backtest stays as it is.",
+            # Q-10631: a slower clock is a different strategy, so the fact says so (the old line called the backtest
+            # unchanged, as if the faster strategy's numbers described the slower version).
+            "A version with `target_timeframe` {admitted} runs on paper here. It trades a different clock, so "
+            "this {requested} backtest does not describe it; its own backtest does.",
             _FLOOR_SUGGESTION,
         ),
         LimitRow(
@@ -498,7 +531,9 @@ LIMIT_ROWS: dict[str, LimitRow] = {
             "Live on {plan} runs {floor}.",
             None,
             "Live on {plan} runs {floor}; this strategy is {requested}.",
-            "Change `target_timeframe` to {admitted} to deploy it; the backtest stays as it is.",
+            # Q-10631: as the paper floor's line.
+            "A version with `target_timeframe` {admitted} runs live here. It trades a different clock, so "
+            "this {requested} backtest does not describe it; its own backtest does.",
             _FLOOR_SUGGESTION,
         ),
         LimitRow(
@@ -650,6 +685,7 @@ def render_pieces(
     first_week: int | None = None,
     every_coin: bool | None = None,
     kind: str | None = None,
+    included: Sequence[str] | None = None,
 ) -> Pieces | None:
     """One unit's agent sentence for ``slot``, in its :class:`Pieces`.
 
@@ -679,7 +715,7 @@ def render_pieces(
     noun = label or LABELS.get(unit, "")
     if clause_kind == "feature":
         return _feature_pieces(
-            row, slot, plan_name=plan_name, names=_clean(higher_names), noun=noun
+            row, slot, plan_name=plan_name, names=_clean(higher_names), noun=noun, included=included
         )
     template = getattr(row, slot)
     if first_week is not None:
@@ -721,7 +757,13 @@ def render_pieces(
 
 
 def _feature_pieces(
-    row: LimitRow, slot: str, *, plan_name: str, names: list[str], noun: str
+    row: LimitRow,
+    slot: str,
+    *,
+    plan_name: str,
+    names: list[str],
+    noun: str,
+    included: Sequence[str] | None = None,
 ) -> Pieces | None:
     """A feature's wall (spec 02 §C3.1, §D): only ``at``; inclusion first, then the included alternative (a study
     type's Check) and where plans change. A cap of 0 reads as its plural label and has no free way (nothing to
@@ -734,6 +776,9 @@ def _feature_pieces(
     free_way = None
     if row.feature is not None and row.free_way is not None:
         free_way = _format(row.free_way, {"plan": plan_name}, row.unit, slot)
+    also = template_also(row.unit, plan_name, included)
+    if also is not None:
+        free_way = f"{free_way} {also}" if free_way else also
     return Pieces(head, free_way, PLANS_CHANGED if joined else None)
 
 

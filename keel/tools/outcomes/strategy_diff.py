@@ -11,8 +11,11 @@ Do NOT use to fetch the source — call `keel_strategy_get` first if needed.
 
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from keel.api_path import seg
 from keel.errors import KeelError
@@ -173,6 +176,21 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             ),
         )
 
+    level1_sent = [name for name in LEVEL1_INPUTS if args.get(name) is not None]
+    if level1_sent and not config_diff_wanted(ref_a, ref_b, strategy_id, args):
+        names = ", ".join(f"`{n}`" for n in level1_sent)
+        raise KeelError(
+            f"{names} compare saved configs: pass `strategy_id` with two versions, or two references "
+            "(`str_…@3`). A file or DSL text has no addresses to set.",
+            error_code="usage_error",
+            exit_code=2,
+            suggestion="Save the source first (keel_strategy_compose), then compare its versions.",
+        )
+    if config_diff_wanted(ref_a, ref_b, strategy_id, args):
+        # Level 1 (T9, Q-9637): any two configs on keel-api's corrected diff, which looks inside branches,
+        # nested pipelines, factories and shared values. The old route below stays for an older service.
+        return _config_diff(args, ctx, ref_a, ref_b, strategy_id)
+
     if strategy_id:
         # Remote version-diff
         client = ctx.get_client()
@@ -313,6 +331,183 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     )
 
 
+# ── Level 1: what differs between any two configs (T9, X6; handoffs/A4.md §4) ──────────────────────────────
+
+#: A reference to a saved strategy, as lane A3 writes one (`str_…`, `str_…@3`, `str_…@3{…}`).
+_STRATEGY_REF = re.compile(r"^str_[0-9A-Za-z]+(@|$)")
+
+#: How many rows of the settings table the one-line summary quotes: every row (L1-16, R3b-int:196). The text block's
+#: `settings` line is left out beside the diff line (`_channels`, covered by `level`), so a cap here left the rows past
+#: it out of the text the model reads. ``None`` quotes all.
+SUMMARY_ROWS: int | None = None
+
+
+def config_diff_wanted(ref_a: str, ref_b: str, strategy_id: str | None, args: dict) -> bool:
+    """Whether this call goes to ``POST /v1/strategies/diff``.
+
+    Only when level 1 is on and the service lists ``variations``, and only for a call that names saved
+    configs: two versions of one strategy (``strategy_id``), or two references (``str_…@n``, of one
+    strategy or two). A file pair or two DSL texts is today's local diff. The switch is read only for a call
+    that could go there, so a file pair never reads it."""
+    named = bool(strategy_id) or (_STRATEGY_REF.match(ref_a) and _STRATEGY_REF.match(ref_b))
+    if not named:
+        return False
+    from ._toolsets import level1_on
+
+    return level1_on() and level1_on("variations")
+
+
+def _side_ref(ref: str, strategy_id: str | None) -> str:
+    """One side as a reference: a reference as given, else ``<strategy_id>@<version spelling>``, the
+    spelling kept as written and percent-encoded (lane A3: ``#3`` is ``@%233``)."""
+    if _STRATEGY_REF.match(ref) or not strategy_id:
+        return ref
+    return f"{strategy_id}@{quote(ref, safe='~')}"
+
+
+def _side(ref: str, strategy_id: str | None, settings: Any) -> str | dict[str, Any]:
+    side_ref = _side_ref(ref, strategy_id)
+    if isinstance(settings, dict) and settings:
+        return {"ref": side_ref, "set": dict(settings)}
+    return side_ref
+
+
+def _row_words(row: dict[str, Any]) -> str:
+    a = row.get("a") if isinstance(row.get("a"), dict) else {}
+    b = row.get("b") if isinstance(row.get("b"), dict) else {}
+    name = row.get("setting") or b.get("address") or a.get("address") or "?"
+    return f"{name}: {_value_words(a.get('value'))} → {_value_words(b.get('value'))}"
+
+
+def _value_words(value: Any) -> str:
+    return json.dumps(value) if isinstance(value, (dict, list, str)) else str(value)
+
+
+def config_summary(answer: dict[str, Any]) -> str:
+    """One line: keel-api's verdict, then the settings that differ, then what it could not pair."""
+    parts = [str(answer.get("words") or "").strip()]
+    rows = [r for r in answer.get("settings") or [] if isinstance(r, dict)]
+    if rows:
+        shown = rows if SUMMARY_ROWS is None else rows[:SUMMARY_ROWS]
+        quoted = "; ".join(_row_words(r) for r in shown)
+        more = f" (+{len(rows) - len(shown)} more)" if len(rows) > len(shown) else ""
+        parts.append(f"{len(rows)} setting{'' if len(rows) == 1 else 's'} differ: {quoted}{more}.")
+    ambiguous = [r for r in answer.get("ambiguous") or [] if isinstance(r, dict)]
+    if ambiguous:
+        # L1-16 (R3b-int:196): which settings, said here, since the line is the text block's only words for them.
+        which = "; ".join(_ambiguous_words(r) for r in ambiguous)
+        parts.append(
+            f"{len(ambiguous)} could not be paired ({which}); `pairs` says which address in a is which in b."
+        )
+    structure = answer.get("structure") if isinstance(answer.get("structure"), dict) else {}
+    only_a = [x for x in structure.get("only_in_a") or [] if isinstance(x, dict)]
+    only_b = [x for x in structure.get("only_in_b") or [] if isinstance(x, dict)]
+    only = len(only_a) + len(only_b)
+    if only:
+        sides = "; ".join(
+            f"only in {side}: {', '.join(_one_sided_words(x) for x in rows)}"
+            for side, rows in (("a", only_a), ("b", only_b))
+            if rows
+        )
+        parts.append(
+            f"{only} step{'' if only == 1 else 's'} or shared value{'' if only == 1 else 's'} on one side only "
+            f"({sides})."
+        )
+    pins = [p for p in structure.get("pins") or [] if isinstance(p, dict) and p.get("component")]
+    if pins:
+        moved = ", ".join(f"{p['component']} v{p.get('a')} → v{p.get('b')}" for p in pins)
+        parts.append(f"Component versions differ: {moved}.")
+    return " ".join(p for p in parts if p)
+
+
+def _ambiguous_words(row: dict[str, Any]) -> str:
+    """One group the diff could not pair: ``EWMA window: 2 in a, 2 in b``."""
+    name = " ".join(str(x) for x in (row.get("component"), row.get("param")) if x) or "?"
+    a, b = row.get("a") or [], row.get("b") or []
+    return f"{name}: {len(a)} in a, {len(b)} in b"
+
+
+def _one_sided_words(row: dict[str, Any]) -> str:
+    """One step or shared value one side has: its setting's label (else its component) at its place."""
+    name = row.get("setting") or row.get("component") or "?"
+    where = row.get("where")
+    return f"{name} ({where})" if where else str(name)
+
+
+def _config_diff(
+    args: dict, ctx: ToolContext, ref_a: str, ref_b: str, strategy_id: str | None
+) -> OutcomeResult:
+    from ._base import level1_given, require_applied
+
+    client = ctx.get_client()
+    body: dict[str, Any] = {
+        "a": _side(ref_a, strategy_id, args.get("settings_a")),
+        "b": _side(ref_b, strategy_id, args.get("settings_b")),
+    }
+    if isinstance(args.get("pairs"), dict) and args["pairs"]:
+        body["pairs"] = dict(args["pairs"])
+    answer = client.post("/v1/strategies/diff", json=body)
+    if not isinstance(answer, dict) or not isinstance(answer.get("level"), str):
+        raise KeelError(
+            "Keel answered the diff without its verdict, so this result is not a comparison.",
+            error_code="unexpected_response",
+        )
+    # The echo: a side sent with settings must come back as that variation (its reference carries them).
+    sent = {
+        k: v
+        for k, v in level1_given(INPUT_SCHEMA, args).items()
+        if k in ("settings_a", "settings_b")
+    }
+    echoed = {
+        name: side["ref"]
+        for name, key in (("settings_a", "a"), ("settings_b", "b"))
+        if isinstance(side := answer.get(key), dict) and "{" in str(side.get("ref") or "")
+    }
+    require_applied("keel_strategy_diff", sent, echoed)
+    extra: dict[str, Any] = {
+        "mode": "config",
+        "ref_a": ref_a,
+        "ref_b": ref_b,
+        **({"strategy_id": strategy_id} if strategy_id else {}),
+        "a": answer.get("a"),
+        "b": answer.get("b"),
+        "level": answer["level"],
+        "same": answer.get("same"),
+        "words": answer.get("words"),
+        "changed_by_class": answer.get("changed"),
+        "settings": answer.get("settings") or [],
+        "ambiguous": answer.get("ambiguous") or [],
+        "structure": answer.get("structure") or {},
+        "parts": answer.get("parts") or {},
+        "summary_text": config_summary(answer),
+    }
+    b_side = answer.get("b") if isinstance(answer.get("b"), dict) else {}
+    b_sid, b_version = b_side.get("strategy_id"), b_side.get("version")
+    hero_url = None
+    if isinstance(b_sid, str) and b_sid:
+        query = {"version": b_version} if b_version is not None else None
+        hero_url = app_url_for("strategy", b_sid, ctx, query=query)
+        if b_version is not None and not (isinstance(body["b"], dict)):
+            # The "after" side drawn, as the version diff draws it; a variation has no stored text to draw.
+            payload_b = _version_payload(client, b_sid, str(b_version), include="validation")
+            view = _version_view(
+                _payload_source(payload_b),
+                {},
+                hero_url,
+                name=_strategy_name(client, b_sid),
+                validation=payload_b.get("validation") if payload_b else None,
+                to_version=_payload_sequence(payload_b),
+            )
+            if view is not None:
+                extra["view"] = view
+    return OutcomeResult(
+        run_id=strategy_id or (b_sid if isinstance(b_sid, str) else None),
+        hero_url=hero_url,
+        share_url=None,
+        extra=extra,
+    )
+
+
 def _version_payload(client: Any, strategy_id: str, ref: str, **params: Any) -> dict | None:
     """keel-api's read of one version (`{source, ..., validation?}`), or
     None — advisory, never fails the diff."""
@@ -442,6 +637,33 @@ def _diff_view(source_after: str, diff: dict) -> dict | None:
     return build_view(graph, {}, change=change_from_diff(diff, graph))
 
 
+#: The level 1 inputs (T9): each side as a variation, and the caller's pairing of what could not be told apart.
+#: They exist only while the service lists `variations` (handoffs/A4.md §4).
+LEVEL1_INPUTS: dict[str, dict] = {
+    "settings_a": {
+        "type": "object",
+        "description": (
+            "Settings applied to the `ref_a` side before comparing, by address → value: that side is "
+            "then a variation (`str_…@3{step[2].period=7}`)."
+        ),
+        "x-level1": "variations",
+    },
+    "settings_b": {
+        "type": "object",
+        "description": "Settings applied to the `ref_b` side before comparing, as `settings_a`.",
+        "x-level1": "variations",
+    },
+    "pairs": {
+        "type": "object",
+        "description": (
+            "Which address in a is which in b, for settings the result lists under `ambiguous`: "
+            '{"step[2].branch[fast].step[0].window": "step[2].branch[quick].step[0].window"}.'
+        ),
+        "x-level1": "variations",
+    },
+}
+
+
 #: The listed (hosted, file-free) parameter copy (Q-1898): the shared
 #: schema says "File path (file mode)", which a hosted caller cannot use —
 #: the hosted refs are version refs (with `strategy_id`) or DSL source text,
@@ -467,13 +689,57 @@ LISTED_INPUT_SCHEMA: dict = {
             "type": "string",
             "description": "If set, diff two versions of this strategy.",
         },
+        **LEVEL1_INPUTS,
     },
 }
 
 
+INPUT_SCHEMA: dict = {
+    "type": "object",
+    "required": ["ref_a", "ref_b"],
+    "properties": {
+        "ref_a": {
+            "type": "string",
+            "description": "File path (file mode) or version ref (version mode).",
+        },
+        "ref_b": {
+            "type": "string",
+            "description": "File path (file mode) or version ref (version mode).",
+        },
+        "strategy_id": {
+            "type": "string",
+            "description": "If set, diff two versions of this strategy.",
+        },
+        **LEVEL1_INPUTS,
+    },
+}
+
+#: The CLI's and the local server's description while level 1 is on: today's, plus the corrected diff.
+LEVEL1_DESCRIPTION = (
+    "What changed between two strategies or two versions of one (versions: "
+    "`keel_strategy_history`; several runs' results: `keel_backtest_compare`). "
+    "Two saved configs (versions with `strategy_id`, or references `str_…@n` of one strategy or "
+    "two, each optionally with settings) answer the level at which they are the same (text, "
+    "program, computation, form, shape), what changed by class, and one table of every setting "
+    "that differs, inside branches, nested pipelines and factories too. Without `strategy_id` "
+    "or references, each ref is a local file path or DSL source."
+)
+
+
+#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
+#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_STRATEGY_DIFF = (
+    "Shows what changed between two strategies or two versions of one (versions: "
+    "`keel_strategy_history`; several runs' results: `keel_backtest_compare`). Added, removed and modified "
+    "steps, parameter and declaration changes (`ROC.period 20→42`) and reordering, as a diff card. With `strategy_id` "
+    "the refs are versions; without it each is DSL source, so two strategies diff by their sources "
+    "(from `keel_strategy_get`)."
+)
+
 STRATEGY_DIFF = register(
     OutcomeTool(
         name="keel_strategy_diff",
+        listed_level1_description=_LISTED_LEVEL1_STRATEGY_DIFF,
         required_action="strategy.read",
         cli_path=("strategy", "diff"),
         toolset="read-only",
@@ -498,33 +764,17 @@ STRATEGY_DIFF = register(
         listed_description=(
             "What changed between two strategies or two versions of one (versions: "
             "`keel_strategy_history`; several runs' results: `keel_backtest_compare`). "
-            "Reports added, removed and modified steps, "
+            "It reports added, removed and modified steps, "
             "parameter and declaration changes (`ROC.period 20→42`) and reordering, "
             "drawn as a diff card. With `strategy_id` the refs are "
             "versions; without it each is DSL source, so two strategies diff by their "
             "sources (from `keel_strategy_get`)."
         ),
         listed_input_schema=LISTED_INPUT_SCHEMA,
-        input_schema={
-            "type": "object",
-            "required": ["ref_a", "ref_b"],
-            "properties": {
-                "ref_a": {
-                    "type": "string",
-                    "description": "File path (file mode) or version ref (version mode).",
-                },
-                "ref_b": {
-                    "type": "string",
-                    "description": "File path (file mode) or version ref (version mode).",
-                },
-                "strategy_id": {
-                    "type": "string",
-                    "description": "If set, diff two versions of this strategy.",
-                },
-            },
-        },
+        input_schema=INPUT_SCHEMA,
+        level1_description=LEVEL1_DESCRIPTION,
         annotations={
-            "title": "Diff Strategy Versions",
+            "title": "Compare Strategy Versions",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,

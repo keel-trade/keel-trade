@@ -361,6 +361,21 @@
     return ramp === "div" ? lerp(DIV, t) : lerp(SEQ, 0.2 + 0.8 * t);
   }
 
+  /** Whether dark ink reads better than white on a cell of `rgb` (WCAG
+   *  contrast of each against the cell's relative luminance). */
+  function darkInk(rgb) {
+    var m = String(rgb || "").match(/\d+/g);
+    if (!m || m.length < 3) return false;
+    var lin = function (v) {
+      v = v / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    var L = 0.2126 * lin(+m[0]) + 0.7152 * lin(+m[1]) + 0.0722 * lin(+m[2]);
+    // Black's luminance is 0 and white's 1: the better of the two is at
+    // least 4.58:1 on any cell (the crossover at L = 0.18).
+    return (L + 0.05) / 0.05 > 1.05 / (L + 0.05);
+  }
+
   function rampGradient(ramp) {
     var stops = [];
     for (var k = 0; k <= 4; k++)
@@ -1295,6 +1310,7 @@
     var h = plot.clientHeight;
     if (!w || !h || w / c.cols < 34 || h / c.rows < 15) return;
     var cellWords = split((c.read || {}).cells);
+    var ramp = (c.legend && c.legend.ramp) || "div";
     var layer = el("div", "st-cellwords");
     layer.style.gridTemplateColumns = "repeat(" + c.cols + ", 1fr)";
     layer.style.gridTemplateRows = "repeat(" + c.rows + ", 1fr)";
@@ -1305,7 +1321,12 @@
       for (var k = 0; k < c.cols; k++) {
         var i = r * c.cols + k;
         var valued = RAMP.indexOf(c.d.charAt(i)) >= 0;
-        layer.appendChild(el("span", "", valued ? cellWords[i] || "" : ""));
+        var span = el("span", "", valued ? cellWords[i] || "" : "");
+        // F11 (Q-9797): which ink this cell carries; a level 1 card's style
+        // reads it (card.css), every other card draws as before.
+        if (valued && darkInk(stepColour(c.d.charAt(i), ramp)))
+          span.setAttribute("data-ink", "dark");
+        layer.appendChild(span);
       }
     plot.appendChild(layer);
     // CARD-360: a value that does not fit its cell is never half-drawn
@@ -1797,8 +1818,12 @@
       // read "0.45 chance the ed…" (MCP-FINAL, round 6). Its leading number
       // keeps the big style and the served words follow it on their own
       // wrapping line, the served string unchanged.
+      // Q-8383: a probability that is not certain leads with its comparison
+      // ("> 0.99 chance the edge is real", research.words._probability), and
+      // the number keeps it; read as one word, nothing split and the whole
+      // sentence drew in the one-line style again.
       var said = words(n.value_words);
-      var split = /^(\S*\d\S*)\s+(.*[A-Za-z].*)$/.exec(said);
+      var split = /^((?:[<>] )?\S*\d\S*)\s+(.*[A-Za-z].*)$/.exec(said);
       if (split) {
         cell.className = "st-number st-number-words";
         cell.appendChild(el("span", "st-value", split[1]));
@@ -2725,17 +2750,28 @@
       name: w.card_line || study.title || null,
       note: w.work || (draft && draft.words) || null,
       // The row's own line: the wall when the plan may not run, else the
-      // count line; it wraps to two lines, never cut short.
-      provenance: walled ? w.card_limit : w.card_allowance || null,
+      // count line and, served on a level 1 answer, what this account's plan
+      // runs without (F-C9, `card_runs_without`); it wraps, never cut short.
+      provenance: walled
+        ? w.card_limit
+        : [w.card_allowance, w.card_runs_without].filter(Boolean).join(" ") ||
+          null,
       url: (env.links || {}).app || null,
       wordEnd: true,
       keep: true,
+      // Card audit F3 (Q-9792): a level 1 plan's count line (with what this
+      // account's plan runs without) is drawn whole, under the actions on a
+      // phone; a level 1 off plan keeps today's row (QD-86).
+      keepFull: !!(w.card_runs_without || w.card_free_actions),
     };
+    // F8 (Q-9796): a level 1 plan's link names where it opens.
+    if (spec.keepFull && H.words && H.words.openPlan)
+      spec.openLabel = H.words.openPlan;
     if (draft)
       spec.chips = (data.chips || []).map(function (c) {
         return { text: c, tone: "muted" };
       });
-    if (steps.length || w.queue || walled)
+    if (steps.length || w.queue || walled || w.card_free_actions)
       spec.disclosure = {
         label: H.words && H.words.showSteps,
         build: function (into) {
@@ -2751,6 +2787,10 @@
             list.appendChild(li);
           });
           into.appendChild(list);
+          // What the allowance does not count (card audit F3, Q-9792), served
+          // apart from the count line on a level 1 plan.
+          if (w.card_free_actions)
+            into.appendChild(el("p", "st-plan-w", w.card_free_actions));
           if (w.queue) into.appendChild(el("p", "st-plan-w", w.queue));
           // The wall is in the closed row already (D-381 (1)): said once.
         },
@@ -2894,8 +2934,15 @@
    */
   function renderRefusal(env, body) {
     var detail = env.detail && typeof env.detail === "object" ? env.detail : {};
+    // The reason in one line (F-C7): a refusal whose cause the server names
+    // (`detail.cause.words`, "Before and after the split: not included in
+    // this account's plan.") says that, not the message's "has no results
+    // yet", which reads as a wait. No plan is named in those words.
+    var cause =
+      detail.cause && typeof detail.cause === "object" ? detail.cause : {};
     var text =
       words(detail.card_words) ||
+      words(cause.words) ||
       String((H.prose ? H.prose(env.message) : env.message) || "").split(
         "\n",
       )[0];

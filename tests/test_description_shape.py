@@ -102,7 +102,8 @@ def test_the_listed_total_fits_the_project_ceiling(listed_descriptions, capsys):
         f"the listed descriptions total {total} chars (> "
         f"{assemble.LISTED_TOTAL_CEILING_CHARS}, the ceiling ratified 2026-09-23)"
     )
-    assert not report["over_hard_bytes"], report["over_hard_bytes"]
+    # Q-10195 (05fd57f90c): the one failure list is the host's cut, `over_host_cut`.
+    assert not report["over_host_cut"], report["over_host_cut"]
     short = {
         n: v["chars"]
         for n, v in report["sizes"].items()

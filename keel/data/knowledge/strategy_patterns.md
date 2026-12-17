@@ -6,7 +6,7 @@ These are recognition aids, not templates. Novel strategies may not fit any patt
 
 **Forecast-Combine** — Multiple signals normalized, scaled to forecasts, combined with ForecastCombiner, then sized. Simple flow: ForecastCombiner → ForecastCapper → ForecastWeightNormalizer. Add EmpiricalFDM between combiner and capper for diversification benefit (optional, Level 2+), or use AnalyticalFDMCombiner to combine+FDM in one step. For production vol-targeted sizing, replace ForecastWeightNormalizer with ReturnVolatility + VolTargetWeightConverter chain (Level 3+).
 
-**Rank-and-Select** — Filter universe by signal, equal-weight survivors, hold for a calendar period: indicator → `TopNAssetSelector` → `EqualWeightAllocator` → `WeightCadence(duration=...)` → `FillNaN(fill_value=0.0)` (Path 3). A hybrid — screen, then entry/exit within the screened set — is in Paths.
+**Rank-and-Select** — Filter universe by signal, equal-weight survivors, hold for a calendar period: indicator → `TopNAssetSelector` → `EqualWeightSizer(target_leverage=1.0)` → `WeightCadence(duration=...)` → `FillNaN(fill_value=0.0)` (Path 3); the sizer shares the book among the selected coins (`EqualWeightAllocator` divides by every coin, so ten picks of fifty hold 0.2x). A hybrid — screen, then entry/exit within the screened set — is in Paths.
 
 **Entry/Exit** — the position layer (Path 2). The most common user request. The bracket, from `TradeManager` down:
 
@@ -57,6 +57,8 @@ For trend, a trail and no fixed target — let winners run. An ATR trail of 3 gi
 For MR, a target makes sense (reversion targets are bounded), with a tighter trail (2 ATR).
 
 **Factor Tilt** — Single signal directly to weights. Simplest pattern. Components: indicator, ForecastWeightNormalizer or EqualWeightAllocator.
+
+**Signal** — a ranking of coins read now, not a book: the same chain with no sizing step, saved as a screen, is read by a screen run. A backtest reads a strategy, which sizes.
 
 **Multi-Signal Hierarchy** — Parallel branches of signals, composed at multiple levels (within-bucket, across-bucket). Uses Parallel + Composers at each level.
 

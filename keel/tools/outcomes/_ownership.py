@@ -52,6 +52,12 @@ UNAVAILABLE_STRATEGY_NOT_VISIBLE = "strategy_not_visible"
 UNAVAILABLE_READ_FAILED = "projection_read_failed"
 UNAVAILABLE_NOT_SERVED = "projection_not_served"
 
+#: Level 1 (Q-9640, lane R3-C): ``include=evidence`` on the projection read adds ``evidence`` (the backtests,
+#: studies and running books of the strategy made on any surface) and the echo ``included``. Asked only while the
+#: caller's service lists this capability.
+EVIDENCE_CAPABILITY = "readiness_evidence"
+EVIDENCE_INCLUDE = "evidence"
+
 
 @dataclass(frozen=True)
 class ProjectionFetch:
@@ -91,11 +97,15 @@ class ProjectionFetch:
             )
 
 
-def fetch_projection(ctx: ToolContext, strategy_id: str) -> ProjectionFetch:
+def fetch_projection(
+    ctx: ToolContext, strategy_id: str, *, include_evidence: bool = False
+) -> ProjectionFetch:
     """Read one strategy's ownership projection, or say why it could not be.
 
     Best-effort by spec (an ownership hint must never break a strategy read),
     but never silent: every failure is logged with its error.
+    ``include_evidence`` (level 1, :data:`EVIDENCE_CAPABILITY`) adds
+    ``include=evidence`` to the one request; unset, the request is today's.
     """
     if not PROJECTION_ROUTES_SERVED:
         return ProjectionFetch(
@@ -107,7 +117,8 @@ def fetch_projection(ctx: ToolContext, strategy_id: str) -> ProjectionFetch:
             ),
         )
     try:
-        projection = ctx.get_client().get(PROJECTION_PATH, strategy_id=strategy_id)
+        params = {"include": EVIDENCE_INCLUDE} if include_evidence else {}
+        projection = ctx.get_client().get(PROJECTION_PATH, strategy_id=strategy_id, **params)
     except NotFoundError as exc:
         # keel-api answers 404 only for a strategy this credential cannot
         # name — a strategy with no ownership work at all is a 200 carrying a
@@ -168,8 +179,13 @@ def fetch_ownership_projection(ctx: ToolContext, strategy_id: str) -> dict[str, 
     return fetch_projection(ctx, strategy_id).projection
 
 
-def ownership_envelope_fields(projection: dict[str, Any] | None) -> dict[str, Any]:
+def ownership_envelope_fields(
+    projection: dict[str, Any] | None, *, before_live: Any = None
+) -> dict[str, Any]:
     """Return Spec 02 readiness hint fields for an outcome envelope.
+
+    ``before_live``: keel-api's ``evidence.before_live`` (each before-live item in words, L2-05), when the caller
+    read it; ``readiness_line`` then names each item by its words (F46, open list L1-54).
 
     The LISTED profile carries no `live_readiness_blockers` (Q-2080,
     2026-10-01): that column is the live-trading half of the projection, and
@@ -188,7 +204,117 @@ def ownership_envelope_fields(projection: dict[str, Any] | None) -> dict[str, An
     }
     if not is_listed_profile():
         fields["live_readiness_blockers"] = projection.get("live_readiness_blockers") or []
+        line = readiness_line(projection, before_live)
+        if line is not None:
+            fields["readiness_line"] = line
     return fields
+
+
+def run_readiness_fields(ctx: ToolContext, strategy_id: str) -> dict[str, Any]:
+    """3C-27: a run's readiness hint fields, and, when the readiness read fails, why they are absent.
+
+    Read once, as :func:`fetch_ownership_projection` does. A served projection gives
+    :func:`ownership_envelope_fields`, unchanged. When there is none, the run answered without the readiness fields
+    and said nothing (W12: a read that failed after a variation run read as no next step); the answer now carries
+    :func:`projection_unavailable_fields` with a reason that says the run is not affected and names the read to try
+    again. For every account (QD-86): the keys are the ownership set's own, never an empty readiness field. The run,
+    the watch (F44, open list L1-30) and any answer about a run still going read it: the reason says the run is not
+    affected, never that it is complete (a run answered before it finishes is not)."""
+    fetch = fetch_projection(ctx, strategy_id)
+    if fetch.projection is not None:
+        return ownership_envelope_fields(fetch.projection)
+    from ._surface_hints import tool_ref
+    from ._toolsets import is_listed_profile
+
+    named = "next_recommended_action and missing_evidence"
+    if not is_listed_profile():
+        named = "next_recommended_action, missing_evidence and live_readiness_blockers"
+    fields = projection_unavailable_fields(fetch)
+    fields["unavailable_reason"] = (
+        f"The readiness read failed, so {named} are not filled. The run itself is not affected. Read them again with "
+        f"{tool_ref('keel_strategy_readiness')} for {strategy_id}. ({fetch.unavailable_reason})"
+    )
+    return fields
+
+
+def readiness_line(projection: Any, before_live: Any = None) -> str | None:
+    """3C-28 (level 1): what the two readiness counts count, in one sentence, so 3 blockers and "0 of 5" are not
+    read as two counts of one thing (W16).
+
+    F46 (open list L1-54; Q-10233): with keel-api's ``evidence.before_live`` (L2-05) the line names each item by its
+    name, never its key (``controls_set``), and says each item not done in the service's words: its state (not done,
+    or done on an earlier version) and what ticks it. Without it, the keys as before.
+
+    ``live_readiness_blockers`` (``ownership_projection``) holds the evidence items of the before-live list that are
+    not done; ``journey_projection.before_live.progress`` counts every before-live item done. ``None`` when level 1
+    is off or the projection carries no before-live list, so off the answer is today's."""
+    from ._toolsets import level1_on
+
+    if not isinstance(projection, dict) or not level1_on():
+        return None
+    journey = projection.get("journey_projection")
+    before = journey.get("before_live") if isinstance(journey, dict) else None
+    items = before.get("items") if isinstance(before, dict) else None
+    if not isinstance(items, list) or not items:
+        return None
+    keys = [i.get("key") for i in items if isinstance(i, dict) and isinstance(i.get("key"), str)]
+    done = [i.get("key") for i in items if isinstance(i, dict) and i.get("done") is True]
+    blockers = [
+        b.split(":", 1)[-1]
+        for b in projection.get("live_readiness_blockers") or []
+        if isinstance(b, str)
+    ]
+    others = [k for k in keys if k not in done and k not in blockers]
+    worded = before_live.get("items") if isinstance(before_live, dict) else None
+    worded = (
+        [i for i in worded if isinstance(i, dict) and isinstance(i.get("key"), str)]
+        if worded
+        else []
+    )
+    names = {
+        i["key"]: str(i["name"]) for i in worded if isinstance(i.get("name"), str) and i["name"]
+    }
+    line = (
+        f"{len(done)} of {len(keys)} before-live items are done. live_readiness_blockers names "
+        f"{len(blockers)} of the {len(keys)}: the evidence items not yet done"
+    )
+    if others:
+        line += (
+            f"; the other {len(others)} not done are {', '.join(names.get(k, k) for k in others)}"
+        )
+    line += "."
+    said = [
+        str(i["words"]).strip()
+        for i in worded
+        if i.get("state") != "done" and isinstance(i.get("words"), str) and i["words"].strip()
+    ]
+    if said:
+        line += " " + " ".join(said)
+    return line
+
+
+#: What the model reads beside ``evidence``: the two lists answer different questions.
+EVIDENCE_NOTE = (
+    "missing_evidence reads the Keel app's chat only; evidence reads the backtests, studies and books of this "
+    "strategy made on any surface."
+)
+
+
+def readiness_evidence_fields(projection: dict[str, Any]) -> dict[str, Any]:
+    """``evidence``, ``included`` and :data:`EVIDENCE_NOTE` for a projection read with ``include=evidence``,
+    taken out of ``projection`` (so the full profile's ``projection`` stays today's shape). Empty, with a warning
+    logged, when the service did not echo ``included == ["evidence"]``: an answer that did not apply the include is
+    never read as if it had."""
+    included = projection.pop("included", None)
+    evidence = projection.pop("evidence", None)
+    if included != [EVIDENCE_INCLUDE] or not isinstance(evidence, dict):
+        logger.warning(
+            "strategy-work read asked include=evidence and got included=%r (evidence %s)",
+            included,
+            type(evidence).__name__,
+        )
+        return {}
+    return {"evidence": evidence, "included": included, "evidence_note": EVIDENCE_NOTE}
 
 
 def projection_unavailable_fields(fetch: ProjectionFetch) -> dict[str, Any]:
@@ -207,6 +333,9 @@ def projection_unavailable_fields(fetch: ProjectionFetch) -> dict[str, Any]:
 
 
 __all__ = [
+    "EVIDENCE_CAPABILITY",
+    "EVIDENCE_INCLUDE",
+    "EVIDENCE_NOTE",
     "PROJECTION_PATH",
     "PROJECTION_ROUTES_SERVED",
     "UNAVAILABLE_NOT_SERVED",
@@ -217,4 +346,7 @@ __all__ = [
     "fetch_projection",
     "ownership_envelope_fields",
     "projection_unavailable_fields",
+    "readiness_evidence_fields",
+    "readiness_line",
+    "run_readiness_fields",
 ]

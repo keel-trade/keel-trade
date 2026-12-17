@@ -12,6 +12,7 @@ action=stop.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from keel.api_path import seg
@@ -45,7 +46,8 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             f"Strategy not found: {strategy_id}",
             suggestion=f"{tool_ref('keel_strategy_search')} lists the available strategies.",
         )
-    except KeelError:
+    except KeelError as e:
+        _no_raw_archive_route(e, strategy_id)
         raise
     except Exception as e:  # noqa: BLE001
         raise KeelError(
@@ -68,9 +70,66 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     )
 
 
+#: keel-api's delete refusals for a strategy whose history the platform keeps; each names a raw
+#: `POST /v1/strategies/{id}/archive`, a route no Keel tool makes (round 3b, lane R3b-H).
+_ARCHIVE_INSTEAD_CODES = frozenset(
+    {"STRATEGY_DELETE_RETAINED_HISTORY", "STRATEGY_DELETE_REFERENCED"}
+)
+_RAW_ARCHIVE = re.compile(
+    r"Archive it instead [—-] POST /v1/strategies/\S+/archive"
+    r"(?: moves it to ARCHIVED and out of your active list)?"
+)
+
+
+def _no_raw_archive_route(err: KeelError, strategy_id: str) -> None:
+    """Level 1 only: the refusal says plainly that no Keel tool archives a strategy and where it is archived (its card
+    on the Keel web app's strategies page), with `keel_app_link` as the next call, in place of the raw route. Off, the
+    refusal is today's, word for word."""
+    detail = err.detail if isinstance(getattr(err, "detail", None), dict) else {}
+    code = detail.get("code") if isinstance(detail.get("code"), str) else err.error_code
+    if code not in _ARCHIVE_INSTEAD_CODES:
+        return
+    from ._toolsets import level1_on
+
+    if not level1_on():
+        return
+    said = str(err.args[0]) if err.args else ""
+    err.args = (
+        _RAW_ARCHIVE.sub(
+            "No Keel tool archives a strategy; it is archived from its card on the Keel web app's strategies page, "
+            "which moves it to ARCHIVED and out of the active list",
+            said,
+        ),
+        *err.args[1:],
+    )
+    err.recovery_tool = "keel_app_link"
+    err.recovery_tool_args = {"id": strategy_id}
+    err.suggestion = (
+        "No Keel tool archives a strategy: it is archived in the Keel web app, from its card on the strategies page; "
+        "keel_app_link returns the link."
+    )
+
+
+#: Q-9642 (level 1, the CLI and the local server): today's description with `keel_live_control`, which the default
+#: local server does not list, replaced by where live deployments are stopped.
+_LEVEL1_DESCRIPTION = (
+    "Hard-delete a strategy on the platform — IRREVERSIBLE. Once "
+    "deleted, the strategy_id can't be reused and its entire version "
+    "history is gone. Prefer recovery over deletion: to undo a bad "
+    "edit use `keel_strategy_restore` (history is preserved), and to drop "
+    "only the LOCAL working copy use `keel_strategy_discard`. "
+    "Reach for delete only when the user explicitly wants the strategy "
+    "gone for good. Local workspace files are NOT removed — clean "
+    "those up separately. "
+    "It does not stop a live deployment: live deployments are started and changed in the Keel web app or by the opt-in live tools. "
+    "Do NOT use to remove a local workspace — call "
+    "`keel_strategy_discard`."
+)
+
 STRATEGY_DELETE = register(
     OutcomeTool(
         name="keel_strategy_delete",
+        level1_description=_LEVEL1_DESCRIPTION,
         required_action="strategy.delete",
         rate_tier="mutation",
         cli_path=("strategy", "delete"),

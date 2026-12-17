@@ -167,10 +167,10 @@ STRATEGY_LOG = register(
         # system/chat/collaboration.md §4 (find the ref to diff/restore against when
         # iterating).
         description=(
-            "Show a strategy's commit history — each version's commit id, the ref "
+            "Lists a strategy's versions, newest first; a commit id is the ref "
             "`keel_backtest_run` pins and `keel_strategy_diff` compares. Each entry "
             "carries the sequence number, commit id, parent, source hash, message, "
-            "timestamp and tags, newest first; `limit` defaults to 50 (server maximum "
+            "timestamp and tags; `limit` defaults to 50 (server maximum "
             "200). It is the server's canonical timeline, where server HEAD is the source "
             "of truth, and each entry also names the client that made it (`modified_via`). "
             "One commit's source is `keel_strategy_get` with `version` and "
@@ -195,7 +195,7 @@ STRATEGY_LOG = register(
             },
         },
         annotations={
-            "title": "Get Strategy History",
+            "title": "List Strategy Versions",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,
@@ -206,11 +206,10 @@ STRATEGY_LOG = register(
         # tools on the listed surface. keel_strategy_diff is now listed
         # (D1 2026-07-19), so the structural-compare route points there.
         listed_description=(
-            "Show a strategy's commit history — each version's commit id, the ref "
-            "`keel_backtest_run` pins and `keel_strategy_diff` compares. Each entry "
-            "carries the sequence number, commit id, parent, message, "
-            "timestamp and tags, newest first; `limit` defaults to 50 (server maximum "
-            "200). One commit's source is `keel_strategy_get` with `version` and "
+            "Lists a strategy's versions, newest first; a commit id is the ref "
+            "`keel_backtest_run` pins and `keel_strategy_diff` compares. Each has its "
+            "sequence number, commit id, parent, message, timestamp and tags; `limit` "
+            "defaults to 50 (server maximum 200). One commit's source is `keel_strategy_get` with `version` and "
             "`include_source=true`."
         ),
     )

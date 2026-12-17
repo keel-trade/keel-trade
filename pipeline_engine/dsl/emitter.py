@@ -31,7 +31,9 @@ from pipeline_engine.dsl.spec import (
     VariableAssignment,
     VariableRef,
     dollar_volume_floor_to_emit,
+    exclude_tags_to_emit,
     file_kind,
+    universe_selection_to_emit,
 )
 
 
@@ -621,6 +623,20 @@ def graph_to_spec(graph: GraphModel | dict[str, Any]) -> StrategyFile:
             volume_quartiles=model.universe.get("volume_quartiles"),
             min_trailing_dollar_volume=model.universe.get("min_trailing_dollar_volume"),
             min_trailing_notional_proxy=model.universe.get("min_trailing_notional_proxy"),
+            # S01 §5.7: as the graph carries it; a {"$ref": name} becomes the
+            # variable reference the source declared, so the printer writes
+            # the name back and the validator reports it.
+            asset_classes=_deserialize_value(model.universe.get("asset_classes"), "universe"),
+            # The picks model likewise (UNIVERSE-DESIGN §3.2): a `{"$ref"}`
+            # anywhere inside these is the source's variable reference, so a
+            # source -> graph -> source round trip prints the name back and
+            # both validators judge a reference, never a dict that looks like
+            # a pick.
+            picks=_deserialize_value(model.universe.get("picks"), "universe"),
+            all=_deserialize_value(model.universe.get("all"), "universe"),
+            top_fraction=_deserialize_value(model.universe.get("top_fraction"), "universe"),
+            min_history=_deserialize_value(model.universe.get("min_history"), "universe"),
+            exclude_tags=_deserialize_value(model.universe.get("exclude_tags"), "universe"),
             resolved=model.universe.get("resolved"),
             resolved_at=model.universe.get("resolved_at"),
             groups=model.universe.get("groups"),
@@ -855,6 +871,19 @@ def spec_to_graph(spec: StrategyFile) -> GraphModel:
             val = getattr(spec.universe, attr)
             if val is not None:
                 universe_dict[attr] = val
+        # Asset classes as declared when set (S01 §5.7): a graph represents
+        # the source, like the floor alias. A variable reference is the
+        # graph's {"$ref": name}. Absent emits nothing, so a graph without
+        # classes is byte-identical.
+        if spec.universe.asset_classes is not None:
+            universe_dict["asset_classes"] = _serialize_value(spec.universe.asset_classes)
+        # The picks model as declared (UNIVERSE-DESIGN §3.2), like the classes:
+        # the graph represents the source, the printer canonicalises. Absent
+        # emits nothing, so a graph without picks is byte-identical.
+        for attr in ("picks", "all", "top_fraction", "min_history", "exclude_tags"):
+            val = getattr(spec.universe, attr)
+            if val is not None:
+                universe_dict[attr] = _serialize_value(val)
 
     # Convert ExecutionSpec to dict for graph model. The param set comes from
     # execution_params_to_emit — the SAME policy spec_to_dsl renders — so the
@@ -1031,27 +1060,53 @@ def spec_to_dsl(spec: StrategyFile, registry: dict | None = None) -> str:
         universe_args = [f"mode={_emit_value(spec.universe.mode)}"]
         if spec.universe.market != "perp":
             universe_args.append(f"market={_emit_value(spec.universe.market)}")
+        # Asset classes right after market (S01 §5.7): the normalised list
+        # when valid, nothing for absent or crypto alone (so every stored
+        # source is byte-identical), the value as declared when invalid.
+        # The selection (UNIVERSE-DESIGN §3.2 rule 2): one pick prints FLAT
+        # (asset_classes unless crypto, then its one size, then min_history),
+        # two or more print as picks=[...] with no flat size or classes, so a
+        # round trip is canonical. A declaration using none of the pick fields
+        # prints asset_classes here and top_n below, byte-identical to before;
+        # an invalid selection prints as declared (the validator reports it).
+        selection = universe_selection_to_emit(spec.universe)
+        for name, val in selection:
+            universe_args.append(f"{name}={_emit_value(val)}")
+        emitted = {name for name, _ in selection}
         for attr in (
             "symbols",
             "categories",
             "top_n",
+            "top_fraction",
+            "all",
+            "min_history",
             "exclusions",
             "inclusions",
             "lookback",
             "volume_quartiles",
             "min_trailing_dollar_volume",
+            "exclude_tags",
             "resolved",
             "resolved_at",
             "groups",
             "max_leverages",
             "resolution",
         ):
+            if attr in emitted:
+                continue
             if attr == "min_trailing_dollar_volume":
                 # The floor, under its current name even when it was declared
                 # through the deprecated alias (DV6b — the printer is a
                 # writer); both names are printed only when both were declared.
                 for name, floor in dollar_volume_floor_to_emit(spec.universe):
                     universe_args.append(f"{name}={_emit_value(floor)}")
+                continue
+            if attr == "exclude_tags":
+                # Sorted and unique when valid, nothing for absent or empty,
+                # as declared when invalid (the validator reports it).
+                tags = exclude_tags_to_emit(spec.universe.exclude_tags)
+                if tags is not None:
+                    universe_args.append(f"exclude_tags={_emit_value(tags)}")
                 continue
             val = getattr(spec.universe, attr)
             if val is not None:

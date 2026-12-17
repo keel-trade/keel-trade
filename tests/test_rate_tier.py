@@ -53,6 +53,8 @@ EXPECTED_WRITE_TIERS: dict[str, str] = {
     "keel_research_note": "mutation",
     "keel_research_cancel": "mutation",
     "keel_research_make_signal": "mutation",
+    # Level 1 (QD-85): the one hosted level 1 write, an append-only record.
+    "keel_record": "mutation",
 }
 
 #: Write tools that are never hosted, and so declare no tier (exempt by name).
@@ -67,6 +69,7 @@ EXEMPT_WRITE_TOOLS: frozenset[str] = frozenset(
         "keel_strategy_push",
         # cli_only: no MCP registration on any profile
         "keel_screener_copy",
+        "keel_screener_save",
         "keel_screener_describe",
         "keel_screener_follow_view_set",
         # Research's CLI-only writes (07 §2.2)
@@ -80,6 +83,9 @@ EXEMPT_WRITE_TOOLS: frozenset[str] = frozenset(
         "keel_research_restore",
         "keel_research_archive",
         "keel_research_delete",
+        # Level 1, local only (tool spec §14): never hosted
+        "keel_backtest_cancel",
+        "keel_shares_end",
     }
 )
 
@@ -97,9 +103,9 @@ def test_hostable_write_tools_carry_the_reviewed_tiers():
     tools = _registry()
     hostable_writes = {n: t for n, t in tools.items() if t.hostable and _is_write(t)}
     # Not vacuous: the registry is populated and the sweep selected the
-    # 24 hostable write tools spec 07 §5.2 counted, plus Research's five.
+    # 24 hostable write tools spec 07 §5.2 counted, plus Research's five, plus level 1's keel_record.
     assert len(tools) > len(hostable_writes) > 0
-    assert len(hostable_writes) == 24 + 5 == len(EXPECTED_WRITE_TIERS)
+    assert len(hostable_writes) == 24 + 5 + 1 == len(EXPECTED_WRITE_TIERS)
     assert {n: t.rate_tier for n, t in hostable_writes.items()} == EXPECTED_WRITE_TIERS
 
 

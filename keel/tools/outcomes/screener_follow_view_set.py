@@ -7,13 +7,15 @@ from keel.api_path import seg
 
 from ._screener_commands import SID, B, lines_result, register_command
 from ._screener_view import invalid
+from ._share_ref import share_argument
 
 
 REQUIRED_ACTION = "screener.follow"
 
 
 def _handler(args, ctx):
-    path = f"/v1/screen-follows/{seg(args['share_id'])}/view"
+    # A share link is read as its id while level 1 is on (T14); a bare id, every call today, is untouched.
+    path = f"/v1/screen-follows/{seg(share_argument(args['share_id']))}/view"
     client = ctx.get_client()
     if args.get("reset"):
         result = client.delete(path)

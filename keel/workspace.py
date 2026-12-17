@@ -255,6 +255,69 @@ def get_workspace_dir(strategy_id: str) -> Path:
     return path
 
 
+#: Q-9648: the checkouts made with ``--dir`` (``mode: "explicit"``), strategy id → the absolute workspace directory.
+#: The write side has three rungs (explicit, project, home) and every lookup knew two, so a ``--dir`` checkout was
+#: written and then "not checked out" to status, push, pull, discard and the list. A file in the home workspace root
+#: (``_scan_workspace_root`` skips files), kept by :func:`checkout` and :func:`discard`; an entry whose directory no
+#: longer holds a workspace reads as absent.
+EXPLICIT_INDEX_FILE = ".explicit-checkouts.json"
+
+
+def _explicit_index() -> dict[str, str]:
+    try:
+        rows = json.loads((WORKSPACE_ROOT / EXPLICIT_INDEX_FILE).read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(rows, dict):
+        return {}
+    return {k: v for k, v in rows.items() if isinstance(k, str) and isinstance(v, str)}
+
+
+def _write_explicit_index(rows: dict[str, str]) -> None:
+    path = WORKSPACE_ROOT / EXPLICIT_INDEX_FILE
+    if not rows:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(rows, indent=2, sort_keys=True))
+    tmp.replace(path)
+
+
+def _remember_checkout(strategy_id: str, ws_dir: Path, mode: str) -> None:
+    """An explicit checkout is recorded; any other checkout of the same strategy drops the record, so the lookups
+    read the newest copy."""
+    rows = _explicit_index()
+    if mode == "explicit":
+        rows[strategy_id] = str(ws_dir)
+    elif strategy_id not in rows:
+        return
+    else:
+        rows.pop(strategy_id)
+    _write_explicit_index(rows)
+
+
+def _explicit_dir(strategy_id: str) -> Path | None:
+    raw = _explicit_index().get(strategy_id)
+    if raw is None:
+        return None
+    candidate = Path(raw)
+    return candidate if (candidate / META_FILE).exists() else None
+
+
+def _explicit_workspaces() -> list[WorkspaceMeta]:
+    out: list[WorkspaceMeta] = []
+    for strategy_id in sorted(_explicit_index()):
+        ws_dir = _explicit_dir(strategy_id)
+        if ws_dir is None:
+            continue
+        try:
+            out.append(WorkspaceMeta.load(ws_dir))
+        except (json.JSONDecodeError, KeyError):
+            continue
+    return out
+
+
 def _scan_workspace_root(root: Path) -> list[WorkspaceMeta]:
     """Scan one workspace root dir for `.keel-meta.json` entries.
 
@@ -289,7 +352,8 @@ def list_workspaces() -> list[WorkspaceMeta]:
     found: list[WorkspaceMeta] = []
     if project is not None:
         found.extend(_scan_workspace_root(project_workspace_root(project)))
-    home_entries = _scan_workspace_root(WORKSPACE_ROOT)
+    # Q-9648: then the --dir checkouts, then home (the order the lookups read).
+    home_entries = _explicit_workspaces() + _scan_workspace_root(WORKSPACE_ROOT)
     # Dedupe by strategy_id — project-local wins if both exist.
     seen = {ws.strategy_id for ws in found}
     for ws in home_entries:
@@ -317,8 +381,8 @@ def get_workspace(strategy_id: str) -> WorkspaceMeta | None:
             except (json.JSONDecodeError, KeyError):
                 pass
 
-    # 2. Home workspace
-    ws_dir = WORKSPACE_ROOT / strategy_id
+    # 2. A --dir checkout (Q-9648), else the home workspace
+    ws_dir = _explicit_dir(strategy_id) or WORKSPACE_ROOT / strategy_id
     meta_path = ws_dir / META_FILE
     if not meta_path.exists():
         return None
@@ -339,6 +403,9 @@ def _find_workspace_dir(strategy_id: str) -> Path | None:
         candidate = project_workspace_root(project) / strategy_id
         if (candidate / META_FILE).exists():
             return candidate
+    explicit = _explicit_dir(strategy_id)  # Q-9648
+    if explicit is not None:
+        return explicit
     candidate = WORKSPACE_ROOT / strategy_id
     if (candidate / META_FILE).exists():
         return candidate
@@ -382,6 +449,17 @@ def find_workspace_strategy() -> WorkspaceMeta | None:
                     return WorkspaceMeta.load(d)
                 except (json.JSONDecodeError, KeyError):
                     continue
+
+    # Q-9648: cwd inside a --dir checkout
+    for ws in _explicit_workspaces():
+        ws_dir = _explicit_dir(ws.strategy_id)
+        if ws_dir is None:
+            continue
+        try:
+            cwd.relative_to(ws_dir.resolve())
+        except ValueError:
+            continue
+        return ws
 
     # Check for single checkout
     workspaces = list_workspaces()
@@ -464,6 +542,7 @@ def checkout(strategy_id: str, *, target_dir: str | Path | None = None) -> dict[
         current_sequence=strategy.get("current_sequence"),
     )
     meta.save(ws_dir)
+    _remember_checkout(strategy_id, ws_dir, mode)
 
     result: dict[str, Any] = {
         "strategy_id": strategy_id,
@@ -1115,6 +1194,10 @@ def discard(strategy_id: str | None = None) -> dict[str, Any]:
     import shutil
 
     shutil.rmtree(ws_dir)
+    rows = _explicit_index()
+    if rows.get(strategy_id) == str(ws_dir):
+        rows.pop(strategy_id)
+        _write_explicit_index(rows)
 
     return {
         "strategy_id": strategy_id,

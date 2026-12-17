@@ -16,9 +16,14 @@ def _client():
 
 
 def strategy_compile(
-    source: str, component_lock: dict[str, int] | None = None, *, strategy_id: str | None = None
+    source: str,
+    component_lock: dict[str, int] | None = None,
+    *,
+    strategy_id: str | None = None,
+    params: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Compile a strategy via the remote API."""
+    """Compile a strategy via the remote API. ``params`` is the query (L2-7: ``include=similar``, level 1 only);
+    none sends today's request."""
     body: dict[str, Any] = {"source": source}
     if component_lock:
         body["component_lock"] = component_lock
@@ -26,7 +31,7 @@ def strategy_compile(
         body["strategy_id"] = strategy_id
     client = _client()
     try:
-        return client.post("/v1/strategies/compile", json=body)
+        return client.post("/v1/strategies/compile", json=body, **(params or {}))
     finally:
         client.close()
 

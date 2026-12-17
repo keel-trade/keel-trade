@@ -21,10 +21,11 @@ Two rules the whole file is written to (`.claude/rules/lessons.md`,
   distinguish from a blind spot is worthless.
 
 Budgets, per founder ruling 2026-09-22 (spec §2, decision #38): a HARD
-limit is a host fact we can cite (a description or an instructions string
-truncated at 2 KB — BYTES; the first 512 CHARACTERS of instructions read
-first). Everything else is an AIM: measured and PRINTED by these tests,
-never asserted.
+limit is a host fact we can cite (a description truncated at 2 KB —
+BYTES; an instructions string cut at 4,096 CHARACTERS, measured 2026-12-15
+in round L2; the first 512 CHARACTERS of instructions read first).
+Everything else is an AIM: measured and PRINTED by these tests, never
+asserted.
 """
 
 from __future__ import annotations
@@ -150,32 +151,39 @@ def test_the_head_carries_its_facts_inside_512_chars_on_both_profiles():
     assert len(assemble.HEAD_FACTS) == 5
 
 
-def test_every_profile_fits_or_reports_the_instructions_byte_cut(capsys):
-    """The listed profile (the directory registration) fits Claude Code's
-    2 KB cut. The full profiles overrun it by design — W2 §2.4: every
-    sentence past the cut has an L1 twin on the one host that truncates,
-    and Claude Code additionally gets prompts and resources. Reported,
-    not asserted, exactly as decision #38 requires of a non-limit."""
-    listed = assemble.instructions("listed").encode("utf-8")
-    assert len(listed) <= assemble.INSTRUCTIONS_MAX_BYTES, (
-        f"listed instructions are {len(listed)} bytes"
-    )
-    for profile in ("full-hosted", "full-local"):
-        size = len(assemble.instructions(profile).encode("utf-8"))
-        print(f"AIM  instructions[{profile}]: {size} bytes ({size - 2048:+d} vs the 2 KB cut)")
-    assert "AIM" in capsys.readouterr().out
+def test_every_profile_fits_the_instructions_cut(capsys):
+    """Every profile fits Claude Code's cut: 4,096 CHARACTERS (UTF-16 code
+    units), measured 2026-12-15 in round L2 (L2-59). The 2,048-byte cut
+    this guard used to cite was never Claude Code's: a session received the
+    local profile's 2,694 bytes whole. Every flag combination and both
+    claims texts are measured in tests/test_instructions_cut.py.
+
+    # SEED: pad the `head` section's paragraph in
+    # libs/pipeline_engine/reference/system/operating_core.md by 1,600
+    # characters (the live-head arm of test_instructions_cut.py drives the
+    # same failure with a monkeypatch). Revert by reversing that edit.
+    """
+    strings = {p: assemble.instructions(p) for p in assemble.PROFILE_TAGS}
+    over = assemble.instructions_cut_violations(strings)
+    assert not over, over
+    for profile, text in strings.items():
+        size = assemble.host_chars(text)
+        print(f"instructions[{profile}]: {size} characters ({size - 4096:+d} vs the cut)")
+    # Non-vacuity, on quantities the seed cannot move: three profiles, each non-empty.
+    assert len(strings) == 3 and all(strings.values())
+    assert "instructions[" in capsys.readouterr().out
 
 
 # ─── Guard: description size (HARD bytes; aims reported) ────────────────
 
 
-def test_no_description_exceeds_the_hard_byte_limit(every_description, capsys):
-    """Spec §5 `description size`. Claude Code truncates a tool
-    description at 2 KB and "2 KB" is BYTES — W1's compose is 1,998
-    chars = 2,004 bytes, so characters are not the measure.
+def test_no_description_exceeds_the_hosts_cut(every_description, capsys):
+    """Spec §5 `description size`. Claude Code cuts a tool description at
+    4,096 UTF-16 code units, as it cuts the instructions (F134, L4-29:
+    `assemble.DESCRIPTION_MAX_CHARS`; it was a 2,048-byte bound).
 
     # SEED: pad `keel/tools/outcomes/strategy_compose.py`'s description
-    # past 2,100 bytes. Revert by reversing that edit.
+    # past 4,100 characters. Revert by reversing that edit.
     """
     report = assemble.description_size_report(every_description)
     print(f"AIM  descriptions: {report['count']} scanned, {report['total_chars']} chars total")
@@ -185,9 +193,9 @@ def test_no_description_exceeds_the_hard_byte_limit(every_description, capsys):
     # registered inventory was measured.
     assert report["count"] >= 40, f"only {report['count']} descriptions scanned"
     assert all(v["bytes"] > 0 for v in report["sizes"].values()), "an empty description"
-    assert not report["over_hard_bytes"], (
-        "tool descriptions past Claude Code's 2 KB cut (HARD — the tail is "
-        "silently dropped):\n" + "\n".join(report["over_hard_bytes"])
+    assert not report["over_host_cut"], (
+        "tool descriptions past Claude Code's cut (HARD — the tail is "
+        "silently dropped):\n" + "\n".join(report["over_host_cut"])
     )
 
 
@@ -552,7 +560,9 @@ def test_the_chat_head_is_the_same_facts_in_the_chat_vocabulary():
     # survive verbatim (agent-surface-cleanup spec 01 §2.3). Fact 4 is
     # substituted WHOLE: no chat tool result carries a `view`, so the chat
     # states the editor's own mechanism instead of promising one.
-    substituted = {"status-first", "explain-not-repeat", "summarize-or-compare"}
+    # Fact 1 is substituted whole since Q-10187 (6ef7c7535b): the connector's head names the
+    # category as a fact with no "use it for" trigger, and the chat keeps its own sentence.
+    substituted = {"category", "status-first", "explain-not-repeat", "summarize-or-compare"}
     assert set(absent) == substituted, f"chat head facts moved: {absent}"
     for token in assemble.CHAT_VOCABULARY:
         assert token not in chat, f"MCP token {token} survived into the chat head"

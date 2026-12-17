@@ -36,6 +36,16 @@ EXPECTED_HINTS: dict[str, tuple[bool, bool]] = {
     "keel_research_view_set": (False, False),
     "keel_research_note": (False, False),
     "keel_research_cancel": (False, True),  # D-344 (3): a stop, as keel_paper_control
+    # Level 1 (quant-direction-and-plans): reads, one append-only write and one stop.
+    "keel_find": (True, False),
+    "keel_get": (True, False),
+    "keel_overview": (True, False),
+    "keel_markets": (True, False),
+    "keel_series": (True, False),
+    "keel_shares_list": (True, False),
+    "keel_record": (False, False),  # append-only: a correction is a new record
+    "keel_backtest_cancel": (False, True),  # a stop, as keel_research_cancel
+    "keel_shares_end": (False, True),  # round 3b item 14: ends a share link (local only)
     "keel_research_make_signal": (False, False),
     "keel_research_save": (False, False),
     "keel_research_run_draft": (False, False),
@@ -60,6 +70,7 @@ EXPECTED_HINTS: dict[str, tuple[bool, bool]] = {
     "keel_screener_follow": (False, False),
     "keel_screener_follow_view_set": (False, False),
     "keel_screener_copy": (False, False),
+    "keel_screener_save": (False, False),
     "keel_screener_action": (False, False),
     "keel_use_upgrade": (False, False),
     "keel_use_detach": (False, False),
@@ -147,8 +158,10 @@ def test_catalog_size_matches_expectations():
         f"catalog drift — unclassified: {sorted(set(OUTCOMES) - set(EXPECTED_HINTS))}, "
         f"stale entries: {sorted(set(EXPECTED_HINTS) - set(OUTCOMES))}"
     )
-    # + keel_screener_describe (screeners fix batch); + Research's 24 (07 §2.2)
-    assert len(OUTCOMES) == 69 + 24
+    # + keel_screener_describe (screeners fix batch); + Research's 24 (07 §2.2); + level 1's nine
+    # (quant-direction-and-plans: find, get, overview, markets, record, series, backtest_cancel, shares_list, and round
+    # 3b's shares_end)
+    assert len(OUTCOMES) == 69 + 24 + 9 + 1  # L1-25's keel screener save (CLI-only)
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED_HINTS))
@@ -231,8 +244,9 @@ def test_registered_fastmcp_tools_carry_annotations(monkeypatch):
     import asyncio
 
     tools = {t.name: t for t in asyncio.run(mcp.list_tools())}
-    # Every tool but the CLI-only commands (screeners L13 §2b).
-    assert set(tools) == {n for n, t in OUTCOMES.items() if not t.cli_only}
+    # Every tool but the CLI-only commands (screeners L13 §2b), and but the level 1 tools: the suite runs as a
+    # caller level 1 is off for (tests/conftest.py), who is served today's surface.
+    assert set(tools) == {n for n, t in OUTCOMES.items() if not t.cli_only and t.level1 is None}
     for name, tool_obj in tools.items():
         ann = tool_obj.annotations
         assert ann is not None, f"{name}: registered tool lost annotations"
@@ -258,30 +272,135 @@ def test_registered_fastmcp_tools_carry_annotations(monkeypatch):
 # keel/tools/outcomes/_annotation_justifications.py.
 EXPECTED_BEHAVIOUR_HINTS: dict[str, tuple[bool, bool, str]] = {
     # Research (07 §2.2): every call reads or sets the caller's own research.
-    "keel_research_plan": (True, False, "Reads or sets server state; never opens external systems."),
+    "keel_research_plan": (
+        True,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
     "keel_research_get": (True, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_brief": (True, False, "Reads or sets server state; never opens external systems."),
+    "keel_research_brief": (
+        True,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
     "keel_research_add": (True, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_watch": (True, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_data": (True, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_list": (True, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_steps": (True, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_shares": (True, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_run": (False, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_view_set": (False, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_note": (False, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_cancel": (False, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_make_signal": (False, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_save": (False, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_run_draft": (False, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_resume": (False, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_retry": (False, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_copy": (False, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_project": (False, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_set_aside": (False, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_restore": (False, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_archive": (False, False, "Reads or sets server state; never opens external systems."),
-    "keel_research_delete": (False, False, "Reads or sets server state; never opens external systems."),
+    "keel_research_watch": (
+        True,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_data": (
+        True,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_list": (
+        True,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_steps": (
+        True,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_shares": (
+        True,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_run": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_view_set": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_note": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_cancel": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_find": (True, False, "read; reads the Keel API"),
+    "keel_get": (True, False, "read; reads the Keel API"),
+    "keel_overview": (True, False, "read; reads the Keel API"),
+    "keel_markets": (True, False, "read; reads the Keel API"),
+    "keel_series": (True, False, "read; reads the Keel API"),
+    "keel_shares_list": (True, False, "read; reads the Keel API"),
+    "keel_record": (False, False, "every call appends a NEW record"),
+    "keel_backtest_cancel": (
+        True,
+        False,
+        "a second cancel of a stopped run changes nothing; Keel API only",
+    ),
+    "keel_shares_end": (
+        True,
+        False,
+        "an ended link answers so and sends nothing; Keel API only",
+    ),
+    "keel_research_make_signal": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_save": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_run_draft": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_resume": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_retry": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_copy": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_project": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_set_aside": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_restore": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_archive": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
+    "keel_research_delete": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
     "keel_screener_view": (
         True,
         False,
@@ -339,6 +458,11 @@ EXPECTED_BEHAVIOUR_HINTS: dict[str, tuple[bool, bool, str]] = {
         False,
         "Reads or sets server state; never opens external systems.",
     ),
+    "keel_screener_save": (
+        False,
+        False,
+        "Reads or sets server state; never opens external systems.",
+    ),
     "keel_screener_action": (
         False,
         False,
@@ -348,8 +472,8 @@ EXPECTED_BEHAVIOUR_HINTS: dict[str, tuple[bool, bool, str]] = {
     "keel_use_detach": (False, False, "Reads or sets server state; never opens external systems."),
     "keel_screener_publish": (
         False,
-        False,
-        "Reads or sets server state; never opens external systems.",
+        True,
+        "every call publishes a screen snapshot at a public URL (publicly visible state, AUDIT P4)",
     ),
     "keel_screener_unpublish": (
         False,
@@ -538,4 +662,4 @@ def test_all_four_hints_survive_the_mcp_annotation_object():
         assert ta["idempotentHint"] == tool.annotations["idempotentHint"], name
         assert ta["openWorldHint"] == tool.annotations["openWorldHint"], name
         checked += 1
-    assert checked == len(OUTCOMES) == 69 + 24  # Research's 24 (07 §2.2)
+    assert checked == len(OUTCOMES) == 69 + 24 + 9 + 1  # Research's 24 (07 §2.2); level 1's nine; L1-25's save

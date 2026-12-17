@@ -42,6 +42,32 @@ REQUIREMENTS_FILE = Path(__file__).resolve().parent / "mcpb-requirements.txt"
 
 SENTINEL_IMPORTS = ("fastmcp", "pydantic_core", "httpx", "yaml", "click")
 
+# keel-trade's own floor (pyproject `requires-python = ">=3.11"`, the manifest's
+# `compatibility.runtimes.python`): the pinned lock has no wheels below it, so
+# pip on an older Python fails with "No matching distribution" (Q-9816).
+MIN_PYTHON = (3, 11)
+
+
+def python_too_old_message(version_info=None, executable=None):
+    """The plain-words refusal when this Python is below MIN_PYTHON, else None.
+
+    Checked before anything is installed: a Mac's own python3 is 3.9, and
+    before this check its first launch ended in a pip error that blamed
+    "pip + internet" (Q-9816)."""
+    info = version_info if version_info is not None else sys.version_info
+    if tuple(info[:2]) >= MIN_PYTHON:
+        return None
+    found = ".".join(str(part) for part in info[:3])
+    where = executable if executable is not None else sys.executable
+    need = ".".join(str(part) for part in MIN_PYTHON)
+    return (
+        f"keel-trade: this bundle needs Python {need} or newer, and Claude Desktop "
+        f"started it with Python {found} ({where}). Install Python {need} or newer "
+        "from https://www.python.org/downloads/ so that python3 runs it, then restart "
+        "Claude Desktop. Or use Keel with nothing to install: in Claude Desktop, "
+        "Customize -> Connectors, search for Keel and choose Connect."
+    )
+
 
 def lib_dir() -> Path:
     home = Path(os.environ.get("KEEL_HOME") or Path.home() / ".keel")
@@ -115,6 +141,11 @@ def install_deps(target: Path) -> None:
 
 
 def main() -> None:
+    too_old = python_too_old_message()
+    if too_old:
+        print(too_old, file=sys.stderr, flush=True)
+        sys.exit(1)
+
     target = lib_dir()
     # Always put the cache dir at the front of sys.path so it wins
     # against any system-installed copies of fastmcp/pydantic/etc.

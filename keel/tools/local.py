@@ -239,6 +239,7 @@ def strategy_validate(
 
     from pipeline_engine.dsl import parse_strategy, validate_strategy
     from pipeline_engine.dsl.parser import DSLParseError
+    from pipeline_engine.validation_shared import signal_shortfall
 
     try:
         parsed = parse_strategy(source)
@@ -292,6 +293,9 @@ def strategy_validate(
         # the words an agent quotes for a threshold, never invents. Empty
         # for a strategy.
         "units": list(getattr(result, "units", None) or []),
+        # Lane P's verdict (Q-9653): why a file with outputs is a screen and not a signal, or None. Read by
+        # keel_strategy_compose's `saved_as_fields` only, behind level 1; no answer copies it.
+        "signal_shortfall": signal_shortfall(getattr(result, "outputs", None) or []),
     }
 
 
@@ -597,8 +601,20 @@ def universe_set(
     volume_quartiles: list[str] | None = None,
     min_trailing_dollar_volume: float | None = None,
     resolve: bool = True,
+    asset_classes: list[str] | None = None,
+    picks: list[dict[str, Any]] | None = None,
+    all: bool | None = None,
+    top_fraction: float | None = None,
+    min_history: str | None = None,
+    exclude_tags: list[str] | None = None,
 ) -> dict[str, Any]:
     """Set or replace universe criteria on a strategy, and resolve it.
+
+    The universe-picks fields (design §3.2: `picks`, `all`, `top_fraction`,
+    `min_history`, `exclude_tags`) are written as given; a value the DSL
+    refuses is reported by validation (INVALID_UNIVERSE), never here.
+    `min_history` and `exclude_tags` are carried when omitted, like the floor;
+    any size or `picks` replaces the whole selection.
 
     Accepts the full selector set (mode, market, symbols, categories, top_n,
     exclusions, inclusions, lookback (7d/30d/90d), volume_quartiles (q1-q4),
@@ -610,7 +626,10 @@ def universe_set(
     name (DV6b: this tool is a writer).
 
     Declared state this call takes no argument for is CARRIED: `groups`, and
-    the floor when the caller passes None. The resolution (`resolved` /
+    the floor when the caller passes None. `asset_classes` (the classes a
+    `top_volume` ranking draws from, hip3-markets S01 §5.7) is carried the
+    same way: passing it replaces the declared value, omitting it keeps it,
+    and `["crypto"]` clears it. The resolution (`resolved` /
     `resolved_at` / `max_leverages`) is carried only when the call leaves the
     criteria as declared — an edit that changes nothing must not un-resolve
     the strategy (audit 04 U-18). A criteria change drops it (Q-2435): the old
@@ -622,10 +641,10 @@ def universe_set(
     The universe is RESOLVED IN THE SAME CALL by default (Q-2283, spec 03 U2):
     the returned source carries the baked asset list, exactly what
     `universe_resolve` returns, so no second call is needed. A manual basket
-    is classified by the server: HIP-3 and unknown symbols are dropped from
-    `resolved` and named in `resolution_note` (e.g. "Resolved 2 of 3 symbols:
-    BTC, ETH. Dropped xyz:AAPL — listed on Hyperliquid (HIP-3); Keel does not
-    support HIP-3 markets yet — support is coming soon."); a basket with
+    is classified by the server: symbols Keel cannot trade are dropped from
+    `resolved` and named in `resolution_note`, in the server's words (e.g.
+    "Resolved 2 of 3 symbols: BTC, ETH. Dropped para:AVGO — listed on
+    Hyperliquid's para dex, which Keel does not trade; …"); a basket with
     nothing tradeable raises `ValidationError` with code
     `UNIVERSE_NOTHING_TRADEABLE`. `resolve=False` writes the criteria only,
     offline — the next save resolves them server-side.
@@ -663,6 +682,12 @@ def universe_set(
         lookback=lookback,
         volume_quartiles=volume_quartiles,
         min_trailing_dollar_volume=min_trailing_dollar_volume,
+        asset_classes=asset_classes,
+        picks=picks,
+        all=all,
+        top_fraction=top_fraction,
+        min_history=min_history,
+        exclude_tags=exclude_tags,
     )
 
     try:
@@ -700,7 +725,9 @@ def universe_set(
     return out
 
 
-def universe_resolve(source: str, client: Any = None) -> dict[str, Any]:
+def universe_resolve(
+    source: str, client: Any = None, *, prior_source: str | None = None
+) -> dict[str, Any]:
     """Resolve a strategy's universe and bake the resolved list back into source.
 
     Reads the `Universe(...)` declaration from `source`, calls the Keel API to
@@ -712,10 +739,11 @@ def universe_resolve(source: str, client: Any = None) -> dict[str, Any]:
     `deploy` and `backtest_submit` endpoints will refuse strategies that have
     no resolved list, so call this between `universe_set` and submit).
 
-    EVERY declared selector is forwarded to the resolver — `mode`, `market`,
-    `symbols`, `categories`, `top_n`, `exclusions`, `inclusions`, `lookback`,
-    `volume_quartiles` — plus the current `resolved` list as
-    `current_resolved` so the API can return a diff. Dropping any of them
+    EVERY declared selector is forwarded to the resolver (`_resolve_body`) —
+    `mode`, `market`, `symbols`, `categories`, `top_n`, `exclusions`,
+    `inclusions`, `lookback`, `volume_quartiles`, the dollar-volume floor and
+    `asset_classes` — plus the current `resolved` list as `current_resolved`
+    so the API can return a diff. Dropping any of them
     would silently resolve on the server default (e.g. a declared
     `lookback="90d"` ranking on 7 days of volume) — the exact silent-fallback
     class the repo's lessons file forbids.
@@ -733,6 +761,10 @@ def universe_resolve(source: str, client: Any = None) -> dict[str, Any]:
         client: the API client to resolve through (an outcome tool passes its
             context's client, so a hosted call uses the caller's credentials);
             None builds a ``KeelClient`` from the local credentials.
+        prior_source: the strategy's saved source when this resolve previews
+            an edit of it (Q-9334, G8): a ranked universe whose only change is
+            added inclusions then keeps the saved ranking, as the save will.
+            Omitted from the request when None, so every other call is HEAD's.
 
     Returns:
         dict with keys:
@@ -752,13 +784,18 @@ def universe_resolve(source: str, client: Any = None) -> dict[str, Any]:
             filter, and {symbol: {rank, trailing_notional}} for the resolved
             list. Omitted by an older server; never fabricated.
           - resolution_note / dropped: what a manual basket (or inclusions)
-            kept and dropped and why — HIP-3 and unknown symbols are dropped
-            (Q-2283); omitted when every named symbol is tradeable
+            kept and dropped and why, in the server's words — e.g. "Dropped
+            para:AVGO — listed on Hyperliquid's para dex, which Keel does not
+            trade; …" (Q-2283); omitted when every named symbol is tradeable
+          - class_counts: {class: markets the list got} for a universe that
+            declares `asset_classes`, when the server reports it
           - top_n_written_down: present only when the VENUE could not supply
             `top_n` and this call wrote it down (see below)
 
     Raises:
         ValueError: source has no Universe declaration.
+        ValidationError: code `INVALID_UNIVERSE` when the declared
+            `asset_classes` is not a valid value, before any HTTP call.
         KeelError: API call failed (unauthenticated, network, criteria invalid, etc.)
             — including `ValidationError` code `UNIVERSE_NOTHING_TRADEABLE` when
             a manual basket holds no symbol Keel can trade.
@@ -775,38 +812,10 @@ def universe_resolve(source: str, client: Any = None) -> dict[str, Any]:
         raise ValueError("Strategy has no Universe declaration. Add one with universe_set first.")
 
     u = parsed.universe
-    body: dict[str, Any] = {
-        "mode": u.mode,
-        "market": u.market or "perp",
-    }
-    # Only include criteria fields that are populated. The API accepts them
-    # as optional and validates by mode.
-    if u.symbols:
-        body["symbols"] = list(u.symbols)
-    if u.categories:
-        body["categories"] = list(u.categories)
-    if u.top_n is not None:
-        body["top_n"] = u.top_n
-    if u.exclusions:
-        body["exclusions"] = list(u.exclusions)
-    if u.inclusions:
-        body["inclusions"] = list(u.inclusions)
-    if u.lookback:
-        body["lookback"] = u.lookback
-    if u.volume_quartiles:
-        body["volume_quartiles"] = list(u.volume_quartiles)
-    # The dollar-volume floor under its current name, even when the source
-    # declares the deprecated alias min_trailing_notional_proxy (DV6b: this
-    # tool is a writer); both names are sent as declared, so the API 422s the
-    # ambiguity instead of this tool picking a winner. Both helpers ship in
-    # the vendored DSL subset (build_data.py copies spec.py verbatim).
-    from pipeline_engine.dsl.spec import dollar_volume_floor_to_emit
-
-    floor_fields = dict(dollar_volume_floor_to_emit(u))
-    body.update(floor_fields)
-    floor = floor_fields.get("min_trailing_dollar_volume")
-    if u.resolved:
-        body["current_resolved"] = list(u.resolved)
+    body = _resolve_body(u)
+    if prior_source:
+        body["prior_source"] = prior_source
+    floor = body.get("min_trailing_dollar_volume")
 
     # Lazy import — only this tool actually needs the HTTP client. Keeps the
     # rest of the offline tools surface zero-network at import time.
@@ -937,7 +946,89 @@ def universe_resolve(source: str, client: Any = None) -> dict[str, Any]:
     for key in ("resolution_note", "dropped"):
         if result.get(key):
             out[key] = result[key]
+    # How many markets each declared class got (hip3-markets S01 §5.8, S06
+    # §5.7), the server's count verbatim; absent for a universe with no class.
+    if result.get("class_counts") is not None:
+        out["class_counts"] = result["class_counts"]
+    # universe-picks design §3.3/§4.5: the one renderer's words (`label`,
+    # `running_text`), the per-pick counts (`pick_counts`: pool,
+    # after_history_floor, taken) and the resolved count (`total`), the
+    # server's verbatim; an older server omits them. `kept_ranking` (G8,
+    # Q-9334): a `prior_source` preview kept the saved ranking.
+    for key in ("label", "running_text", "pick_counts", "total", "kept_ranking"):
+        if result.get(key) is not None:
+            out[key] = result[key]
     return out
+
+
+def _resolve_body(u: Any) -> dict[str, Any]:
+    """The `/v1/universe/resolve` request for one Universe declaration.
+
+    Every selector the declaration SETS is sent (hip3-markets S06 §5.7, SG3:
+    `tests/test_resolve_body_selectors.py` reads `DECLARATION_SELECTORS` from
+    `db.queries.universe_resolver` and fails naming any one this drops):
+    a selector left out resolves on the server's default, a different list
+    with no error. Unset selectors are left out, so a declaration with no
+    `asset_classes` sends exactly the body it always sent.
+
+    - The dollar-volume floor goes under its current name, even when the
+      source declares the deprecated alias `min_trailing_notional_proxy`
+      (DV6b: this tool is a writer); both names are sent as declared, so the
+      API 422s the ambiguity instead of this function picking a winner.
+    - `asset_classes` is sent normalised (`normalise_asset_classes`), and not
+      at all when it reads as crypto (absent or `["crypto"]`). A value that
+      is not valid raises `ValidationError(INVALID_UNIVERSE)` with the
+      validator's own sentence before any request is made.
+
+    Both helpers ship in the vendored DSL subset (build_data.py copies
+    spec.py verbatim).
+    """
+    from keel.errors import ValidationError
+    from pipeline_engine.dsl.spec import (
+        InvalidAssetClasses,
+        dollar_volume_floor_to_emit,
+        normalise_asset_classes,
+    )
+
+    body: dict[str, Any] = {
+        "mode": u.mode,
+        "market": u.market or "perp",
+    }
+    # Only include criteria fields that are populated. The API accepts them
+    # as optional and validates by mode.
+    if u.symbols:
+        body["symbols"] = list(u.symbols)
+    if u.categories:
+        body["categories"] = list(u.categories)
+    if u.top_n is not None:
+        body["top_n"] = u.top_n
+    if u.exclusions:
+        body["exclusions"] = list(u.exclusions)
+    if u.inclusions:
+        body["inclusions"] = list(u.inclusions)
+    if u.lookback:
+        body["lookback"] = u.lookback
+    if u.volume_quartiles:
+        body["volume_quartiles"] = list(u.volume_quartiles)
+    body.update(dollar_volume_floor_to_emit(u))
+    try:
+        classes = normalise_asset_classes(getattr(u, "asset_classes", None))
+    except InvalidAssetClasses as e:
+        raise ValidationError(str(e), error_code="INVALID_UNIVERSE") from e
+    if classes is not None:
+        body["asset_classes"] = list(classes)
+    # The universe-picks selectors (design §3.2), AS DECLARED: the server reads
+    # them through the one `universe_picks` reading and refuses an invalid
+    # value with INVALID_UNIVERSE and its did-you-mean. Unset ones are left
+    # out, so every declaration written before them sends the body it always
+    # sent.
+    for key in ("picks", "all", "top_fraction", "min_history", "exclude_tags"):
+        value = getattr(u, key, None)
+        if value is not None:
+            body[key] = value
+    if u.resolved:
+        body["current_resolved"] = list(u.resolved)
+    return body
 
 
 def universe_get(source: str) -> dict[str, Any]:
@@ -1048,6 +1139,20 @@ def _universe_to_dict(uni) -> dict[str, Any]:
         d["exclusions"] = uni.exclusions
     if uni.inclusions:
         d["inclusions"] = uni.inclusions
+    # The declared classes, AS DECLARED (an invalid value included, so the
+    # reader sees what validation will report; a variable reference as
+    # {"$ref": name}, the graph's JSON form); absent when none is declared.
+    # Twin of pipeline_engine.mcp.tools.universe_get (hip3-markets S06 §5.4.1).
+    if getattr(uni, "asset_classes", None) is not None:
+        from pipeline_engine.dsl.spec import _declared_json_value
+
+        d["asset_classes"] = _declared_json_value(uni.asset_classes)
+    # The universe-picks fields (design §3.2), AS DECLARED, only when declared.
+    # Twin of pipeline_engine.mcp.tools.universe_get.
+    for key in ("picks", "all", "top_fraction", "min_history", "exclude_tags"):
+        value = getattr(uni, key, None)
+        if value is not None:
+            d[key] = value
     if getattr(uni, "lookback", None):
         d["lookback"] = uni.lookback
     if getattr(uni, "volume_quartiles", None):

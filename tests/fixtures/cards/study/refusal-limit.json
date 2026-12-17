@@ -1,37 +1,75 @@
 {
   "_meta": {
-    "keel/card": {},
+    "keel/card": {
+      "level1": true
+    },
     "ui": {
       "resourceUri": "ui://keel/cards/study.html"
     }
   },
   "content": [
     {
-      "text": "This study can't run yet, and nothing was charged. You have used 2 of 2 studies; they reset Dec 3. Planning, reading, saving and runs that reuse every result do not count. Saved as a Draft, this study can run from Dec 3. Trader, Quant and Pro include more. Plans are changed in the Keel web app.\nPlan limit; don't retry before the reset. Tell the user the numbers.\nView in Keel: https://staging-app.tailf4d598.ts.net/research\n\n{\"code\": \"insufficient_entitlements\", \"message\": \"This study can't run yet, and nothing was charged. You have used 2 of 2 studies; they reset Dec 3. Planning, reading, saving and runs that reuse every result do not count. Saved as a Draft, this study can run from Dec 3. Trader, Quant and Pro include more. Plans are changed in the Keel web app.\", \"what_was_expected\": \"Plan limit; don't retry before the reset. Tell the user the numbers.\", \"example\": {}, \"suggested_next_action\": {\"tool\": null, \"args\": {}}, \"detail\": {\"code\": \"quota_exhausted\", \"unit\": \"research_studies\", \"remedy\": {\"kind\": \"save_for_reset\", \"resets_at\": \"2026-12-03T00:00:00Z\"}, \"links\": {\"app\": \"https://staging-app.tailf4d598.ts.net/research\"}}, \"exit_code\": 6, \"retryable\": false}",
+      "text": "This study can't run yet, and nothing was charged. You have used 2 of 2 studies; they reset Dec 3. Planning, reading, saving and runs that reuse every result do not count. Saved as a Draft, this study can run from Dec 3. Trader, Quant and Pro include more. Plans are changed in the Keel web app.\nPlan limit; the allowance resets Dec 1 and 0 of 2 are left until then; a call before the reset is refused the same way. The message carries the person's numbers and which plans include more.\nView in Keel: https://app.usekeel.io/research\n\n{\"code\": \"insufficient_entitlements\", \"message\": \"This study can't run yet, and nothing was charged. You have used 2 of 2 studies; they reset Dec 3. Planning, reading, saving and runs that reuse every result do not count. Saved as a Draft, this study can run from Dec 3. Trader, Quant and Pro include more. Plans are changed in the Keel web app.\", \"what_was_expected\": \"Plan limit; the allowance resets Dec 1 and 0 of 2 are left until then; a call before the reset is refused the same way. The message carries the person's numbers and which plans include more.\", \"example\": {}, \"suggested_next_action\": {\"tool\": null, \"args\": {}}, \"detail\": {\"code\": \"quota_exhausted\", \"unit\": \"research_studies\", \"used\": 2, \"limit\": 2, \"resets_at\": \"2026-12-03T00:00:00+00:00\", \"plan\": \"free\", \"plan_name\": \"Free\", \"remedy\": {\"kind\": \"save_for_reset\", \"resets_at\": \"2026-12-03T00:00:00Z\"}, \"more_plans\": [\"Trader\", \"Quant\", \"Pro\"], \"links\": {\"app\": \"https://app.usekeel.io/research\"}}, \"exit_code\": 6, \"retryable\": false, \"cause\": \"plan_limit\", \"refused\": {\"tool\": \"keel_research_run\", \"limit\": \"research_studies\"}, \"allowed\": {\"plan\": \"free\", \"plan_name\": \"Free\", \"limit\": 2, \"used\": 2, \"resets_at\": \"2026-12-03T00:00:00+00:00\", \"remedy\": {\"kind\": \"save_for_reset\", \"resets_at\": \"2026-12-03T00:00:00Z\"}}, \"next_call\": {\"tool\": \"keel_research_run\", \"args\": {\"plan_id\": \"pln_000001\", \"wait\": true}, \"after\": \"2026-12-03T00:00:00+00:00\"}}",
       "type": "text"
     }
   ],
   "structuredContent": {
-    "code": "insufficient_entitlements",
-    "detail": {
-      "code": "quota_exhausted",
-      "links": {
-        "app": "https://staging-app.tailf4d598.ts.net/research"
-      },
+    "allowed": {
+      "limit": 2,
+      "plan": "free",
+      "plan_name": "Free",
       "remedy": {
         "kind": "save_for_reset",
         "resets_at": "2026-12-03T00:00:00Z"
       },
-      "unit": "research_studies"
+      "resets_at": "2026-12-03T00:00:00+00:00",
+      "used": 2
+    },
+    "cause": "plan_limit",
+    "code": "insufficient_entitlements",
+    "detail": {
+      "card_words": "This account's allowance for this is used up until it resets.",
+      "code": "quota_exhausted",
+      "limit": 2,
+      "links": {
+        "app": "https://app.usekeel.io/research"
+      },
+      "more_plans": ["Trader", "Quant", "Pro"],
+      "plan": "free",
+      "plan_name": "Free",
+      "remedy": {
+        "kind": "save_for_reset",
+        "resets_at": "2026-12-03T00:00:00Z"
+      },
+      "resets_at": "2026-12-03T00:00:00+00:00",
+      "unit": "research_studies",
+      "used": 2
     },
     "example": {},
     "exit_code": 6,
+    "limit_view": {
+      "headline": "Studies: 2 of 2 used on this plan",
+      "note": "A planned study keeps its plan and runs once the studies reset.",
+      "reset": "Resets Dec 3."
+    },
     "message": "This study can't run yet, and nothing was charged. You have used 2 of 2 studies; they reset Dec 3. Planning, reading, saving and runs that reuse every result do not count. Saved as a Draft, this study can run from Dec 3. Trader, Quant and Pro include more. Plans are changed in the Keel web app.",
+    "next_call": {
+      "after": "2026-12-03T00:00:00+00:00",
+      "args": {
+        "plan_id": "pln_000001",
+        "wait": true
+      },
+      "tool": "keel_research_run"
+    },
+    "refused": {
+      "limit": "research_studies",
+      "tool": "keel_research_run"
+    },
     "retryable": false,
     "suggested_next_action": {
       "args": {},
       "tool": null
     },
-    "what_was_expected": "Plan limit; don't retry before the reset. Tell the user the numbers."
+    "what_was_expected": "Plan limit; the allowance resets Dec 1 and 0 of 2 are left until then; a call before the reset is refused the same way. The message carries the person's numbers and which plans include more."
   }
 }

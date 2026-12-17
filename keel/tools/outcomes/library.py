@@ -106,6 +106,31 @@ def _library_not_found(err: NotFoundError) -> NotFoundError:
     return out
 
 
+#: R10A item 2: the one order ``keel_library_list`` sorts by, the headline key it reads. An agent asked for "the best
+#: library strategy" read the whole list (about 10.8k characters) to find one row.
+LIBRARY_SORTS = {"sharpe": "sharpe"}
+#: The most rows ``limit`` keeps; the library holds about 30 entries.
+LIBRARY_LIMIT_MAX = 50
+
+
+def _sorted_rows(
+    entries: list[dict[str, Any]], sort: str | None, limit: int | None
+) -> list[dict[str, Any]]:
+    """The rows in the library's order, or by published ``sort`` (highest first; a row with no value last, in the
+    library's order), then the first ``limit``. An unknown ``sort`` never reaches here: the declared enum is refused by
+    name before the handler (``_declared_choices``)."""
+    rows = list(entries)
+    if sort is not None:
+        key = LIBRARY_SORTS[sort]
+
+        def value(row: dict[str, Any]) -> float | None:
+            headline = row.get("headline")
+            return _num(headline.get(key)) if isinstance(headline, dict) else None
+
+        rows = sorted(rows, key=lambda r: (value(r) is None, -(value(r) or 0.0)))
+    return rows[:limit] if limit is not None else rows
+
+
 def _list_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     client = ctx.get_client()
     try:
@@ -118,15 +143,30 @@ def _list_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             suggestion="Check auth with `keel_account_status`; the library needs an authenticated session.",
         )
 
-    entries = [_entry_row(e) for e in result.get("entries", [])]
-    return OutcomeResult(
-        hero_url=f"{ctx.app_url}/library",
-        extra={
-            "count": result.get("count", len(entries)),
-            "data_as_of": result.get("data_as_of"),
-            "entries": entries,
-        },
+    rows = [_entry_row(e) for e in result.get("entries", [])]
+    sort, limit = args.get("sort"), args.get("limit")
+    entries = _sorted_rows(rows, sort, limit)
+    extra: dict[str, Any] = {
+        "count": result.get("count", len(rows)),
+        "data_as_of": result.get("data_as_of"),
+        "entries": entries,
+    }
+    if sort is not None or limit is not None:
+        # The order and the cut are said beside the rows, so a short list never reads as the whole library.
+        extra["shown"] = len(entries)
+        if sort is not None:
+            extra["sorted_by"] = f"published {LIBRARY_SORTS[sort]}, highest first"
+    # Level 1 (RW-52, L2-1; round 3b items 22, 32): the call that starts from an entry, its slug to fill.
+    from ._handoff import answer_next_call
+
+    nxt = answer_next_call(
+        "keel_library_fork",
+        {"slug": None},
+        "Forks the entry you pick, by its slug, into your strategies; keel_library_get reads one entry first.",
     )
+    if nxt is not None:
+        extra["next_call"] = nxt
+    return OutcomeResult(hero_url=f"{ctx.app_url}/library", extra=extra)
 
 
 def _served_variants(variants: Any) -> Any:
@@ -142,6 +182,50 @@ def _served_variants(variants: Any) -> Any:
     return [pick(v, LISTED_LIBRARY_VARIANT_FIELDS) for v in variants]
 
 
+#: L2-2 (round 3b item 33): a variant's equity curve is about 7.5 KB, and an entry of 18 variants read 269 KB, 137 KB
+#: of it curves, to answer 18 Sharpe figures. With level 1 on the curves are left out unless `curves` is given; off,
+#: the entry is today's, curves included.
+CURVES_INPUT = "curves"
+
+
+def _curves_left_out(args: dict) -> bool:
+    """Whether this read leaves the variants' curves out: level 1 on (the ``series`` capability, the input's own) and
+    ``curves`` not asked. Such a read asks keel-api for none (``curves=false``, L2-46, Q-10291)."""
+    from ._toolsets import level1_on
+
+    # Asked of the input's own capability, so a caller told "curves=true" can always send it.
+    return not args.get(CURVES_INPUT) and level1_on("series")
+
+
+def _variants_with_curves(
+    variants: Any, args: dict, served_left_out: Any = None
+) -> tuple[Any, dict[str, Any] | None]:
+    """``(variants, note)``: the variants as served, or, with level 1 on and ``curves`` not asked, without their
+    ``equity_curve`` and a note that says so and how to ask (the curves are served unchanged when asked).
+
+    ``served_left_out``: keel-api's ``curves_left_out`` for a read sent with ``curves=false`` (each variant's
+    ``equity_curve`` then null; Q-10291). The count is the service's; a service that sent the curves anyway is cut
+    here as before."""
+    if not isinstance(variants, list) or not _curves_left_out(args):
+        return variants, None
+    with_curves = [v for v in variants if isinstance(v, dict) and v.get("equity_curve") is not None]
+    left_out = (
+        served_left_out
+        if isinstance(served_left_out, int) and not isinstance(served_left_out, bool)
+        else 0
+    ) + len(with_curves)
+    kept = [
+        {k: x for k, x in v.items() if k != "equity_curve"} if isinstance(v, dict) else v
+        for v in variants
+    ]
+    if not left_out:
+        return kept, None
+    return kept, {
+        "left_out": left_out,
+        "words": f"Each variant's equity curve is left out ({left_out} curves); curves=true serves them.",
+    }
+
+
 def _get_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     slug: str = (args.get("slug") or "").strip()
     if not slug:
@@ -154,7 +238,10 @@ def _get_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
 
     client = ctx.get_client()
     try:
-        result = client.get(f"/v1/library/{seg(slug)}")
+        # L2-46 (Q-10291): a read that draws no curve asks for none, so up to 18 curves (about 7.5 KB each) are not
+        # sent only to be dropped here.
+        params = {"curves": "false"} if _curves_left_out(args) else {}
+        result = client.get(f"/v1/library/{seg(slug)}", **params)
     except NotFoundError as e:
         raise _library_not_found(e) from e
     except KeelError:
@@ -166,15 +253,31 @@ def _get_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         )
 
     extra = _entry_row(result)
+    variants, curves_note = _variants_with_curves(
+        result.get("variants"), args, result.get("curves_left_out")
+    )
     extra.update(
         {
             "entry_version": result.get("entry_version"),
             "data_as_of": result.get("data_as_of"),
             "stale": result.get("stale"),
             "backtest_window": result.get("backtest_window"),
-            "variants": _served_variants(result.get("variants")),
+            "variants": _served_variants(variants),
         }
     )
+    if curves_note:
+        extra["curves"] = curves_note
+    # Level 1 (RW-52, L2-1; round 3b items 22, 32): the fork of this entry, its default variant unless one is named.
+    from ._handoff import answer_next_call
+
+    nxt = answer_next_call(
+        "keel_library_fork",
+        {"slug": result.get("slug") or slug},
+        "Forks this entry into your strategies (its default variant; variant_id picks another); the fork's answer "
+        "names the backtest of the copy.",
+    )
+    if nxt is not None:
+        extra["next_call"] = nxt
     # The entry's structure, drawn the way the editor draws it (PLAN
     # §4.2) — so "what IS this strategy" is answered before the fork,
     # not after it. The library payload carries the graph only when the
@@ -395,6 +498,22 @@ def _fork_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         "variant_id": result.get("variant_id"),
         "is_default_variant": result.get("is_default_variant"),
     }
+    # Level 1 (T18): a library fork starts a new family that records its source, and says what it carried.
+    from .strategy_fork import fork_family_fields
+
+    extra.update(
+        fork_family_fields(
+            client,
+            new_sid,
+            {
+                "source": f"keel/{result.get('source_slug') or slug}",
+                "entry_version": result.get("entry_version"),
+                "variant_id": result.get("variant_id"),
+                # The settings the variant applied to the entry, as keel-api applied them.
+                "settings": result.get("applied") or None,
+            },
+        )
+    )
     # What the fork now holds, read back from the server (PLAN §4.2) —
     # the same view every strategy-shaped tool carries. Advisory: the
     # fork has already happened.
@@ -405,6 +524,14 @@ def _fork_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         view = view_for_strategy(client, new_sid, ctx)
         if view is not None:
             extra["view"] = view
+    # Level 1 (RW-52, L2-1, L2-3; round 3b items 22, 32; Q-10684): the backtest of the copy, and the paper slots.
+    from ._handoff import fork_next_call
+
+    nxt, slots = fork_next_call(ctx, new_sid)
+    if nxt is not None:
+        extra["next_call"] = nxt
+    if slots is not None:
+        extra["paper_slots"] = slots
 
     return OutcomeResult(
         run_id=new_sid,
@@ -421,15 +548,23 @@ LIBRARY_LIST = register(
         cli_path=("library", "list"),
         toolset="read-only",
         description=(
-            "List the Keel Library — the verified, backtested strategy entries published "
-            "in the product; the caller's own strategies are `keel_strategy_search`. Each "
-            "row carries the slug, name, category, risk band and headline metrics from the "
-            "entry's verified run. One entry's full facts are `keel_library_get`; starting "
-            "from one is `keel_library_fork`."
+            "Lists the Keel Library's verified strategies (the caller's own are "
+            "`keel_strategy_search`), each with slug, name, category, risk band and its backtest's "
+            'headline metrics. `sort: "sharpe"` puts the highest published Sharpe first; `limit` '
+            "keeps the first N. One entry's facts are `keel_library_get`; starting from one is "
+            "`keel_library_fork`."
         ),
-        input_schema={"type": "object", "properties": {}},
+        # R10A item 2: additive and optional; with neither, the answer is the whole library as before. No input
+        # description: the tool's text states both (the hosted input-description pins, QD-112).
+        input_schema={
+            "type": "object",
+            "properties": {
+                "sort": {"type": "string", "enum": list(LIBRARY_SORTS)},
+                "limit": {"type": "integer", "minimum": 1, "maximum": LIBRARY_LIMIT_MAX},
+            },
+        },
         annotations={
-            "title": "List Library Entries",
+            "title": "Browse the Strategy Library",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,
@@ -440,9 +575,18 @@ LIBRARY_LIST = register(
 )
 
 
+#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
+#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_LIBRARY_GET = (
+    "Reads one Keel Library entry's verified facts; the entry or one of its variants is forked with "
+    "`keel_library_fork`. Headline metrics, backtest window, data freshness and published variants "
+    "(parameter presets with their own metrics), from the library's verified run."
+)
+
 LIBRARY_GET = register(
     OutcomeTool(
         name="keel_library_get",
+        listed_level1_description=_LISTED_LEVEL1_LIBRARY_GET,
         required_action="strategy.read",
         cli_path=("library", "get"),
         toolset="read-only",
@@ -462,10 +606,17 @@ LIBRARY_GET = register(
                     "x-cli-positional": True,
                     "description": "Library entry slug (kebab-case, from `keel_library_list`).",
                 },
+                # Level 1 (L2-2): published and accepted only while the service lists `series` (the read of a
+                # series); omitted, each variant's equity curve is left out.
+                CURVES_INPUT: {
+                    "type": "boolean",
+                    "description": "Serve each variant's equity curve (left out unless asked).",
+                    "x-level1": "series",
+                },
             },
         },
         annotations={
-            "title": "Get Library Entry",
+            "title": "Read a Library Strategy",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,
@@ -476,9 +627,18 @@ LIBRARY_GET = register(
 )
 
 
+#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
+#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_LIBRARY_FORK = (
+    "Copies a verified Keel Library strategy into this account as an editable strategy — a copy of a "
+    "Keel strategy or a share link is `keel_strategy_fork`. The fork is a full copy with its own "
+    "history; the entry's published metrics stay the entry's. A `variant_id` from `keel_library_get` selects a published preset."
+)
+
 LIBRARY_FORK = register(
     OutcomeTool(
         name="keel_library_fork",
+        listed_level1_description=_LISTED_LEVEL1_LIBRARY_FORK,
         required_action="strategy.create",
         rate_tier="mutation",
         cli_path=("library", "fork"),
@@ -490,7 +650,7 @@ LIBRARY_FORK = register(
         # mechanic — the entry's numbers are the library's run, the user's
         # evidence comes from their own re-run).
         description=(
-            "Fork a verified Keel Library entry into the caller's org as an editable "
+            "Copies a verified Keel Library strategy into this account as an editable "
             "strategy — a copy of a Keel strategy or a share link is "
             "`keel_strategy_fork`. The fork is a full copy with its own history; its "
             "evidence comes from its own `keel_backtest_run`, not the entry's published "
@@ -522,7 +682,7 @@ LIBRARY_FORK = register(
             },
         },
         annotations={
-            "title": "Fork Library Entry",
+            "title": "Copy a Library Strategy",
             "readOnlyHint": False,
             "destructiveHint": False,
             "idempotentHint": False,

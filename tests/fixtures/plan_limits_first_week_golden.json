@@ -95,6 +95,6 @@
         "then_limit": 25
       }
     },
-    "expected": "Backtests: 0 of 75 used on this plan (25 plus your first-week 50); resets to 25 on Dec 16."
+    "expected": "Backtests: 0 of 75 used on this plan (25 plus your first-week 50); resets to 25 on Dec 16. The first-week 50 end on Nov 23, leaving 25 until the reset."
   }
 }

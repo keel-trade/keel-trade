@@ -162,7 +162,8 @@ def test_components_compose_help_returns_schema():
 
 def test_components_compose_help_description_explains_component_detail_role():
     desc = OUTCOMES["keel_components_get"].description
-    assert "full contract for ONE known" in desc
+    # QD-112 (46f7791e27) opens with plain words; the neighbour stays in the first sentence (Q-1798, RF1).
+    assert desc.startswith("Reads one known pipeline component in full; several at once are")
     assert "keel_components_get_many" in desc
     assert "ComponentRef" in desc
     assert "Discovering components is `keel_components_search`" in desc

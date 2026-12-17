@@ -7,8 +7,10 @@ Importable by both the monorepo and the SDK.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Annotated, Any, Union, get_args, get_origin
@@ -57,6 +59,10 @@ class RegistryParamInfo:
     # registration). None means no domain demand — J-SLOTREAD checks the
     # base type only, exactly today's behavior.
     expected_slot_domain: dict | None = None
+    # The runtime injects this parameter (the component's
+    # ``env_injected_params``: a cache path, a backend, a policy). A strategy
+    # may not set it: PARAM_NOT_USER_SETTABLE (Q-9596).
+    env_injected: bool = False
 
 
 #: A known-issue id is a quality-ledger reference (``Q-NNNN``).
@@ -265,6 +271,14 @@ class ComponentSignature:
     unit: str | None = None
     # {"param": name, "values": {parameter_value: unit}}.
     unit_by_param: dict[str, Any] | None = None
+    # ── release gate (market-data correctness wave 2, 2026-12-07) ──
+    # The name of the gate this version ships behind (a key of
+    # :data:`RELEASE_GATES`), or None for an ungated version. A gated version
+    # is registered, pinnable and runnable like any other; it is only left
+    # out of the UNPINNED answer (:func:`get_latest`) while its gate's
+    # environment variable is not ``on``. Read from the class's OWN namespace
+    # at registration, so a later subclass never inherits a gate.
+    release_gate: str | None = None
 
     def accepts(self, output_type: type) -> bool:
         """Can this component accept the given output type?"""
@@ -692,6 +706,7 @@ def _param_from_json(p: dict, where: str, *, merge_top_level: bool) -> RegistryP
         expected_slot_domain=_slot_domain_from_json(
             p.get("expected_slot_domain"), slot_reference, where
         ),
+        env_injected=p.get("env_injected", False) is True,
     )
 
 
@@ -881,6 +896,9 @@ def load_registry_from_json(data: dict | str) -> None:
             # the server's read percent / rate_per_year (Q-3637).
             unit=comp.get("unit"),
             unit_by_param=comp.get("unit_by_param"),
+            # Release gate — VERSION-scoped (a gate belongs to one version):
+            # read from this version's own entry, keep-by-omission.
+            release_gate=(versions_data.get(str(version)) or {}).get("release_gate"),
             # Position layer (spec 03-R62): keep-by-omission, hydrated
             # verbatim (the generated metadata already validated them).
             **_position_fields_from_json(comp),
@@ -969,6 +987,8 @@ def load_registry_from_json(data: dict | str) -> None:
                 # Version-scoped: a later version may declare another unit.
                 unit=ver_data.get("unit"),
                 unit_by_param=ver_data.get("unit_by_param"),
+                # Version-scoped: the gate a version shipped behind.
+                release_gate=ver_data.get("release_gate"),
                 **_position_fields_from_json(ver_data),
             )
             COMPONENT_REGISTRY[name][ver_num] = ver_sig
@@ -1147,6 +1167,167 @@ def _reset_version_ceiling_cache() -> None:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
+# COMPONENT RELEASE GATES (built for market-data correctness wave 2, 2026-12-07)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+#: The gates a component version may ship behind: gate name → the environment
+#: variable that opens it. A new version declares ``release_gate = "<name>"``
+#: on its class and is then registered, pinnable (``get_version``) and
+#: runnable like any other version, but it is NOT the unpinned answer
+#: (:func:`get_latest`, so a fresh save, a lock evolution, a library compile
+#: with no lock) until its variable reads ``on``; while the gate is off a PIN
+#: to it is refused like a pin to an unknown version, so a lock saved with
+#: the gate on is refused by every gate-off process (Q-9307: once a gate has
+#: been on in prod, turning it off is a migration, not a rollback).
+#:
+#: WHY THIS EXISTS. The ceiling above holds a version DOWN in one environment
+#: and defaults to "latest" with no variable set. A gate is the opposite
+#: contract: OFF by default in code and in prod, ON in staging, so that
+#: landing a version on main changes nothing anywhere until a single later
+#: decision. An unset variable means off.
+#:
+#: THE TABLE IS EMPTY since 2026-12-11 (Q-9544). Wave 2's one gate
+#: (``wave2`` → ``KEEL_COMPONENT_VERSIONS_WAVE2``) held 14 versions; the
+#: founder shipped 12 of them in place (the fix became the current version's
+#: behaviour, the gated version was removed) and 2 as ordinary versions, so
+#: the gate guarded nothing and was removed everywhere. The machinery stays
+#: for the next wave: add a row here and ``release_gate = "<name>"`` on the
+#: version; ``registry_release_gate_test.py`` proves the mechanism on a
+#: synthetic gate.
+#:
+#: Values: ``on`` or ``off`` (case-sensitive); unset or empty is ``off``.
+#: Anything else is a misconfiguration and raises
+#: :class:`ReleaseGateError` — at ``ensure_registry_loaded`` (process start)
+#: and at the first ``get_latest`` — never a silent off. Read once per
+#: process, like the ceiling.
+RELEASE_GATES: dict[str, str] = {}
+
+
+class ReleaseGateError(RuntimeError):
+    """A release-gate variable the process cannot honour, or a gated version
+    with no ungated predecessor. A misconfiguration of the process (like
+    :class:`VersionCeilingError`), never a per-strategy verdict."""
+
+
+#: Parse cache. ``None`` = the environment has not been read yet in this
+#: process; otherwise {gate name: open?} for every gate in RELEASE_GATES.
+_release_gate_cache: dict[str, bool] | None = None
+_release_gates_validated: bool = False
+
+
+def parse_release_gate(gate: str, raw: str | None) -> bool:
+    """``on`` → True, ``off``/unset/empty → False, anything else raises."""
+    text = (raw or "").strip()
+    if text in ("", "off"):
+        return False
+    if text == "on":
+        return True
+    raise ReleaseGateError(
+        f"{RELEASE_GATES[gate]}={raw!r}: a release gate reads 'on' or 'off' "
+        f"(unset means off); {text!r} is neither, so the process refuses to start "
+        f"rather than guess."
+    )
+
+
+def release_gate_states() -> dict[str, bool]:
+    """Every gate's state for this process, read from the environment once."""
+    global _release_gate_cache
+    if _release_gate_cache is None:
+        states = {
+            gate: parse_release_gate(gate, os.environ.get(env))
+            for gate, env in RELEASE_GATES.items()
+        }
+        _release_gate_cache = states
+        for gate, is_on in sorted(states.items()):
+            if is_on:
+                logger.warning(
+                    "%s=on: component versions gated behind %r are the unpinned answer "
+                    "in this process (explicit pins are unaffected)",
+                    RELEASE_GATES[gate],
+                    gate,
+                )
+    return _release_gate_cache
+
+
+def release_gate_open(gate: str | None) -> bool:
+    """Whether a version behind *gate* is admitted to the unpinned answer.
+
+    ``None`` (an ungated version) is always admitted.
+    """
+    if gate is None:
+        return True
+    return release_gate_states()[gate]
+
+
+def validate_release_gates() -> None:
+    """Fail the process on a misspelt gate value or an orphaned gated version.
+
+    Called from ``registry_loader.ensure_registry_loaded()`` beside the
+    ceiling check. The parse raises on a value that is neither ``on`` nor
+    ``off``. Then every component that registers a gated version must also
+    register an UNGATED one, otherwise the gate's off state would leave the
+    component with no unpinned answer at all (``get_latest`` → None, the
+    shape of an unregistered component) — a gated version is a successor,
+    never a first version.
+    """
+    global _release_gates_validated
+    if _release_gates_validated:
+        return
+    release_gate_states()
+    orphans: list[str] = []
+    for name, versions in sorted(COMPONENT_REGISTRY.items()):
+        if not versions:
+            continue
+        gates = {v: sig.release_gate for v, sig in versions.items()}
+        if all(g is not None for g in gates.values()):
+            orphans.append(
+                f"{name}: every registered version is gated "
+                f"({', '.join(f'v{v}={g}' for v, g in sorted(gates.items()))})"
+            )
+    if orphans:
+        raise ReleaseGateError(
+            "a gated component version needs an ungated predecessor: " + "; ".join(orphans)
+        )
+    _release_gates_validated = True
+
+
+def _reset_release_gate_cache() -> None:
+    """Forget the parsed gates. TEST-ONLY, like the ceiling's twin."""
+    global _release_gate_cache, _release_gates_validated
+    _release_gate_cache = None
+    _release_gates_validated = False
+
+
+def version_released(sig: ComponentSignature) -> bool:
+    """Whether *sig* is a released version in this process: ungated, or its
+    gate reads ``on``. An unreleased version is registered (its class can be
+    imported, probed and frozen) but no resolver hands it out: no unpinned
+    answer, no pin, no version listing (``get_version`` /
+    ``get_all_versions``)."""
+    return release_gate_open(getattr(sig, "release_gate", None))
+
+
+@contextlib.contextmanager
+def release_gates_forced_off() -> Iterator[None]:
+    """Resolve as if every gate read ``off``, whatever the environment says.
+
+    For the GENERATORS of committed artifacts (``registry_metadata.json``,
+    the strategy-graph projection, the SDK ``registry.json``'s top-level
+    ``version``): a committed file is main's answer, the one prod resolves,
+    so a regen from a shell that has a gate on (a staging-shaped env) must
+    write exactly what a clean shell writes. Restores the previous parse on
+    exit; nothing else in the process is touched.
+    """
+    global _release_gate_cache
+    saved = _release_gate_cache
+    _release_gate_cache = {gate: False for gate in RELEASE_GATES}
+    try:
+        yield
+    finally:
+        _release_gate_cache = saved
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
 # REGISTRY ACCESSORS
 # ═══════════════════════════════════════════════════════════════════════════════
 
@@ -1157,20 +1338,40 @@ def get_latest(name: str) -> ComponentSignature | None:
     THE UNPINNED ANSWER. With ``KEEL_COMPONENT_VERSION_CEILING`` set for
     *name*, "highest" means the highest registered version AT OR BELOW the
     ceiling (see :data:`VERSION_CEILING_ENV`); names the ceiling does not
-    mention are unaffected. Explicit pins do not come through here.
+    mention are unaffected. Without a ceiling, a version registered behind a
+    release gate (:data:`RELEASE_GATES`) counts only while its gate reads
+    ``on``; with the gate off the answer is the highest UNGATED version,
+    byte-identical to a registry that never held the gated one. Explicit
+    pins do not come through here.
 
     Raises:
         VersionCeilingError: If the ceiling names *name* but the registry has
             no such component, or does not have the ceilinged version. Both
             are misconfiguration: a ceiling that cannot be honoured must never
             degrade into resolving at latest.
+        ReleaseGateError: If a gate variable holds a value that is neither
+            ``on`` nor ``off``.
     """
     versions = COMPONENT_REGISTRY.get(name)
     ceiling_version = component_version_ceiling().get(name)
+    # Read (and so validate) every gate on every unpinned resolution, not only
+    # when a gated version is met: a misspelt value raises at the first
+    # resolve of ANY component, in a process that never ran
+    # ensure_registry_loaded (the SDK's JSON-hydrated registry).
+    gates = release_gate_states()
     if ceiling_version is None:
         if not versions:
             return None
-        return versions[max(versions)]
+        admitted = [
+            v for v, sig in versions.items() if sig.release_gate is None or gates[sig.release_gate]
+        ]
+        if not admitted:
+            # Every version is gated and the gate is off. validate_release_gates
+            # refuses this registry at startup; here it is the same shape as an
+            # unregistered component rather than a silent fall-through to a
+            # version the gate says is not released.
+            return None
+        return versions[max(admitted)]
     if not versions:
         raise VersionCeilingError(
             f"{VERSION_CEILING_ENV} names {name!r}={ceiling_version}, but "
@@ -1182,22 +1383,60 @@ def get_latest(name: str) -> ComponentSignature | None:
             f"{ceiling_version} of {name!r} is not registered "
             f"(registered: {sorted(versions)})."
         )
+    ceiled = versions[ceiling_version]
+    if not version_released(ceiled):
+        # A ceiling is an explicit version, and an unreleased version is never
+        # handed out (a pin to it is refused): the ceiling cannot open a gate.
+        raise VersionCeilingError(
+            f"{VERSION_CEILING_ENV} names {name!r}={ceiling_version}, but version "
+            f"{ceiling_version} of {name!r} is behind the {ceiled.release_gate!r} release "
+            f"gate, which is off in this process ({RELEASE_GATES[ceiled.release_gate]})."
+        )
     # The ceilinged version is registered (asserted above), so it IS the
     # highest registered version at or below the ceiling.
-    return versions[ceiling_version]
+    return ceiled
 
 
-def get_version(name: str, version: int) -> ComponentSignature | None:
-    """Return a specific version of *name*, or None."""
+def get_version(
+    name: str, version: int, *, include_unreleased: bool = False
+) -> ComponentSignature | None:
+    """Return a specific RELEASED version of *name*, or None.
+
+    A version behind a closed release gate is answered exactly like a
+    version that does not exist (None), so every pin seam refuses it the
+    way it refuses an unknown version: a client lock (keel-api
+    ``INVALID_VERSION_LOCK``), an upgrade target, a lock resolved for a
+    run (``_build_effective_registry``), a stored blob. Prod can never hold
+    a strategy locked to such a version (the gate has never been on there),
+    and typing ``version=4`` must not run it early.
+
+    ``include_unreleased=True`` is for code that handles an INSTANCE or
+    probes the registry itself (the class an instance already is, the
+    lifecycle guard, the SDK and fixture writers), never for a user's pin.
+    """
     versions = COMPONENT_REGISTRY.get(name)
     if not versions:
         return None
-    return versions.get(version)
+    sig = versions.get(version)
+    if sig is None or include_unreleased or version_released(sig):
+        return sig
+    return None
 
 
-def get_all_versions(name: str) -> dict[int, ComponentSignature]:
-    """Return all versions for *name* (empty dict if unknown)."""
-    return dict(COMPONENT_REGISTRY.get(name, {}))
+def get_all_versions(
+    name: str, *, include_unreleased: bool = False
+) -> dict[int, ComponentSignature]:
+    """Return every RELEASED version of *name* (empty dict if unknown).
+
+    Unreleased versions (behind a closed gate) are left out, so a listing
+    (version history, "a newer version keeps size", changelogs since a
+    lock) never names one. ``include_unreleased=True`` returns every
+    registered version, for the same callers as :func:`get_version`'s.
+    """
+    versions = COMPONENT_REGISTRY.get(name, {})
+    if include_unreleased:
+        return dict(versions)
+    return {v: sig for v, sig in versions.items() if version_released(sig)}
 
 
 def _pin_resolution_error(name: str, pinned: int) -> "Exception":
@@ -1219,6 +1458,7 @@ def _pin_resolution_error(name: str, pinned: int) -> "Exception":
     from pipeline_engine.exceptions import ComponentVersionError
 
     versions = get_all_versions(name)
+    unreleased = get_version(name, pinned, include_unreleased=True) is not None
     if not versions:
         return ComponentVersionError(
             code="COMPONENT_UNREGISTERED",
@@ -1234,12 +1474,25 @@ def _pin_resolution_error(name: str, pinned: int) -> "Exception":
             detail=f"'{name}' has no registered versions (pinned v{pinned}).",
         )
 
+    # Released versions only: an unreleased (gated) version is never named
+    # as "latest" or offered as available.
     latest = max(versions)
     changelog: dict[int, str] = {}
     for ver in sorted(versions):
         entry = versions[ver].changelog.get(ver)
         if entry:
             changelog[ver] = entry
+    if unreleased:
+        remediation = (
+            f"Version {pinned} of {name} is not available on this platform yet. "
+            f"Use version {latest} (remove the version pin, or pin {latest}), then re-run."
+        )
+    else:
+        remediation = (
+            f"This strategy is pinned to a retired version of {name}. Open "
+            f"the strategy in the editor and apply the component upgrade "
+            f"(Components → Upgrade), then re-run."
+        )
     return ComponentVersionError(
         code="COMPONENT_VERSION_PHASED_OUT",
         component=name,
@@ -1247,11 +1500,7 @@ def _pin_resolution_error(name: str, pinned: int) -> "Exception":
         latest_version=latest,
         available_versions=sorted(versions),
         changelog=changelog,
-        remediation=(
-            f"This strategy is pinned to a retired version of {name}. Open "
-            f"the strategy in the editor and apply the component upgrade "
-            f"(Components → Upgrade), then re-run."
-        ),
+        remediation=remediation,
         detail=(
             f"Locked version {pinned} for component '{name}' not found in "
             f"registry; available versions: {sorted(versions)} (latest v{latest})."

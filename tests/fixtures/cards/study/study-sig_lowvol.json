@@ -865,7 +865,7 @@
           "select": "https://app.usekeel.io/research/stu_000002?v={v}&sel={sel}",
           "study": "https://app.usekeel.io/research/stu_000002"
         },
-        "method_line": "Measured with how well it ranks, by days ahead, fifths, as bars and as paths and turnover and coverage. Returns include funding. The top fifth is the highest 30-day dollar volume.",
+        "method_line": "Measured with how well it ranks, by days ahead, fifths, as bars and as paths and against chance. Returns include funding. The top fifth is the highest 30-day dollar volume.",
         "more_charts_total": 7,
         "more_words": null,
         "notes": {
@@ -896,11 +896,11 @@
             "value": "−0.06%"
           },
           {
-            "label": "Daily turnover",
+            "label": "Random dates beaten",
             "state": null,
             "sub": null,
-            "title": "Top group turnover a day · 15.7% · 557 days",
-            "value": "15.7%"
+            "title": "Random dates it beats · 0 · Mar 23, 2025 to Oct 28, 2026",
+            "value": "0"
           }
         ],
         "top": null
@@ -941,7 +941,8 @@
             }
           ]
         }
-      }
+      },
+      "level1": true
     },
     "ui": {
       "resourceUri": "ui://keel/cards/study.html"
@@ -949,7 +950,7 @@
   },
   "content": [
     {
-      "text": "card: where the host draws Keel cards, the user sees what follows as a card carrying its name, links and ids, so a reply can call it by name; the ids and links here serve tool calls and hosts without cards.\n\nStudy a signal · Size, by 30-day dollar volume · version 1 · Done · Oct 29\nHow well it ranks, next day: −0.010 (t −2.4)\nDays Mar 23, 2025 to Oct 29, 2026, split Apr 17, 2026 · 100 coins: top 100 by 30-day volume, picked Mar 23, 2025, kept fixed · no costs · data as of Oct 29, 2026\nIn short:\n- How well it ranks, next day: −0.010, −0.019 to −0.002; 556 days · 556 effective days · 100 coins\n- How well it ranks, 7 days ahead: −0.021, −0.040 to −0.003; 550 days · 78 effective days · 100 coins\n- Top fifth minus bottom fifth, next day: −0.06%, −0.14% to 0.02%; 556 days · 556 effective days · 100 coins\n- Top group turnover a day: 15.7%, no interval; 557 days\nRuns: 0 runs, 0 reused, none failed\nCharts (12): How well it ranks, 1 to 30 days ahead · Each fifth over time · Ranking skill through time · Next-day return by fifth · Each month · Against chance · Overlap with Keel's signals · How much the top fifth changes · How much of the market it scores · What it adds beyond Keel's signals · Latest ranking · Ranking skill before and after the split. keel_research_get(study_id=\"stu_000002\", view=0) reads the numbers behind any of them.\nMeasured with how well it ranks, by days ahead, fifths, as bars and as paths and turnover and coverage. Returns include funding. The top fifth is the highest 30-day dollar volume.\nView in Keel: https://app.usekeel.io/research/stu_000002",
+      "text": "Study a signal · Size, by 30-day dollar volume · version 1 · Done · Oct 29\nHow well it ranks, next day: −0.010 (t −2.4)\nDays Mar 23, 2025 to Oct 28, 2026, split Apr 17, 2026; the end, Oct 29, 2026, is not included · 100 coins: top 100 by 30-day volume, picked Mar 23, 2025, kept fixed · no costs · data as of Oct 28, 2026\nIn short:\n- How well it ranks, next day: −0.010, −0.019 to −0.002; 556 days · 556 effective days · 100 coins\n- How well it ranks, 7 days ahead: −0.021, −0.040 to −0.003; 550 days · 78 effective days · 100 coins\n- Top fifth minus bottom fifth, next day: −0.06%, −0.14% to 0.02%; 556 days · 556 effective days · 100 coins\n- Random dates it beats: 0, no interval; Mar 23, 2025 to Oct 28, 2026\nRuns: 0 runs, 0 reused, none failed\nTried: Across your account: 0 versions tried.\nCharts (12); keel_research_get(study_id=\"stu_000002\", view=0) reads the numbers behind one (its index as view):\n- 0 How well it ranks, 1 to 30 days ahead\n- 1 Each fifth over time\n- 2 Ranking skill through time\n- 3 Next-day return by fifth\n- 4 Each month\n- 5 Against chance\n- 6 Overlap with Keel's signals\n- 7 How much the top fifth changes\n- 8 How much of the market it scores\n- 9 What it adds beyond Keel's signals\n- 10 Latest ranking\n- 11 Ranking skill before and after the split\nMeasured with how well it ranks, by days ahead, fifths, as bars and as paths and against chance. Returns include funding. The top fifth is the highest 30-day dollar volume.\nView in Keel: https://app.usekeel.io/research/stu_000002",
       "type": "text"
     }
   ],
@@ -1053,22 +1054,21 @@
           "value_words": "−0.06%"
         },
         {
-          "label": "Top group turnover a day",
-          "measure": "top_turnover",
-          "ref": "turnover.summary",
+          "label": "Random dates it beats",
+          "measure": "beats",
+          "ref": "chance.summary",
           "sample": {
             "coins_max": 100.0,
             "coins_median": 100.0,
             "coins_min": 100.0,
             "coverage": 0.9521367521367521,
-            "days": 557,
             "first_day": "2025-03-23",
             "last_day": "2026-10-28"
           },
-          "sample_words": "557 days",
-          "unit": "fraction",
-          "value": 0.15710431654676257,
-          "value_words": "15.7%"
+          "sample_words": "Mar 23, 2025 to Oct 28, 2026",
+          "unit": "count",
+          "value": 0.0,
+          "value_words": "0"
         }
       ],
       "schema": "keel.research.card/2",
@@ -1143,7 +1143,7 @@
         "units": [
           {
             "limit": 400,
-            "resets_at": "2026-12-22",
+            "resets_at": "2027-01-16",
             "unit": "research_studies",
             "used": 0
           }
@@ -1173,7 +1173,7 @@
       "costs": "none",
       "costs_words": "No costs",
       "data": "snap_6c1f0e8a2b9d4f37",
-      "data_words": "Data as of Oct 29, 2026",
+      "data_words": "Data as of Oct 28, 2026",
       "days": {
         "end": "2026-10-29",
         "start": "2025-03-23"
@@ -1191,6 +1191,15 @@
       "use_signal": "https://app.usekeel.io/?dest=strategy&q=Build+a+strategy+on+Keel%27s+Size%2C+by+30-day+dollar+volume+signal"
     },
     "locked": [],
+    "next_call": {
+      "args": {
+        "study_id": "stu_000002",
+        "version": 1,
+        "view": 0
+      },
+      "reason": "The study is done; this reads its first view, the rows behind its headline. Its views: 0 How well it ranks, 1 to 30 days ahead; 1 Each fifth over time; 2 Ranking skill through time; 3 Next-day return by fifth; 4 Each month; 5 Against chance; 6 Overlap with Keel's signals; 7 How much the top fifth changes; 8 How much of the market it scores; 9 What it adds beyond Keel's signals; 10 Latest ranking; 11 Ranking skill before and after the split. Read any with view=N.",
+      "tool": "keel_research_get"
+    },
     "not_measured": [],
     "notes": {
       "notes_total": 0
@@ -1252,6 +1261,23 @@
     "subjects": {
       "total": 1
     },
+    "tried": {
+      "account": {
+        "backtest_configs": 0,
+        "backtests": 0,
+        "by": {
+          "keel_grid": 0,
+          "old_rule": 0,
+          "person": 0,
+          "source": 0
+        },
+        "configs": 0,
+        "study_rows": 0
+      },
+      "elsewhere": "unknown",
+      "rule": "level1",
+      "sentence": "Across your account: 0 versions tried."
+    },
     "url_line": "View in Keel: https://app.usekeel.io/research/stu_000002",
     "view": {
       "at": "2026-11-17T00:00:04.000Z",
@@ -1263,10 +1289,60 @@
       "version": 1
     },
     "views": {
+      "rows": [
+        {
+          "index": 0,
+          "title": "How well it ranks, 1 to 30 days ahead"
+        },
+        {
+          "index": 1,
+          "title": "Each fifth over time"
+        },
+        {
+          "index": 2,
+          "title": "Ranking skill through time"
+        },
+        {
+          "index": 3,
+          "title": "Next-day return by fifth"
+        },
+        {
+          "index": 4,
+          "title": "Each month"
+        },
+        {
+          "index": 5,
+          "title": "Against chance"
+        },
+        {
+          "index": 6,
+          "title": "Overlap with Keel's signals"
+        },
+        {
+          "index": 7,
+          "title": "How much the top fifth changes"
+        },
+        {
+          "index": 8,
+          "title": "How much of the market it scores"
+        },
+        {
+          "index": 9,
+          "title": "What it adds beyond Keel's signals"
+        },
+        {
+          "index": 10,
+          "title": "Latest ranking"
+        },
+        {
+          "index": 11,
+          "title": "Ranking skill before and after the split"
+        }
+      ],
       "total": 12
     },
     "words": {
-      "method": "Measured with how well it ranks, by days ahead, fifths, as bars and as paths and turnover and coverage. Returns include funding. The top fifth is the highest 30-day dollar volume."
+      "method": "Measured with how well it ranks, by days ahead, fifths, as bars and as paths and against chance. Returns include funding. The top fifth is the highest 30-day dollar volume."
     }
   }
 }

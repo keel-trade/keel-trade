@@ -90,13 +90,17 @@ def create_server() -> FastMCP:
     from keel.tools.outcomes import OUTCOMES
     from keel.tools.outcomes import _bootstrap as _outcomes_bootstrap
     from keel.tools.outcomes._mcp_adapter import register_all as _outcomes_mcp_register
-    from keel.tools.outcomes._toolsets import load_toolsets, research_served
+    from keel.tools.outcomes._toolsets import load_toolsets, research_served, xyz_active
 
     load_toolsets()  # an invalid KEEL_TOOLSETS raises here, at server creation, on every profile
     # Research 07 §5.3: a local server has one caller, so its /v1/me decides. The hosted server is built once for
     # every caller, so its built string is the Research-off one; services/mcp-server swaps in the caller's at
-    # initialize (instructions_for).
-    instructions = instructions_for(research_served=not is_hosted() and research_served())
+    # initialize (instructions_for). The claims text follows the same rule (hip3-markets S00 §3.8, Q-9551): a local
+    # server's caller's /v1/me, the hosted build's crypto_only.
+    instructions = instructions_for(
+        research_served=not is_hosted() and research_served(),
+        xyz_active=not is_hosted() and xyz_active(),
+    )
 
     # serverInfo.version = the published keel-trade wheel version (not the
     # FastMCP framework version FastMCP would otherwise report) — this is the
@@ -259,13 +263,17 @@ def create_server() -> FastMCP:
             backtest_id = latest.get("id") or latest.get("backtest_id")
             status = str(latest.get("status") or "").lower()
             result_resource_uri = f"keel://backtest/{backtest_id}/results" if backtest_id else None
+            # 3C-34: the one link builder, on the configured API's app (this literal linked production from staging).
+            from keel.tools.outcomes._base import ToolContext
+            from keel.tools.outcomes.open_in_app import app_url_for
+
             out = {
                 "found": True,
                 "strategy_id": strategy_id or latest.get("strategy_id"),
                 "backtest_id": backtest_id,
                 "status": status or None,
                 "hero_url": (
-                    f"https://app.usekeel.io/backtests/{backtest_id}?tab=tearsheet"
+                    app_url_for("backtest", backtest_id, ToolContext(api_client=client))
                     if backtest_id
                     else None
                 ),
@@ -382,6 +390,11 @@ def create_server() -> FastMCP:
 
     _register_skill_prompts(mcp)
 
+    # ── Skills over MCP (QD-95; keel/mcp/skills_over_mcp.py) ──────────
+    from keel.mcp.skills_over_mcp import register_skills_over_mcp
+
+    register_skills_over_mcp(mcp)
+
     return mcp
 
 
@@ -403,8 +416,10 @@ def create_server() -> FastMCP:
 #   the sole-carrier guard in tests/test_guidance_guards.py.
 # * ChatGPT and Codex read the FIRST 512 CHARACTERS as the essentials —
 #   the head is self-contained inside them (six facts, guard-pinned).
-# * Claude Code truncates at 2 KB (BYTES) and uses the string as its
-#   tool-search discovery signal — hence fact 1's task category.
+# * Claude Code cuts at 4,096 CHARACTERS (UTF-16 code units; measured
+#   2026-12-15 on 2.1.319, `assemble.INSTRUCTIONS_MAX_CHARS`), so every
+#   profile arrives whole, and it uses the string as its tool-search
+#   discovery signal — hence fact 1's task category.
 #
 # LISTED (directory registration): policy-vetted copy — no deploy/fund/
 # trade verbs, no routing to tools absent from the listed surface
@@ -414,7 +429,10 @@ def create_server() -> FastMCP:
 
 
 def _listed_instructions(
-    paper_listed: bool, screens_listed: bool = False, research_served: bool = False
+    paper_listed: bool,
+    screens_listed: bool = False,
+    research_served: bool = False,
+    live_claims: dict[str, str] | None = None,
 ) -> str:
     """The listed profile's instructions, assembled from the corpus."""
     return _assemble.instructions(
@@ -422,36 +440,54 @@ def _listed_instructions(
         paper_listed=paper_listed,
         screens_listed=screens_listed,
         research_served=research_served,
+        live_claims=live_claims,
     )
 
 
-def instructions_for(*, research_served: bool) -> str:
+def instructions_for(*, research_served: bool, xyz_active: bool = False) -> str:
     """This server's instructions for a caller who is (or is not) served Research (Research 07 §5.3).
 
     The profile, toolsets and listed flags are this process's (read at call time, so a hosted request's bound
     listed host answers for its caller); only the research line varies. Research off is the string
-    ``create_server`` builds for the hosted server, byte for byte."""
+    ``create_server`` builds for the hosted server, byte for byte.
+
+    ``xyz_active`` is whether xyz is active for the caller's org (hip3-markets S00 §3.8, its ``/v1/me``): in the
+    ``live`` claims text the head opens with the identity claim alone (S06 §5.3). False, the default, is the
+    ``crypto_only`` text, the string above byte for byte.
+
+    A LOCAL server also reads its one caller's level 1 (``level1_on``, the cached ``/v1/me`` read the tools already
+    make): on, its build line names a screen or a signal and a study (L2-79). A hosted or listed string never
+    moves with level 1, so it is not read there."""
     from keel.hosting import is_hosted
     from keel.tools.outcomes import paper_deploy_loaded
     from keel.tools.outcomes._toolsets import (
         is_listed_profile,
+        level1_on,
         listed_paper_enabled,
         listed_screens_enabled,
         load_toolsets,
+        served_live_claims,
     )
 
+    live = served_live_claims(xyz_active)
     if is_listed_profile():
         return _listed_instructions(
-            listed_paper_enabled(), listed_screens_enabled(), research_served=research_served
+            listed_paper_enabled(),
+            listed_screens_enabled(),
+            research_served=research_served,
+            live_claims=live,
         )
     active = load_toolsets()
+    hosted = is_hosted()
     # The operating core's `paper` section rides the tool (S06 §3.9 row 3):
     # false while the paper SDK is held, so the instructions are HEAD's.
     return _full_instructions(
         "live-write" in active,
-        hosted=is_hosted(),
+        hosted=hosted,
         paper_loaded=paper_deploy_loaded(active),
         research_served=research_served,
+        level1=not hosted and level1_on(),
+        live_claims=live,
     )
 
 
@@ -472,6 +508,8 @@ def _full_instructions(
     hosted: bool = False,
     paper_loaded: bool = False,
     research_served: bool = False,
+    level1: bool = False,
+    live_claims: dict[str, str] | None = None,
 ) -> str:
     """Instructions for the full (local MCP / CLI) profile.
 
@@ -484,6 +522,10 @@ def _full_instructions(
     when ``keel_paper_deploy`` is loaded (``when: paper_loaded``, S06 §3.9
     row 3). The ``research`` section is emitted only when ``research_served``
     (a local server whose caller is served Research, ``when: research_served``).
+    ``level1`` is the local caller's level 1: on, the build line names a screen
+    or a signal and a study (``when: level1_local*``, L2-79); it moves no
+    hosted string. ``live_claims`` is the caller's live claims text
+    (``None``: HEAD's).
     """
     profile = "full-hosted" if hosted else "full-local"
     return _assemble.instructions(
@@ -491,6 +533,8 @@ def _full_instructions(
         live_write_loaded=live_write_loaded,
         paper_loaded=paper_loaded,
         research_served=research_served,
+        level1=level1,
+        live_claims=live_claims,
     )
 
 
@@ -523,7 +567,8 @@ LOCAL_FILESYSTEM_CONTEXT_URIS: tuple[str, ...] = (
 def serves_local_filesystem_context() -> bool:
     """Whether this server registers the local-filesystem context resources.
 
-    ``keel://context/user`` reads ``~/.keel/context.md`` and
+    ``keel://context/user`` reads ``context.md`` in the Keel config dir
+    (``$KEEL_CONFIG_DIR``, else ``~/.keel``; L2-45) and
     ``keel://context/project`` reads ``keel.md`` / ``CLAUDE.md`` from the
     process cwd. On the user's own machine (CLI, stdio MCP, the .mcpb
     bundle) that is the user's context. On a hosted server
@@ -561,9 +606,10 @@ def _register_local_context_resources(mcp: "FastMCP") -> None:
     @mcp.resource("keel://context/user")
     @_plain_errors
     def user_context_resource() -> str:
-        """Global user context (`~/.keel/context.md`) — preferences,
-        default universe, custom prompt fragments. Read on session
-        start by the agent (per spec §9.2)."""
+        """Global user context (`context.md` in the Keel config dir:
+        `$KEEL_CONFIG_DIR`, else `~/.keel`) — preferences, default
+        universe, custom prompt fragments. Read on session start by the
+        agent (per spec §9.2)."""
         from keel.context import read_user_context
 
         return _local_context_payload(read_user_context())
@@ -663,7 +709,14 @@ def _register_skill_prompts(mcp: "FastMCP") -> None:
         # composes its own body.
         def _make_handler(skill_name: str):
             def _handler() -> str:
-                return compose_skill(skill_name)
+                # F171 (open list L4-22): the caller's level 1 text, read per prompt call (bound per request on the
+                # hosted server), with keel_help skill:<name>'s one rule (keel.skills.served_level1)
+                from keel.skills import served_level1
+                from keel.tools.outcomes._toolsets import level1_state
+
+                return compose_skill(
+                    skill_name, level1=served_level1(skill_name, level1_state().on)
+                )
 
             _handler.__name__ = f"skill_{skill_name.replace('-', '_')}"
             _handler.__doc__ = (

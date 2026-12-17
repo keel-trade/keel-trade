@@ -88,7 +88,14 @@ def _local_env(world: dict[str, Any]) -> Iterator[FakedKeelApi]:
     saved_clock = (base.datetime, base._ELECTION_SEQ)
     for k in _ENV:
         os.environ.pop(k, None)
-    os.environ.update(KEEL_API_KEY="keel_portfolio_head", KEEL_API_URL=API, KEEL_ANON_AUTO="0")
+    # KEEL_APP_URL pins prod's link host: since 3C-34 a local process's links follow its API (here the faked
+    # host), which test_app_origin_follows_api holds; the base commit's fixture recorded prod's.
+    os.environ.update(
+        KEEL_API_KEY="keel_portfolio_head",
+        KEEL_API_URL=API,
+        KEEL_ANON_AUTO="0",
+        KEEL_APP_URL="https://app.usekeel.io",
+    )
     keel.surface._SURFACE = None
     keel.client.time.sleep = lambda *_a, **_k: None
     base.datetime, base._ELECTION_SEQ = _FrozenDatetime, itertools.count(1)

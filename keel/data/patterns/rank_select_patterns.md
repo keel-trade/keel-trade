@@ -12,7 +12,7 @@ Best for rotation strategies (momentum rotation, value rotation).
 1. **PriceDataLoader** - Load OHLCV on the Globals clock (no resampler step)
 2. **Indicator** (ROC, RSI, etc.) - Compute ranking signal
 3. **TopNAssetSelector** (n=10, method="largest") - Select top N assets (a {0,1} mask)
-4. **EqualWeightAllocator** - Equal weight selected assets → WeightSeries
+4. **EqualWeightSizer** (target_leverage=1.0) - Share the book among the selected coins: k picks hold 1/k each, 1x gross → WeightSeries. (`EqualWeightAllocator` divides by every column of its input, so ten picks of fifty hold 0.2x.)
 5. **WeightCadence** (duration="7d") - Hold the targets for the calendar period
 6. **FillNaN** (fill_value=0.0) - Densify the terminal weights (a masked-out asset is an explicit 0.0)
 
@@ -28,6 +28,10 @@ above is the working hold until the converter's input typing is fixed.
 - **WeightCadence**: Samples the intended weights at the calendar boundary and
   holds them. Without a hold, assets are re-selected every bar (excessive
   turnover) and there's no exit mechanism.
+
+A ranked book changes only when it rebalances (at the hold's boundary). Exits that act on any bar are on the
+position layer, each with what it needs (`entry_exit_patterns`); a ranked book gated daily by a market
+regime over a weekly hold is worked out in `composition_patterns`.
 
 ## Dollar-liquidity floor and calendar cadence
 
@@ -61,7 +65,7 @@ Pipeline([
     PriceDataLoader(), Store("ohlcv"),
     RollingDollarVolumeMask(dollar_volume_slot="dollar_volume", window="24h", min_notional=10_000_000, rebalance_freq="1d"), Store("liq"),
     {"l1": [Load("ohlcv"), GroupAssetFilter(group="l1"), ROC(period=60), ApplyUniverseMask(mask_slot="liq"),
-            TopNAssetSelector(n=2, method="largest"), EqualWeightAllocator()],
+            TopNAssetSelector(n=2, method="largest"), EqualWeightSizer(target_leverage=0.5)],  # half the book a group
      "defi": [...]},
     WeightConcatenator(), LeverageCap(max_leverage=1.0),
     WeightCadence(duration="7d", anchor="MONDAY", timezone="UTC"), FillNaN(fill_value=0.0),
@@ -84,7 +88,7 @@ Pipeline([
     PriceDataLoader(),
     ROC(period=20),
     TopNAssetSelector(n=10, method="largest"),
-    EqualWeightAllocator(),
+    EqualWeightSizer(target_leverage=1.0),
     WeightCadence(duration="7d", anchor="MONDAY", timezone="UTC"),
     FillNaN(fill_value=0.0),
 ], name="top_n_rotation")
@@ -93,9 +97,9 @@ Pipeline([
 ## Common Mistakes
 
 - **M-11**: TopNAssetSelector without a hold — selects assets but never manages
-  exits. When you want a slower rebalance than the clock, follow the allocator
+  exits. When you want a slower rebalance than the clock, follow the sizer
   with a hold (`WeightCadence(duration=...)`).
 - Using VolTargetWeightConverter after TopNAssetSelector — selections produce
-  BinarySignal, not ForecastSeries. Use EqualWeightAllocator instead.
+  BinarySignal, not ForecastSeries. Use EqualWeightSizer instead.
 - Setting `method="smallest"` when you want the highest-ranked assets
   (`"smallest"` selects the LOWEST values).

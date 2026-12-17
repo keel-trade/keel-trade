@@ -415,3 +415,57 @@ class TestFetchLatestCommitId:
         client = MagicMock()
         client.get.return_value = []
         assert _fetch_latest_commit_id(client, "str_x") is None
+
+
+# ── Q-9648: a --dir checkout is found by every later command ─────────────
+
+
+class _Server:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def get(self, path, **kwargs):
+        return {"source": "Pipeline([])", "name": "dir strat", "source_hash": "h1", "current_sequence": 3}
+
+    def close(self):
+        pass
+
+
+def _checkout(strategy_id, **kwargs):
+    from keel.workspace import checkout
+
+    with patch("keel.client.KeelClient", _Server):
+        return checkout(strategy_id, **kwargs)
+
+
+class TestDirCheckoutIsFound:
+    def test_every_lookup_finds_a_dir_checkout_and_discard_forgets_it(self, not_in_project, workspace_root, tmp_path):
+        out = _checkout("str_dir", target_dir=tmp_path / "elsewhere")
+        ws_dir = Path(out["workspace"])
+        assert out["mode"] == "explicit" and ws_dir == (tmp_path / "elsewhere" / "str_dir").resolve()
+        # Not vacuous: nothing was written under the home or project roots.
+        assert not (workspace_root / "str_dir").exists()
+        meta = get_workspace("str_dir")
+        assert meta is not None and meta.name == "dir strat"
+        assert read_local_source("str_dir") == "Pipeline([])"
+        assert "str_dir" in {w.strategy_id for w in list_workspaces()}
+        discard("str_dir")
+        assert not ws_dir.exists() and get_workspace("str_dir") is None
+
+    def test_cwd_inside_a_dir_checkout_names_it_among_several(self, not_in_project, workspace_root, tmp_path, monkeypatch):
+        _create_workspace(workspace_root, "strat_home", "Pipeline([])")
+        out = _checkout("str_dir", target_dir=tmp_path / "elsewhere")
+        monkeypatch.chdir(out["workspace"])
+        found = find_workspace_strategy()
+        assert found is not None and found.strategy_id == "str_dir"
+
+    def test_a_later_plain_checkout_reads_the_newest_copy(self, not_in_project, workspace_root, tmp_path):
+        # Control: the record follows the newest checkout, so a home checkout after it is the one read.
+        _checkout("str_dir", target_dir=tmp_path / "elsewhere")
+        home = _checkout("str_dir")
+        assert home["mode"] == "home"
+        assert read_local_source("str_dir") == "Pipeline([])"
+        assert get_workspace("str_dir") is not None
+        from keel.workspace import _find_workspace_dir
+
+        assert _find_workspace_dir("str_dir") == workspace_root / "str_dir"

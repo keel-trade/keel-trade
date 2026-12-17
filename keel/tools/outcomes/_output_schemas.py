@@ -25,11 +25,13 @@ Schema text is listed-surface copy: the policy scan reads it too.
 
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 from typing import Any
 
 
 __all__ = [
+    "LEVEL1_KIND_SCHEMAS",
     "LISTED_OUTPUT_OMISSIONS",
     "OUTPUT_SCHEMAS",
     "RESEARCH_INPUT_SCHEMAS",
@@ -37,6 +39,7 @@ __all__ = [
     "RESEARCH_RECEIPT_TOOLS",
     "STUDY_SCHEMA",
     "output_schema_for",
+    "published_refusal",
 ]
 
 
@@ -121,6 +124,8 @@ _BACKTEST_VIEW: dict[str, Any] = {
         "exposure_line": _STR,
         # Which way the positions went (R-003): the app's one line.
         "sides_line": _STR,
+        # Q-10632: which way the carry went (received or paid), in words.
+        "carry_line": _STR,
         "url_line": _STR,
         "markdown": _STR,
         **_ELECTION,
@@ -177,6 +182,8 @@ _STRATEGY_VIEW: dict[str, Any] = {
         "categories": {},
         "size": _STR,
         "status_text": {},
+        # Q-10630: the strategy's running paper books in one line (strategy get).
+        "paper_line": _STR,
         "previous_version": {},
         # A view of a non-HEAD version names HEAD apart (ChatGPT R4 #1).
         "head_version": {"type": ["integer", "null"]},
@@ -291,6 +298,42 @@ _SERVED_WINDOW: dict[str, Any] = {
         "start_reason_code": _nullable("string"),
         "start_reason": _nullable("string"),
         "policy": _nullable("string"),
+        # The window where every market of the run trades (founder ruling
+        # 2026-12-07), only when the run's `basket` note is present; passing
+        # it back runs the full basket.
+        "full_basket": {
+            "type": "object",
+            "properties": {"start_date": _STR, "end_date": _STR},
+        },
+    },
+}
+
+#: The basket's coverage (founder ruling 2026-12-07): the worker's BASKET_PARTIAL
+#: note verbatim plus the one line under the headline.
+_BASKET: dict[str, Any] = {
+    "type": "object",
+    "description": (
+        "Present when the run's markets were not all tradable for the whole run (late "
+        "listings or delisted markets). `tradable_at_start` of `members` were tradable "
+        "at the start; `full_from` is the first bar from which every one was tradable "
+        "(null when that never held), `full_share` the share of the run's bars where all "
+        "were; `rerun` is a window where every market is tradable (also "
+        "`window.full_basket`)."
+    ),
+    "properties": {
+        "code": _STR,
+        "message": _STR,
+        "members": _INT,
+        "tradable_at_start": _INT,
+        "max_tradable": _INT,
+        "full_from": _nullable("string"),
+        "full_share": {"type": "number"},
+        "best_window": _OBJ,
+        "rerun": {
+            "type": "object",
+            "properties": {"start_date": _STR, "end_date": _STR},
+        },
+        "line": _STR,
     },
 }
 
@@ -529,12 +572,14 @@ _BACKTEST_PROPS: dict[str, Any] = {
     "quota": _ARR,
     "quota_notice": _STR,
     "floor_notice": _STR,
+    "sweep_note": _STR,
     "remaining": _OBJ,
     "good_result": _OBJ,
     "realism": _REALISM,
     "capital_guide": _CAPITAL_GUIDE,
     "reference": _REFERENCE,
     "few_fills_note": _STR,
+    "basket": _BASKET,
     "exposure": _EXPOSURE,
     "sides": _SIDES,
     "cost_model": _COST_MODEL,
@@ -606,6 +651,9 @@ _STRATEGY_PROPS: dict[str, Any] = {
     "source": _ANY,
     "source_error": _STR,
     "head_summary": _OBJ,
+    # Q-10630: the strategy's running paper books (`books`: book, version, state, since) and their `words`, or the
+    # read's `error`; absent when none runs.
+    "paper": _OBJ,
     "recent_runs": {
         "type": "array",
         "description": (
@@ -628,6 +676,14 @@ _STRATEGY_PROPS: dict[str, Any] = {
     },
     "versions": _ANY,
     "versions_error": _STR,
+    # Q-8741: keel_strategy_get's version as a study names it, the subject keel_research_plan takes.
+    "study_ref": {
+        "type": "string",
+        "description": (
+            'keel_strategy_get: the version read as a study subject, `Strategy("str_…@N")`. Absent for a '
+            "screen or signal."
+        ),
+    },
     "description_error": _STR,
     "name": _nullable("string"),
     "slug": _nullable("string"),
@@ -876,6 +932,12 @@ _STUDY_PROPS: dict[str, Any] = {
             "count": _INT,
             "met": _INT,
             "rows": {"type": "array", "maxItems": 5},
+            # Q-8999 item 4: `rows` is the first five; how many there are, how many `count` leaves out, and where
+            # they all are.
+            "rows_total": _INT,
+            "not_included": _INT,
+            "no_bar": _INT,
+            "rows_note": _STR,
         },
     },
     "steps": {"type": ["array", "object"]},
@@ -912,6 +974,13 @@ _STUDY_PROPS: dict[str, Any] = {
     "estimate": _OBJ,
     "allowance": _OBJ,
     "run_allowed": _BOOL,
+    # Research spec 14 §3.2: true when the next call is the run; what the account's plan runs; the finding when
+    # the plan does not fit it.
+    "ready": _BOOL,
+    # Q-8754: false on a read of a chart whose step is still running (the study as it stands is the answer)
+    "done": _BOOL,
+    "scope": {"type": ["object", "null"]},
+    "plan_fit": {"type": ["object", "null"]},
     "limits": _ARR,
     "locked": _ARR,
     "versions_tried": {"type": ["object", "array"]},
@@ -988,6 +1057,226 @@ RESEARCH_RECEIPT_TOOLS = frozenset(
 KIND_SCHEMAS["study"] = STUDY_SCHEMA
 OUTPUT_SCHEMAS.update(RESEARCH_OUTPUT_SCHEMAS)
 
+
+# ---------------------------------------------------------------------------
+# Level 1 (quant-direction-and-plans lane D8): what a level 1 answer adds, declared only while level 1 is on
+# ---------------------------------------------------------------------------
+#
+# Every schema above is published, and while level 1 is off it must stay today's bytes (the hosted connector's
+# reviewed definitions; `tests/fixtures/listed_surface_head.json`). So the level 1 keys are declared in a VARIANT of
+# each kind's schema, chosen by `output_schema_for` only for a caller level 1 is on for (on the hosted connector, only
+# for a caller served the new definitions). The keys are `_channels.CHANNEL_MAP[kind].level1_structured` and
+# `_channels.LEVEL1_ERROR_FIELDS`, the same two-owner rule `tests/test_channel_schemas.py` holds for today's keys.
+
+#: Lane D2's refusal shape (`keel.errors.refusal_shape`): the cause, what was refused, what the plan allows for the
+#: same question, and the call that would work (null when this surface lists no such tool).
+_LEVEL1_ERROR_PROPS: dict[str, Any] = {
+    "cause": _STR,
+    "refused": _OBJ,
+    # Round L2 (I-2): a list the refusal carries (keel-api's `detail.allowed`) is kept as it is.
+    "allowed": {"type": ["object", "array", "null"]},
+    "next_call": _nullable("object"),
+}
+
+_NULL_OBJ = _nullable("object")
+_STR_LIST: dict[str, Any] = {"type": "array", "items": _STR}
+_OBJ_LIST: dict[str, Any] = {"type": "array", "items": _OBJ}
+
+#: kind → the top-level keys a level 1 answer adds (lanes D4, B-5, B-6, C6b, S2). Every value is the service's,
+#: relayed; the members stay open.
+_LEVEL1_PROPS: dict[str, dict[str, Any]] = {
+    "backtest": {
+        "conditions": {
+            "type": "object",
+            "description": "The run's conditions and coverage: Keel's paragraph (`words`), days, coins, pick day.",
+        },
+        "volatility": _OBJ,
+        "by_source": _OBJ,
+        "measures": {
+            "type": "object",
+            "description": "The measure behind each number the answer quotes (`ids`).",
+        },
+        "tried": _OBJ,
+        "series": _NULL_OBJ,
+        "totals": _OBJ,
+        "level1_not_read": _STR_LIST,
+        "applied": _OBJ,
+        "applied_line": _STR,
+        "variation": _OBJ,
+        "fee_share": _OBJ,
+        "measure_lines": _STR_LIST,
+        # Round 3c (lane R3c-C).
+        "units": {
+            "type": "object",
+            "description": "Each return field served, by path, and its unit (percent, or a fraction of what).",
+        },
+        "repeat_of": _OBJ,
+        # D-04 (Q-2439): `{ref, at, words, line}`, an identical re-run answered from the stored run.
+        "reused": _OBJ,
+        "results_url_note": _STR,
+        "window_line": _STR,
+        "readiness_line": _STR,
+        # Round 3d (integrator): a finished run's next call (3D-32, 3D-16).
+        "next_call": _NULL_OBJ,
+        # Round L2 (integrator, I-1): the optional reads, each `{tool, args, adds}` (L2-21 to L2-23, L2-26); the carry
+        # in words (L2-24); the orders a day (L2-22); a run's settings (L2-90); what a no-card answer leaves out (L2-93).
+        "more": _OBJ_LIST,
+        "funding_words": _STR,
+        "activity": _OBJ,
+        "settings": _OBJ,
+        "left_out": _OBJ,
+    },
+    "comparison": {
+        "comparable": _OBJ,
+        "lined_up": _OBJ_LIST,
+        "by_source_by_run": _OBJ_LIST,
+        "tried": _OBJ_LIST,
+        "level1_not_read": _STR_LIST,
+        "mode": _STR,
+        "together": _OBJ,
+        "lines": _STR_LIST,
+        "fee_share_by_run": _OBJ_LIST,
+        # Round 3c (lane R3c-C).
+        "left_out": _OBJ,
+        "study_compare": _OBJ,
+        # Round 3d (lane D, 3D-29): each `{warning, superseded_by, why}`.
+        "comparability_superseded": _OBJ_LIST,
+        # Round L2 (integrator, I-1): the optional reads (L2-57).
+        "more": _OBJ_LIST,
+        # Fix round 3 (lane P3, Q-9758): where a decision about the compared strategy is kept.
+        "decision_home": _STR,
+        # Level 3 (lane L3B, F-C1): the coins the runs trade, `{line}` or `{line, by_run}`.
+        "coins": _OBJ,
+    },
+    # Round 3b (lane R3b-H): where addresses are read, the paper slots left, the curves a library read left out.
+    "strategy": {
+        "addresses": _OBJ,
+        "paper_slots": _OBJ,
+        "curves": _OBJ,
+        "readiness_line": _STR,
+        # Round 3d (integrator, I-3): round 3b's level 1 keys of compose, get and fork (RW-60).
+        "variation": _OBJ,
+        "similar": _OBJ,
+        "stage": _NULL_STR,
+        "books": {"type": "array"},
+        "had_book": _BOOL,
+        "family": _OBJ,
+        "carried": _OBJ,
+        "not_carried": _STR_LIST,
+        "parts": _OBJ,
+        "standing_error": _STR,
+        "family_error": _STR,
+        # Round L2 (integrator, I-1): compose's contracts and next call (K3, L2-6), absent declarations (K6), a source
+        # save's built_from note (L2-5), a version's settings (L2-90), and a library block read (L2-86).
+        "contracts": _STR_LIST,
+        "next_call": _NULL_OBJ,
+        "declarations_absent": _STR_LIST,
+        "built_from_note": _STR,
+        # a version's settings block (L2-90), or a config diff's rows that differ (a list)
+        "settings": {"type": ["object", "array"]},
+        "words": _STR,
+        "block": _STR,
+        "kind": _STR,
+        "scope": _STR,
+        "share_id": _NULL_STR,
+        "outputs": {"type": ["array", "object", "null"]},
+        "lineage": {"type": ["array", "object", "null"]},
+        # Fix round 3 (lane P3, Q-9757): a clean dry run's save and backtest, as facts.
+        "dry_run_note": _STR,
+        # Q-10663: a save at 0 backtests left offers no backtest; the count and the reset in its place.
+        "backtests_left": _STR,
+    },
+    # Round 3b (lane R3b-H, item 32): the allowance and the paper slots.
+    "status": {"limits": _OBJ, "left_off": _OBJ},
+    # Lane S2 (handoffs/S2.md): a screen's rows by page and the plan's meter.
+    "screener": {
+        "rows": _NULL_OBJ,
+        "meter": {"type": ["array", "null"], "items": _OBJ},
+    },
+    # Round L2 (integrator, I-1; T41): keel-api's level 1 study keys, served when asked (`config_set`, `tried`,
+    # `versions_tried_by_family`, `no_data`, `applied`), and the document a plan was built from (W11, `show_source`).
+    "study": {
+        "config_set": _NULL_OBJ,
+        "tried": _NULL_OBJ,
+        "versions_tried_by_family": {"type": ["array", "object", "null"]},
+        "no_data": {"type": ["array", "object", "null"]},
+        "applied": _NULL_OBJ,
+        "document": _STR,
+    },
+}
+
+#: kind → ``{dotted path: declaration}`` that REPLACE today's declaration in the level 1 variant (a key the variant
+#: adds keeps today's otherwise). Round L2 (L2-32): with level 1 a Check read keeps every row in the structured answer,
+#: so the published bound of five rows is today's alone.
+_LEVEL1_REPLACED: dict[str, dict[str, Any]] = {
+    "study": {"checks.rows": {"type": "array"}},
+}
+
+#: kind → the `view` members a level 1 answer adds.
+_LEVEL1_VIEW_PROPS: dict[str, dict[str, Any]] = {
+    # What a run's counts are (lane D4, `_backtest_view.counts_line`, capability `measures`).
+    "backtest": {
+        "counts_line": _STR,
+        # Round 3d (integrator, I-3): a variation run's reference and words (round 3b item 3).
+        "variation": _OBJ,
+    },
+}
+
+
+def _types(declaration: Any) -> list[str]:
+    """A declaration's JSON types as a list (``"object"`` → ``["object"]``); empty when it names none."""
+    found = declaration.get("type") if isinstance(declaration, dict) else None
+    if isinstance(found, str):
+        return [found]
+    return list(found) if isinstance(found, list) else []
+
+
+def _admitting(kept: dict[str, Any], shape: dict[str, Any]) -> dict[str, Any]:
+    """``kept`` (a kind's own declaration of a refusal-shape key) widened to admit the shape's types too.
+
+    Round 3b item 1 (RW-1): a study's own ``refused`` is the add-plan's rows (array or null) while the one refusal
+    shape sends ``refused`` as an object, so every level 1 study refusal failed the variant a strict client holds
+    ("{'tool': None} is not of type 'array', 'null'"). The kind's declaration is kept (RI-588's rule) and the shape's
+    type joins it, before ``null``. A declaration that names no type already admits anything."""
+    have = _types(kept)
+    missing = [t for t in _types(shape) if t not in have]
+    if not have or not missing:
+        return deepcopy(kept)
+    joined = [*(t for t in have if t != "null"), *missing, *(["null"] if "null" in have else [])]
+    return {**deepcopy(kept), "type": joined}
+
+
+def _level1_variant(schema: dict[str, Any], kind: str) -> dict[str, Any]:
+    """``schema`` with the level 1 keys of ``kind`` declared after today's. A key the kind already declares keeps
+    the kind's declaration (RI-588's rule: a study's own ``refused`` is not the refusal shape's), widened to admit
+    the shape's type where the key is one of the refusal shape's (``_admitting``, round 3b item 1)."""
+    out = deepcopy(schema)
+    properties = out["properties"]
+    for key, value in _LEVEL1_PROPS.get(kind, {}).items():
+        properties.setdefault(key, deepcopy(value))
+    for key, value in _LEVEL1_ERROR_PROPS.items():
+        properties[key] = (
+            _admitting(properties[key], value) if key in properties else deepcopy(value)
+        )
+    view = properties.get("view")
+    added = _LEVEL1_VIEW_PROPS.get(kind)
+    if added and isinstance(view, dict) and isinstance(view.get("properties"), dict):
+        for key, value in added.items():
+            view["properties"].setdefault(key, deepcopy(value))
+    for path, value in _LEVEL1_REPLACED.get(kind, {}).items():
+        *parents, last = path.split(".")
+        node = properties
+        for part in parents:
+            node = node[part]["properties"]
+        node[last] = deepcopy(value)
+    return out
+
+
+#: kind → its schema as a caller level 1 is on for reads it.
+LEVEL1_KIND_SCHEMAS: dict[str, dict[str, Any]] = {
+    kind: _level1_variant(schema, kind) for kind, schema in KIND_SCHEMAS.items()
+}
+
 _STUDY_ID = {"type": "string", "pattern": "^stu_", "x-cli-positional": True}
 _SUBJECT_CALLS = {"type": "array", "items": {"type": "string", "minLength": 1}}
 _DATE = {"type": "string", "format": "date"}
@@ -1002,7 +1291,19 @@ _PLAN_PROPS: dict[str, Any] = {
         "additionalProperties": False,
     },
     "split": _DATE,
-    "coins": {"type": "string", "maxLength": 500},
+    # Q-8741: one whole Coins(...) call, or a list of coin names (those coins chosen by hand; keel-api writes the call
+    # and says so in the plan). The MCP signature takes either (_mcp_adapter._json_type_to_py's union arm, Q-8739).
+    "coins": {
+        "oneOf": [
+            {"type": "string", "maxLength": 500},
+            {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1, "maxLength": 64},
+                "minItems": 1,
+                "maxItems": 500,
+            },
+        ]
+    },
     # RI-138/RI-164 (06 §3.10, RL-74): the template form's Costs and run settings; left out, the template's own
     # (4.5 bp a trade each side, no delay, 1x, no cap). The validator judges the ranges.
     "costs": {
@@ -1070,32 +1371,44 @@ _PRESENT = {"type": "string", "enum": ["receipt", "view"]}
 #: A3 #7 / WL-AG-16 (07 §8.5, R-25): one line per listed research parameter. The listed ceilings count tool
 #: descriptions only (test_description_shape, test_listed_screens), so these cost no listed budget; measured
 #: 2026-11-17. `_run`'s plan fields stay listed (removing one breaks a frozen connector, R-25) and say so.
-def _run_setting_words(setting: str) -> str:
-    """AUDIT-3 S3: a Run setting's domain in the planner's served words, from the bundled step catalog's
-    ``run_settings`` (research.steps.catalog; "a whole number of days, any value from 0 to 30"), never a copy."""
-    import json
-    from importlib import resources
-
-    catalog = json.loads(
-        resources.files("keel.data").joinpath("research_step_catalog.json").read_text("utf-8")
-    )
-    return str(catalog["run_settings"][setting])
-
-
 _PLAN_WORDS: dict[str, str] = {
     "template": "The template form: which study to plan. Send it with subjects.",
     "subjects": (
         'Each a study/1 subject call, e.g. `Strategy("str_…@3")`, `Output("str_…@1", output="…")` or '
         'a library ref such as `Output("keel/momentum_7d@1", output="momentum_7d")`; always pinned with @version. '
+        # Q-8999 item 2: the search is named, where every agent in the 2026-12-03 journeys took `study_ref` (each
+        # row carries it); until then this named keel_strategy_get alone. Both names do not fit: the direct run's
+        # copy of these words ("Direct run: …", `_RUN_WORDS`) was at 320 of the 320 characters a listed parameter
+        # may be (tests/test_listed_screens.py), so the sentence is no longer than the one it replaces.
+        "Copy `study_ref` from a keel_strategy_search row. "
         "One for check, map and entries; two to eight for compare."
     ),
     "days": 'The days to measure, `{"start": "YYYY-MM-DD", "end": "YYYY-MM-DD"}`; left out, the template\'s.',
     "split": "A date that divides the days into before and after (YYYY-MM-DD).",
-    "coins": "A coin rule, e.g. `TopByVolume(30, days=30)`; left out, the subject's own coins.",
+    # Q-8374: the field is the whole Coins(...) call (the route writes it as Run(coins=<text>)); both examples plan,
+    # and keel-api's tests/test_research_coins_examples.py plans every example quoted here.
+    "coins": (
+        'The coins as one whole `Coins(...)` call: `Coins(["BTC", "ETH"], chosen=ByHand())` names them; '
+        '`Coins(chosen=TopByVolume(30, days=30, on="2025-05-01"))` takes the top 30 by 30-day volume, picked on '
+        "that day (usually the first day measured). Left out, the subject's own coins."
+    ),
     "costs": 'Fees and slippage a fill as fractions, `{"fee": 0.00045, "slippage": 0.00045}`, or "none".',
-    "delay": f"Act this many days late: {_run_setting_words('delay')}.",
-    "exposure_multiple": "The exposure multiple the backtest runs at (1 = as the strategy sizes it).",
-    "vol_cap": "A volatility cap on the book, as a fraction a year.",
+    # RL-96 (founder, 2026-12-02): "Strategy = how it trades; study = the test." A study sets only its days, coins
+    # and costs; these three stay listed (removing one breaks a frozen connector, R-25), say so, and are refused by
+    # the study checker (STUDY_RUN_SETTING_INVALID) unless neutral. Short guidance, no recipe; the listed policy
+    # scan (tests/test_policy_scan.py) forbids "trade" and "leverage" in a parameter's words.
+    "delay": (
+        "Leave out: a study sets only its days, coins and costs, and timing belongs to the strategy. The Check's "
+        "late rows already test acting 1 to 3 days late; to change timing, change the strategy."
+    ),
+    "exposure_multiple": (
+        "Leave out: the exposure multiple belongs to the strategy. To test it, fork the strategy and change its own "
+        "exposure setting, or map that setting (template map)."
+    ),
+    "vol_cap": (
+        "Leave out: a risk cap belongs to the strategy. To test one, fork the strategy and add or change its own "
+        "cap, or map that setting (template map)."
+    ),
     "axes": (
         "map only, 1 to 3 `SettingAxis(address, [values], name=…)` calls; copy each address from "
         "keel_research_get(subject=…)."
@@ -1105,7 +1418,10 @@ _PLAN_WORDS: dict[str, str] = {
     "base": "The read an edit's source came from, copied from that read's `base` (keel_research_get serves it).",
     "add": 'The add form: subjects or references to add, e.g. `Output("str_…@1", output="…")`.',
     "to": "With add: the step id whose against= list the reference joins.",
-    "share_id": "The from-share form: plan a shared study on your own subjects (send your subjects too).",
+    "share_id": (
+        "The from-share form: plan a shared study as your own, fitted to your plan. Keel's keeps its subjects; "
+        "send subjects to run it on yours."
+    ),
     "from_plan": "Plan again from an expired or stale plan (pln_…).",
     "version": (
         "With resume or retry: the study version (default its newest). Alone with study_id: plan that "
@@ -1117,7 +1433,7 @@ _PLAN_WORDS: dict[str, str] = {
 }
 _RUN_WORDS: dict[str, str] = {
     "plan_id": "The plan to run, from keel_research_plan (pln_…). Send it alone.",
-    "max_runs": "A direct run's ceiling: the most runs it may start. Required without plan_id.",
+    "max_runs": "A direct run's ceiling: the most runs it may start. Without it a small study runs, and a larger one answers with its plan.",
     "wait": "Wait briefly for the study before answering (default true).",
     **{k: f"Direct run: {v[0].lower()}{v[1:]}" for k, v in _PLAN_WORDS.items()},
     # D-341 (3): the draft form is the plan's only (a Draft's run is planned first, then run by its plan_id).
@@ -1154,6 +1470,12 @@ def _described(props: dict[str, Any], words: dict[str, str]) -> dict[str, Any]:
 
 
 #: The research MCP tools' input properties and required names (07 §4).
+#: Research spec 14 SC-11: what `keel_research_plan(show_source=true)` returns, as its field says it.
+SHOW_SOURCE_WORDS = (
+    "true adds the study/1 document Keel built for this plan to the text, as the starting point for an edit sent "
+    "back as source. Default false."
+)
+
 #: Each tool module takes its PROPERTIES and REQUIRED from this table; the
 #: descriptions (listed copy, 07 §8.5) are the modules'.
 RESEARCH_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
@@ -1163,6 +1485,9 @@ RESEARCH_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
             **_PLAN_PROPS,
             "cursor": _STR,
             "limit": {"type": "integer", "minimum": 1, "maximum": 25},
+            # Research spec 14 SC-11 (Q-8792): the document Keel built for the plan, in the text only (D-353's
+            # rule: a source never rides structuredContent). The plan tool's own; the run tool takes no such field.
+            "show_source": {"type": "boolean", "description": SHOW_SOURCE_WORDS},
         },
         "required": [],
     },
@@ -1391,10 +1716,68 @@ def output_schema_for(tool_name: str) -> dict[str, Any] | None:
     schema = OUTPUT_SCHEMAS.get(tool_name)
     if schema is None:
         return None
-    from ._toolsets import is_listed_profile
+    from ._toolsets import is_listed_profile, level1_on
 
-    if is_listed_profile():
-        omitted = LISTED_OUTPUT_OMISSIONS.get(_kind_of(tool_name) or "", frozenset())
+    listed = is_listed_profile()
+    kind = _kind_of(tool_name)
+    # Level 1 (lane D8): the variant that declares what a level 1 answer adds, on the CLI's and the local server's
+    # surface for a caller level 1 is on for. Never on the listed profile, even for a caller served the new
+    # definitions: the variant would move the reviewed output schema of every view tool (17 on the hosted list) for
+    # keys an open schema already admits, and the hosted answer carries them either way (QD-86: minimise what
+    # changes; `test_level1_switch.test_the_hosted_definitions_are_new_for_new`). Off, today's schema, the same object.
+    if kind is not None and not listed and level1_on():
+        schema = LEVEL1_KIND_SCHEMAS[kind]
+    if listed:
+        omitted = LISTED_OUTPUT_OMISSIONS.get(kind or "", frozenset())
         if omitted:
             return _listed_variant(schema, omitted)
     return schema
+
+
+#: JSON Schema type → the Python values it admits (``integer`` is a ``number`` too; a bool is neither).
+_ADMITS: dict[str, Any] = {
+    "null": lambda v: v is None,
+    "boolean": lambda v: isinstance(v, bool),
+    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+    "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+    "string": lambda v: isinstance(v, str),
+    "array": lambda v: isinstance(v, list),
+    "object": lambda v: isinstance(v, dict),
+}
+
+
+def _admits(declaration: Any, value: Any) -> bool:
+    types = _types(declaration)
+    return not types or any(_ADMITS.get(t, lambda _v: True)(value) for t in types)
+
+
+def published_refusal(envelope_json: str, tool_name: str) -> str:
+    """``envelope_json`` as the schema this tool publishes can hold it: each refusal-shape key (``cause``,
+    ``refused``, ``allowed``, ``next_call``) whose value the declared type does not admit is left out. Anything
+    else, an envelope with nothing to leave out included, is returned as the same string, byte for byte.
+
+    Round 3b item 1 (RW-1). The hosted connector keeps the reviewed output schema for every caller
+    (``output_schema_for``), where a study's ``refused`` is the add-plan's rows (array or null); the one refusal
+    shape sends ``refused`` as an object, so a strict MCP client raised on every level 1 study refusal instead of
+    showing it. There the shape's ``refused`` is left out of a research refusal and ``cause``, ``allowed`` and
+    ``next_call`` stay (the reviewed schema does not declare them, so any value fits). On the CLI's and the local
+    server's surface the level 1 variant admits the object (``_admitting``) and nothing is left out. Called by the
+    MCP adapter's view mode (``_mcp_adapter.result_for_mode``) before the result is split into its channels."""
+    schema = output_schema_for(tool_name)
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    if not isinstance(properties, dict):
+        return envelope_json
+    try:
+        envelope = json.loads(envelope_json)
+    except (TypeError, ValueError):
+        return envelope_json
+    if not isinstance(envelope, dict) or not isinstance(envelope.get("code"), str):
+        return envelope_json
+    unfit = [
+        key
+        for key in _LEVEL1_ERROR_PROPS
+        if key in envelope and key in properties and not _admits(properties[key], envelope[key])
+    ]
+    if not unfit:
+        return envelope_json
+    return json.dumps({k: v for k, v in envelope.items() if k not in unfit}, default=str)

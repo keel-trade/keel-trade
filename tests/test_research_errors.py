@@ -124,22 +124,28 @@ def test_d344_near_misses_reach_the_text() -> None:
         (
             "quota_exhausted",
             "research_studies",
-            "Plan limit; don't retry before the reset. Tell the user the numbers.",
+            "Plan limit; a call before the allowance resets is refused the same way. The message carries the "
+            "person's numbers.",
         ),
         (
             "quota_cap_reached",
             "research_shares_max",
-            "Plan limit; don't retry before a slot frees.",
+            "Plan limit; a call before a slot frees is refused the same way.",
         ),
-        ("plan_feature_unavailable", "feature:research", "Plan limit; retrying doesn't change it."),
+        (
+            "plan_feature_unavailable",
+            "feature:research",
+            "Plan limit; on this plan the same call is refused the same way.",
+        ),
     ],
 )
 def test_d350_a_research_wall_carries_the_mature_plan_limit_instruction(
     code, unit, expected
 ) -> None:
     """D-14 rule 5 (ENGINE relay, D-350): a research plan-limit 403 expects what every mature tool's wall does
-    (``quota_suggestion``: "Plan limit; don't retry before the reset. Tell the user the numbers."), so an agent
-    reading the envelope after the words knows not to retry. SEED (reversed): ``_research_refusal`` back on the old
+    (``quota_suggestion``: "Plan limit; a call before the allowance resets is refused the same way. The message
+    carries the person's numbers."), so an agent reading the envelope after the words knows what a retry meets
+    (round 7 W2, QD-103: a fact, no longer "don't retry before the reset"). SEED (reversed): ``_research_refusal`` back on the old
     "A plan limit stopped this call; …" constant -> this reds. Control: a RESEARCH_* refusal keeps its own
     "The message says what this call needs."."""
     said = "You have used 3 of 3 studies; they reset Dec 3. Plans are changed in the Keel web app."

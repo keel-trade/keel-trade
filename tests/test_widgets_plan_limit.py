@@ -148,14 +148,16 @@ def test_a_plan_limit_is_a_calm_state_on_both_dialects(states: dict) -> None:
 
 
 def test_the_card_draws_the_d14_facts_only(states: dict) -> None:
-    """doc 07 §5: headline, reset, the plans that include more and where
-    plans change, and the backtest wall's free way (PLANS-REVIEW R6) — other plans by
-    NAME only, never a number of theirs."""
+    """doc 07 §5: headline, reset and the backtest wall's free way (PLANS-REVIEW R6). Card audit F6 (Q-9791,
+    founder QD-104, 2026-12-16): no card names a plan, the caller's own included, so the headline says "this plan"
+    and the plans line ("Trader and Pro include more.") is the agent's text only. Seed: HEAD's ``_handoff.py`` and
+    adapters -> red on "on Free" and on the plans line."""
     for arm in ("openaiLimit", "mcpLimit"):
         text = states[arm]["text"]
-        assert "Backtests: 50 of 50 used on Free" in text, text
+        assert "Backtests: 50 of 50 used on this plan" in text, text
         assert "Resets " in text, text
-        assert "Trader and Pro include more. Plans are changed in the Keel web app." in text
+        assert not re.search(r"\b(Free|Starter|Trader|Quant|Pro)\b", text), text
+        assert "include more" not in text and "Plans are changed" not in text, text
         assert (
             "Screen runs use the same backtests." in text
             and "keep refreshing without using any" in text

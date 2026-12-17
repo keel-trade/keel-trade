@@ -104,6 +104,23 @@ def declaration_view(parsed) -> dict[str, dict]:
             "exclusions": u.exclusions,
             "inclusions": u.inclusions,
         }
+        # The declared classes (hip3-markets S06 §5.5.1): the normalised list,
+        # or the value as declared when it is invalid, so a class-only edit
+        # shows in the change block. Absent when the universe reads as crypto
+        # (no classes, or crypto alone), so every view without one is HEAD's;
+        # a removed `asset_classes` diffs as `{"a": [...], "b": None}`.
+        from pipeline_engine.dsl.spec import asset_classes_to_emit
+
+        classes = asset_classes_to_emit(getattr(u, "asset_classes", None), json_safe=True)
+        if classes is not None:
+            universe_view["asset_classes"] = classes
+        # The universe-picks fields (design §3.2), as declared, only when
+        # declared, so "top 20 stocks" → "all stocks" shows in the change block
+        # and every view without them is HEAD's.
+        for key in ("picks", "all", "top_fraction", "min_history", "exclude_tags"):
+            value = getattr(u, key, None)
+            if value is not None:
+                universe_view[key] = value
 
     return {"execution": exec_view, "globals": globals_view, "universe": universe_view}
 

@@ -17,7 +17,7 @@
           "lowest": "Lowest",
           "met": "met",
           "more_charts": "",
-          "more_steps": "+8 more steps",
+          "more_steps": "+7 more steps",
           "more_views": "",
           "not_measured": "not measured",
           "not_met": "not met",
@@ -48,14 +48,14 @@
         "more_charts_total": 0,
         "more_words": null,
         "notes": {
-          "draft": "25 runs",
+          "draft": "24 runs; the rest reused",
           "linked": null,
           "not_measured": [],
           "saved": null,
           "stale": ["Momentum rotation v3 has a newer version, v4."]
         },
         "rows": null,
-        "runs": 25,
+        "runs": 24,
         "schema": "keel.research.card-data/2",
         "steps": [
           {
@@ -72,11 +72,6 @@
             "label": "Trading 1 to 3 days late",
             "state": "planned",
             "words": "4 runs"
-          },
-          {
-            "label": "Only the most traded coins",
-            "state": "planned",
-            "words": "1 run"
           },
           {
             "label": "Without its best coins",
@@ -97,12 +92,18 @@
             "label": "Nearby settings",
             "state": "planned",
             "words": "1 run"
+          },
+          {
+            "label": "Sharpe discounted for versions tried",
+            "state": "planned",
+            "words": "1 run"
           }
         ],
         "thumbs": [],
         "tiles": [],
         "top": null
-      }
+      },
+      "level1": true
     },
     "ui": {
       "resourceUri": "ui://keel/cards/study.html"
@@ -110,7 +111,7 @@
   },
   "content": [
     {
-      "text": "card: where the host draws Keel cards, the user sees what follows as a card carrying its name, links and ids, so a reply can call it by name; the ids and links here serve tool calls and hosts without cards.\n\nCheck a strategy · Momentum rotation v3 · version 1 · Planned\nDays Mar 23, 2025 to Oct 29, 2026, split Apr 17, 2026 · 100 coins: the coins Momentum rotation trades · costs 9 bp a fill · data as of Oct 29, 2026\nRuns: 0 runs, 0 reused, none failed\nCharts (13): Your checks · Growth of 1 · Before and after the split · Sharpe as costs rise · Sharpe when trading late · Sharpe on the top coins · Sharpe without the best coins · 150 random books · A year ahead, resampled · Re-picking the settings · Where the return came from · Up and down markets · How it moves with what you run. keel_research_get(study_id=\"stu_000013\", view=0) reads the numbers behind any of them.\nMeasured with the backtest, costs from none to six times, trading 1 to 3 days late and 10 more checks.\nMomentum rotation v3 has a newer version, v4. Plan it in the app: keel_app_link(id=\"stu_000013\")\nVersion 1 is a saved Draft that has not run yet: 25 runs. keel_research_plan(study_id=\"stu_000013\", version=1) plans its run; keel_research_run runs that plan.\nView in Keel: https://app.usekeel.io/research/stu_000013",
+      "text": "Check a strategy · Momentum rotation v3 · version 1 · Planned\nDays Mar 23, 2025 to Oct 28, 2026, split Apr 17, 2026; the end, Oct 29, 2026, is not included · 100 coins: the coins Momentum rotation trades · costs 9 bp a fill (fee 4.5 bp, slippage 4.5 bp) · data as of Oct 28, 2026\nRuns: 0 runs, 0 reused, none failed\nTried: Across your account: 0 versions tried.\nCharts (13); keel_research_get(study_id=\"stu_000013\", view=0) reads the numbers behind one (its index as view):\n- 0 Your checks\n- 1 Growth of 1\n- 2 Before and after the split\n- 3 Sharpe as costs rise\n- 4 Sharpe when trading late\n- 5 Sharpe on the top coins\n- 6 Sharpe without the best coins\n- 7 150 random books\n- 8 A year ahead, resampled\n- 9 Re-picking the settings\n- 10 Where the return came from\n- 11 Up and down markets\n- 12 How it moves with what you run\nMeasured with the backtest, costs from none to six times, trading 1 to 3 days late and 10 more checks.\nMomentum rotation v3 has a newer version, v4. Plan it in the app: keel_app_link(id=\"stu_000013\")\nVersion 1 is a saved Draft that has not run yet: 24 runs; the rest reused. keel_research_plan(study_id=\"stu_000013\", version=1) plans its run; keel_research_run runs that plan.\nView in Keel: https://app.usekeel.io/research/stu_000013",
       "type": "text"
     }
   ],
@@ -127,7 +128,7 @@
         "units": [
           {
             "limit": 400,
-            "resets_at": "2026-12-22",
+            "resets_at": "2027-01-16",
             "unit": "research_studies",
             "used": 0
           }
@@ -160,7 +161,7 @@
       },
       "costs_words": "9 bp a fill (fee 4.5 bp, slippage 4.5 bp)",
       "data": "snap_6c1f0e8a2b9d4f37",
-      "data_words": "Data as of Oct 29, 2026",
+      "data_words": "Data as of Oct 28, 2026",
       "days": {
         "end": "2026-10-29",
         "start": "2025-03-23"
@@ -236,10 +237,10 @@
       "counter": "400 of 400 studies left · resets Dec 1",
       "draft": {
         "can_run": true,
-        "steps_needing_run": 13,
-        "steps_words": "13 steps need a run",
+        "steps_needing_run": 12,
+        "steps_words": "12 steps need a run",
         "version": 1,
-        "words": "25 runs"
+        "words": "24 runs; the rest reused"
       },
       "evidence_hash": "39d12a6a11826154a9f5ec9190144873b7f9ebad4ea9438c3debdaeff71bc893",
       "kind_label": {
@@ -261,6 +262,23 @@
     "subjects": {
       "total": 1
     },
+    "tried": {
+      "account": {
+        "backtest_configs": 0,
+        "backtests": 0,
+        "by": {
+          "keel_grid": 0,
+          "old_rule": 0,
+          "person": 0,
+          "source": 0
+        },
+        "configs": 0,
+        "study_rows": 0
+      },
+      "elsewhere": "unknown",
+      "rule": "level1",
+      "sentence": "Across your account: 0 versions tried."
+    },
     "url_line": "View in Keel: https://app.usekeel.io/research/stu_000013",
     "view": {
       "at": "2026-11-17T00:00:20.000Z",
@@ -272,6 +290,60 @@
       "version": 1
     },
     "views": {
+      "rows": [
+        {
+          "index": 0,
+          "title": "Your checks"
+        },
+        {
+          "index": 1,
+          "title": "Growth of 1"
+        },
+        {
+          "index": 2,
+          "title": "Before and after the split"
+        },
+        {
+          "index": 3,
+          "title": "Sharpe as costs rise"
+        },
+        {
+          "index": 4,
+          "title": "Sharpe when trading late"
+        },
+        {
+          "index": 5,
+          "title": "Sharpe on the top coins"
+        },
+        {
+          "index": 6,
+          "title": "Sharpe without the best coins"
+        },
+        {
+          "index": 7,
+          "title": "150 random books"
+        },
+        {
+          "index": 8,
+          "title": "A year ahead, resampled"
+        },
+        {
+          "index": 9,
+          "title": "Re-picking the settings"
+        },
+        {
+          "index": 10,
+          "title": "Where the return came from"
+        },
+        {
+          "index": 11,
+          "title": "Up and down markets"
+        },
+        {
+          "index": 12,
+          "title": "How it moves with what you run"
+        }
+      ],
       "total": 13
     },
     "words": {

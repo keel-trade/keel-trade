@@ -33,6 +33,7 @@ import secrets
 import sys
 import time
 import webbrowser
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -269,6 +270,18 @@ def _wait_for_callback(server: _CallbackServer, timeout_seconds: int) -> None:
 # ── Browser open ─────────────────────────────────────────────────────────────
 
 
+def no_browser_line() -> str:
+    """The way in where this browser sign-in cannot finish, said up front (Q-9817).
+
+    The sign-in page sends the browser back to ``127.0.0.1:<port>`` on THIS
+    machine, so over SSH, or on a machine with no browser, the pasted link
+    cannot complete. ``--key`` was named only after the 5-minute timeout."""
+    return (
+        "On SSH or a machine with no browser, sign in with an API key instead: "
+        f"keel auth login --key <your-api-key> (make one at {_api_keys_url()})."
+    )
+
+
 def _try_open_browser(url: str) -> bool:
     """Return True if a browser opened. Print the URL to stderr if not.
 
@@ -280,7 +293,8 @@ def _try_open_browser(url: str) -> bool:
         "\nOpening your browser to complete sign-in. If it doesn't open, paste:",
         file=sys.stderr,
     )
-    print(f"  {url}\n", file=sys.stderr)
+    print(f"  {url}", file=sys.stderr)
+    print(f"{no_browser_line()}\n", file=sys.stderr)
     try:
         return webbrowser.open(url, new=2)
     except Exception as e:  # noqa: BLE001
@@ -340,6 +354,7 @@ def run(
     auth_surface: str | None = None,
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
     open_browser: bool = True,
+    on_url: Callable[[str], None] | None = None,
 ) -> BrowserLoginResult:
     """Drive the full loopback OAuth dance. Returns tokens on success.
 
@@ -357,6 +372,10 @@ def run(
             browser callback. Default 5 minutes.
         open_browser: If False, only prints the URL to stderr — used in
             tests. The loopback server still binds and waits.
+        on_url: Called with the sign-in page's URL once the loopback
+            listener is bound, before the browser opens and the wait
+            begins: how ``keel_auth_login`` hands the URL to the agent
+            while the wait goes on (Q-9818). The flow itself is unchanged.
 
     Raises:
         AuthError on any failure (timeout, callback error, token
@@ -397,10 +416,13 @@ def run(
 
         logger.debug("loopback listening on %s", redirect_uri)
 
+        if on_url is not None:
+            on_url(authorize_url)
         if open_browser:
             _try_open_browser(authorize_url)
         else:
-            print(f"\nOpen this URL to sign in:\n  {authorize_url}\n", file=sys.stderr)
+            print(f"\nOpen this URL to sign in:\n  {authorize_url}", file=sys.stderr)
+            print(f"{no_browser_line()}\n", file=sys.stderr)
 
         _wait_for_callback(server, timeout_seconds)
 

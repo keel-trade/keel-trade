@@ -14,6 +14,7 @@ SCREENER_ADDITIONS = frozenset(
         "keel_screener_publish",
         "keel_screener_refresh",
         "keel_screener_run",
+        "keel_screener_save",
         "keel_screener_unpublish",
         "keel_screener_view",
         "keel_screener_view_set",
@@ -35,6 +36,7 @@ SCREENER_CLI_ONLY = frozenset(
         "keel_screener_describe",
         "keel_screener_follow_view_set",
         "keel_screener_copy",
+        "keel_screener_save",  # L1-25 (Q-10382): a look saved with its run's values
         "keel_view_describe",
     }
 )

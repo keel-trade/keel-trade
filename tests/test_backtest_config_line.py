@@ -148,3 +148,56 @@ def test_an_unreadable_source_costs_only_the_line() -> None:
     assert "config: " not in text
     assert "config" not in structured["view"]
     assert structured["view"]["tiles"], json.dumps(structured)[:300]
+
+
+# ── Q-9646: a fraction printed as a percent ──────────────────────────────────
+
+
+def _sizing(*blocks: str) -> str | None:
+    """The sizing clause of a pipeline ending in ``blocks``, read the way a result reads it."""
+    from keel.tools.outcomes._backtest_view import sizing_clause
+
+    from pipeline_engine.dsl import parse_strategy
+
+    body = ",\n".join(f"    {b}" for b in ("PriceDataLoader()", "ROC(period=20)", *blocks))
+    source = (
+        "Globals(target_timeframe='1d')\nUniverse(mode='top_volume', top_n=30, market='perp')\n"
+        f"Execution(rebalance='every_bar')\nPipeline([\n{body},\n], name='s')\n"
+    )
+    return sizing_clause(parse_strategy(source).pipeline.steps)
+
+
+def test_a_fraction_reads_as_the_percent_it_is() -> None:
+    """Q-9646: four settings of the sizing clause are fractions. Each reads as its percent, never as the bare
+    fraction with a percent sign or a × beside it.
+
+    SEED (2026-12-14, lane D4): ``{v}`` back in the three sizer templates and the cap suffix back to
+    ``", capped at {v}× gross"`` reds each arm here; the ``FixedWeightSizer`` and ``LeverageCap`` controls stay
+    green. Reverted by reversing the edit."""
+    vol = _sizing("VolTargetWeightConverter(pct_target=0.25)")
+    assert vol is not None and "25% vol target" in vol and "0.25%" not in vol, vol
+    budget = _sizing("RiskBudgetSizer()")
+    assert budget is not None and "2% of capital at risk per position" in budget, budget
+    stop = _sizing("StopDistanceRiskSizer(risk_fraction=0.01)")
+    assert stop is not None and "1% of equity at risk per position" in stop, stop
+    margin = _sizing(
+        "FixedWeightSizer(weight_per_position=0.2)",
+        "LeverageCap(max_leverage=4.5)",
+        "PortfolioMarginCap(hard_limit=0.35)",
+    )
+    assert margin is not None and margin.endswith("maintenance margin capped at 35% of equity"), (
+        margin
+    )
+    assert "0.35× gross" not in margin, margin
+
+
+def test_the_multiples_still_read_as_multiples() -> None:
+    """The control: a setting that is a multiple of equity is unchanged by Q-9646's fix."""
+    assert (
+        _sizing("FixedWeightSizer(weight_per_position=0.2)")
+        == "FixedWeightSizer 0.2× per open position, uncapped"
+    )
+    assert (
+        _sizing("FixedWeightSizer(weight_per_position=0.2)", "LeverageCap(max_leverage=4.5)")
+        == "FixedWeightSizer 0.2× per open position, capped at 4.5× gross"
+    )

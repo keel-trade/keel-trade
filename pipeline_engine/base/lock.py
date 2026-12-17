@@ -311,7 +311,12 @@ def check_lock_drift(lock: dict[str, int]) -> list[LockDrift]:
     Returns:
         List of drift entries (empty if lock is fully current).
     """
-    from pipeline_engine.base.registry import COMPONENT_REGISTRY, get_latest, get_version
+    from pipeline_engine.base.registry import (
+        COMPONENT_REGISTRY,
+        get_all_versions,
+        get_latest,
+        get_version,
+    )
     from pipeline_engine.registry_loader import ensure_registry_loaded
 
     ensure_registry_loaded()
@@ -362,7 +367,7 @@ def check_lock_drift(lock: dict[str, int]) -> list[LockDrift]:
         elif latest and latest.version > pinned:
             # Collect changelog entries for versions after the pinned one
             changes = []
-            all_versions = COMPONENT_REGISTRY.get(name, {})
+            all_versions = get_all_versions(name)  # released versions only
             for ver in sorted(all_versions.keys()):
                 if ver > pinned:
                     ver_sig = all_versions[ver]

@@ -144,18 +144,47 @@ def test_the_footing_costs_are_fee_plus_slippage_a_fill() -> None:
     assert " · no costs · " in rv.footing_words({**footing, "costs": "none"})  # control
 
 
+def test_the_footing_costs_read_the_served_words_where_they_are_served() -> None:
+    """Q-8999 item 3: keel-api serves a footing's costs in words with the fee and slippage split
+    (``research.words.costs_words``, ``footing.costs_words``), and the text formatted its own shorter line, so an
+    agent asked for "a cost of 20 bp a fill" had to guess the split (journey J6). Where the words are served the
+    line is theirs; where they are not, the SDK's own line stays.
+
+    Seed (2026-12-03, reversed by the same edit, md5 equal): the ``served`` branch of ``footing_words`` switched off
+    -> this test red on its first assert, alone (1 failed, 57 passed); the arms with no words served are the SDK's
+    own line either way."""
+    footing = {**_study()["footing"], "costs": {"fee": 0.0002, "slippage": 0.0001}}
+    served = "3 bp a fill (fee 2 bp, slippage 1 bp)"
+    assert f" · costs {served} · " in rv.footing_words({**footing, "costs_words": served})
+    # the words are the server's, not a second format of the numbers
+    assert " · costs SERVED WORDS · " in rv.footing_words(
+        {**footing, "costs_words": "SERVED WORDS"}
+    )
+    assert " · no costs · " in rv.footing_words(
+        {**footing, "costs": "none", "costs_words": "No costs"}
+    )
+    # controls: a footing that serves no words (null, absent, blank) reads the SDK's own line
+    for absent in ({"costs_words": None}, {}, {"costs_words": "  "}):
+        assert " · costs 3 bp a fill · " in rv.footing_words({**footing, **absent})
+        assert " · no costs · " in rv.footing_words({**footing, **absent, "costs": "none"})
+
+
 def test_the_text_follows_07s_rules() -> None:
     text = rv.study_text(_study())
     lines = text.splitlines()
     assert lines[0] == "Check a strategy · Momentum rotation v3 · version 1 · Done · 29 Oct"
     assert lines[1].startswith("Sharpe 1.95 over 584 days")
+    # 3D-1: the footing's end (Oct 29) is exclusive, so the last day covered is Oct 28 and the end is said not included
     assert lines[2] == (
-        "Days Mar 23, 2025 to Oct 29, 2026, split Apr 17, 2026 · 100 coins: top 100 by 30-day volume,"
-        " picked Mar 23, 2025, kept fixed · costs 9 bp a fill · data as of Oct 29, 2026"
+        "Days Mar 23, 2025 to Oct 28, 2026, split Apr 17, 2026; the end, Oct 29, 2026, is not included"
+        " · 100 coins: top 100 by 30-day volume,"
+        " picked Mar 23, 2025, kept fixed · costs 9 bp a fill · data as of Oct 28, 2026"
     )
     # JOURNEYS S3: the step versions are a details line after the numbers, never the line under the footing
     # D-401: the steps by their labels, never "Step0 v1"
-    method = next(i for i, line in enumerate(lines) if line.startswith("Measured with step 0, step 1"))
+    method = next(
+        i for i, line in enumerate(lines) if line.startswith("Measured with step 0, step 1")
+    )
     assert method > lines.index("Your checks (9; 8 met):") and not lines[3].startswith(
         "Measured with"
     )
@@ -179,7 +208,9 @@ def test_lists_name_their_population() -> None:
     assert len([line for line in text.splitlines() if line.startswith("- ")]) == 25
     assert "Your checks (40; 39 met):" in text
     # AUDIT-WORDS M23/M63: no em dash; "checks" for the list
-    assert 'and 15 more checks, 15 met: keel_research_get(study_id="stu_abc", output="bars")' in text
+    assert (
+        'and 15 more checks, 15 met: keel_research_get(study_id="stu_abc", output="bars")' in text
+    )
 
 
 def _ran_without_repicking(state: str) -> dict:
@@ -215,7 +246,8 @@ def test_a_bar_over_a_locked_step_reads_not_included_with_no_number() -> None:
     (reversed): dropping the locked branch in ``_bars_lines`` reds this with "…: not measured, no interval; … not
     measured"."""
     text = rv.study_text(_ran_without_repicking("locked"))
-    assert "Your checks (7; 6 met):" in text  # the served count: the two locked rows are out of it
+    # the served count (7): the two locked rows are out of it, and the head says so (Q-8999 item 4)
+    assert "Your checks (9; 2 not included in this account's plan; 6 of the other 7 met):" in text
     locked = [
         line for line in text.splitlines() if line.endswith(": not included in this account's plan")
     ]
@@ -229,6 +261,192 @@ def test_a_bar_over_a_locked_step_reads_not_included_with_no_number() -> None:
     pro = rv.study_text(_ran_without_repicking("needs_run"))
     assert "not included in this account's plan" not in pro
     assert pro.count(": not measured") == 2
+
+
+def _steps_line(steps: list[dict]) -> str:
+    plan = {
+        "study": {"title": "Momentum rotation v3", "kind_label": KIND},
+        "writes": "a new study, version 1",
+        "words": {"work": "19 runs, 1 doesn't apply"},
+        "steps": steps,
+        "issues": [],
+        "plan_id": "pln_" + "a" * 64,
+        "run_allowed": True,
+    }
+    return next(line for line in rv.plan_text(plan).splitlines() if line.startswith("Steps ("))
+
+
+def test_a_plan_step_reads_its_served_run_words_its_note_and_every_run_it_starts() -> None:
+    """Q-8999 second pass, over Q-8990's served step fields (staging 2026-12-03: a map's "18 runs" beside a step
+    line of 17 + 1; "its best 2 coins" where the document said ``n=5``).
+
+    * where keel-api serves the step's run words (``steps[].words``), the line is theirs;
+    * a served ``steps[].note`` follows that step's own part;
+    * where no words are served, a step's runs are the ones it starts at once or after another (``to_run + after``),
+      a step that does not apply reads its served refusal, and a step that runs nothing reads "reused", as before.
+
+    Seeds (each reversed by the same edit): ``_step_runs_words`` ignoring ``words`` -> the first assert red;
+    counting ``to_run`` alone -> the second red ("1 run"); the note block removed -> the third red. Control: the
+    last assert, a plan recorded before any of the three fields, reads as it did."""
+    base = {"runnable": True, "reused": 0, "after": 0}
+    served = _steps_line(
+        [
+            {**base, "id": "base", "label": "The backtest", "to_run": 1, "reused": 1,
+             "words": "1 run; the rest reused"},
+            {**base, "id": "costs", "label": "Costs", "to_run": 0, "reused": 5,
+             "words": "No new runs; everything is reused"},
+        ]
+    )  # fmt: skip
+    assert served == (
+        "Steps (2): The backtest: 1 run; the rest reused · Costs: No new runs; everything is reused"
+    )
+    waits = _steps_line(
+        [{**base, "id": "without", "label": "Without its best coins", "to_run": 1, "after": 1}]
+    )
+    assert waits == "Steps (1): Without its best coins: 2 runs"
+    note = "Leaves out up to 5 of the 8 coins: the ones that added most to the return. Coins that lost stay in."
+    noted = _steps_line(
+        [
+            {**base, "id": "without", "label": "Without its best coins", "to_run": 1, "after": 1,
+             "words": "2 runs", "note": note},
+            {**base, "id": "top", "label": "Only the most traded coins", "to_run": 0, "not_applicable": 1,
+             "refused": {"code": "STUDY_STEP_NOT_APPLICABLE", "words": "This study's coins weren't picked by "
+                         "trading volume, so there are no 30 most traded to keep."}},
+        ]
+    )  # fmt: skip
+    assert noted == (
+        f"Steps (2): Without its best coins: 2 runs ({note.rstrip('.')}) · Only the most traded coins: This study's "
+        "coins weren't picked by trading volume, so there are no 30 most traded to keep"
+    )
+    before = _steps_line(
+        [
+            {"id": "a", "label": "Costs", "to_run": 5, "runnable": True},
+            {"id": "b", "label": "Backtest", "to_run": 0, "runnable": True},
+        ]
+    )
+    assert before == "Steps (2): Costs: 5 runs · Backtest: reused"
+
+
+def test_a_state_that_does_not_apply_reads_doesnt_apply() -> None:
+    """Q-8990 (D-409) serves ``not_applicable`` as a step's and a row's state; the SDK's state words had no entry,
+    so it fell through to "not applicable". Seed (reversed): the entry removed -> red. Control: the other states."""
+    assert rv.cell_state_words("not_applicable") == "doesn't apply"
+    assert rv.cell_state_words("failed_content") == "couldn't be measured"
+    assert rv.cell_state_words("computed") == "measured"
+
+
+def test_the_rows_a_long_checks_list_leaves_out_are_counted_from_the_rows() -> None:
+    """The "and N more" line counted from ``checks.count``, which leaves out locked rows: 42 rows with two locked
+    read "and 15 more" under 25 listed. Seed (reversed): ``rest = count - len(shown)`` -> red (15). Control: every
+    row counted reads as before (``test_lists_name_their_population``)."""
+    env = _study(bars=40)
+    for sid in ("repick", "nearby"):
+        env["checks"]["rows"].append(
+            {**_bar(0), "label": f"Bar over {sid}", "ref": f"{sid}.summary", "value": None,
+             "met": None, "locked": True}
+        )  # fmt: skip
+    text = rv.study_text(env)
+    assert (
+        "Your checks (42; 2 not included in this account's plan; 39 of the other 40 met):" in text
+    )
+    assert "and 17 more checks, 15 met: " in text
+
+
+def _answered(env: dict) -> dict:
+    """``env`` with its text written, as a research handler attaches it (``view.markdown``)."""
+    env["view"] = {**env["view"], "markdown": rv.study_text(env)}
+    return env
+
+
+def _checks_block(text: str) -> tuple[str, list[str]]:
+    lines = text.splitlines()
+    at = next(i for i, line in enumerate(lines) if line.startswith("Your checks ("))
+    rows = []
+    for line in lines[at + 1 :]:
+        if not line.startswith("- "):
+            break
+        rows.append(line)
+    return lines[at], rows
+
+
+def test_the_checks_head_agrees_with_the_rows_listed_under_it() -> None:
+    """Q-8999 item 4 (staging 2026-12-03, a Free Check): the head read "Your checks (6; 1 met):" over eight rows,
+    because keel-api's ``count`` leaves out the rows over a step the plan does not include and the text lists every
+    row. The head now says how many are listed, how many of them are not included (the rows that read so), and the
+    served met-of-count. No plan is named.
+
+    Seed (2026-12-03, reversed by the same edit, md5 equal): ``_checks_head`` returning ``f"Your checks ({count};
+    {met} met):"`` whatever is listed -> this test (its first arm), the RI-243 arm above and the structured test's
+    head assert red, 3 failed and 55 passed; the control arms here (every row counted) are the old line."""
+    head, rows = _checks_block(rv.study_text(_ran_without_repicking("locked")))
+    assert head == "Your checks (9; 2 not included in this account's plan; 6 of the other 7 met):"
+    assert len(rows) == 9 and sum(r.endswith(": " + rv.NOT_INCLUDED) for r in rows) == 2
+    assert sum(r.endswith("; met") for r in rows) == 6
+    # controls: every listed row is counted, so the head is the served count and met, as before
+    assert _checks_block(rv.study_text(_study(bars=9)))[0] == "Your checks (9; 8 met):"
+    assert _checks_block(rv.study_text(_study(bars=40)))[0] == "Your checks (40; 39 met):"
+    # a row with no bar set beside the locked ones: each reason is said with its own number
+    env = _ran_without_repicking("locked")
+    env["checks"]["rows"].append({**_bar(1), "op": None, "bar": None, "met": None})
+    head, rows = _checks_block(rv.study_text(env))
+    assert head == (
+        "Your checks (10; 2 not included in this account's plan; 1 with no bar set; 6 of the other 7 met):"
+    )
+    assert len(rows) == 10 and sum("No bar set" in r for r in rows) == 1
+    # the same version read where the two steps are not locked (they need a run): nothing is "not included", and
+    # the head still says what is listed and the served count
+    head, rows = _checks_block(rv.study_text(_ran_without_repicking("needs_run")))
+    # L1-37: the two rows that need a run have bars and no number, so the head says them apart from met and missed
+    assert head == "Your checks (9; 6 of 7 met, 2 not measured):" and len(rows) == 9
+    # the plan-copy gates: the head names no plan
+    from keel.errors import assert_plan_copy
+
+    from tests._surface_fixtures import PLAN_NAME_RE
+
+    for said in (
+        head,
+        "Your checks (9; 2 not included in this account's plan; 6 of the other 7 met):",
+    ):
+        assert not PLAN_NAME_RE.search(said)
+        assert_plan_copy(said)
+
+
+def test_structured_checks_say_how_many_rows_there_are_and_where() -> None:
+    """Q-8999 item 4: ``structuredContent.checks.rows`` keeps five rows (the 8,000-byte bound, RL-58) and said
+    nothing about the rest: a Free Check read ``count: 6`` over five rows while the text listed eight. It now carries
+    ``rows_total``, how many rows the count leaves out (``not_included``, ``no_bar``, the head line's own numbers)
+    and, when rows were left out, ``rows_note``.
+
+    Seed (2026-12-03, reversed by the same edit, md5 equal): the ``counts`` block of ``structured_study`` switched
+    off -> this test and ``test_study_structured_budget``'s two ``rows_note`` arms red (3 failed, 62 passed over the
+    two files); every other arm of both files green."""
+    env = _answered(_ran_without_repicking("locked"))
+    checks = rv.structured_study(env)["checks"]
+    head, rows = _checks_block(env["view"]["markdown"])
+    assert len(checks["rows"]) == 5 and checks["count"] == 7 and checks["met"] == 6
+    assert (
+        checks["rows_total"] == len(rows) == 9
+    )  # the structured total is the number of rows the text lists
+    assert checks["not_included"] == 2 and "no_bar" not in checks
+    assert checks["count"] + checks["not_included"] == checks["rows_total"]
+    assert checks["rows_note"] == "The text lists all 9."
+    assert f"({checks['rows_total']}; {checks['not_included']} not included" in head
+    # more rows than the text lists: the note says what the text holds
+    many = rv.structured_study(_answered(_study(bars=40)))["checks"]
+    assert many["rows_total"] == 40 and many["rows_note"] == "The text lists the first 25."
+    assert "not_included" not in many and "no_bar" not in many
+    # a row with no bar set is said too
+    env["checks"]["rows"].append({**_bar(1), "op": None, "bar": None, "met": None})
+    assert rv.structured_study(_answered(env))["checks"]["no_bar"] == 1
+    # controls: every row is here, so there is no note and the total is still said; and an answer whose text lists
+    # no check rows (none was written) says nothing about the text
+    few = rv.structured_study(_answered(_study(bars=5)))["checks"]
+    assert few["rows_total"] == 5 == len(few["rows"]) and "rows_note" not in few
+    untexted = rv.structured_study(_ran_without_repicking("locked"))["checks"]
+    assert untexted["rows_total"] == 9 and "rows_note" not in untexted
+    # the declared schema holds the new members
+    declared = STUDY_SCHEMA["properties"]["checks"]["properties"]
+    assert {"rows_total", "not_included", "no_bar", "rows_note"} <= set(declared)
 
 
 def _shared(env: dict, *, locked: bool) -> dict:
@@ -480,7 +698,14 @@ def test_a_served_wall_replaces_the_run_line_once() -> None:
     }
     text = rv.plan_text(plan)
     assert text.count(lock) == 1 and wall in text  # non-vacuity: the lock's words are there, once
-    assert "2 of 3 studies left this month; resets Dec 3." in text
+    # Research spec 14 §3.3 (Q-8790): the wall leads and the plan is one line; the count line no longer follows it
+    # (it was asserted present here, D-395)
+    assert text.splitlines()[0] == wall
+    assert "2 of 3 studies left this month; resets Dec 3." not in text
+    assert (
+        "Planned, not run here: Check a strategy · Momentum rotation v3 · 22 runs"
+        in text.splitlines()
+    )
     assert "Run it" not in text
 
 
@@ -827,7 +1052,9 @@ def test_ri361_an_axis_column_reads_its_served_label_beside_its_key() -> None:
     # MCP-FINAL S3 (POLISH): the label alone in the header; the key a `where` takes said once under the table
     # AUDIT-WORDS M13: a column with no served label reads in words too ("Sharpe"), never its key
     assert "| Days late | lookback | Sharpe |" in text, text
-    assert "Keys for where, sort and measures: Days late = days_late, Sharpe = sharpe." in text, text
+    assert "Keys for where, sort and measures: Days late = days_late, Sharpe = sharpe." in text, (
+        text
+    )
     assert "| 1 | 10 | 0.9 |" in text
     old = {**page, "facts": {"rows_total": 2, "axes": [{**a, "label": None} for a in axes]}}
     bare = rv.data_text(old, title="Sharpe when trading late", version=1, call_args={})

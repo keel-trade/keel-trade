@@ -41,12 +41,42 @@ def origin(api_url: str) -> str:
     return f"{scheme}://{host}{suffix}{url.path.rstrip('/')}"
 
 
+#: The next step a negotiated read's failure carries when it is not
+#: retryable and the server named none (Q-9509): never "try again" beside
+#: ``retryable: false``.
+NOT_RETRYABLE_NEXT = "Open these results in the Keel app."
+
+
 def unavailable() -> KeelError:
     return KeelError(
-        "Measured results require a compatible server response. Refresh to retry.",
+        "Keel could not read these results.",
         error_code="performance_contract_unavailable",
         retryable=False,
+        suggestion=NOT_RETRYABLE_NEXT,
     )
+
+
+def practice_read(params: Any) -> bool:
+    """A read of the ``practice`` (paper) money class (Q-9507). The contract
+    reports real accounts only, so such a read never negotiates: no header,
+    no contract validation, the client's ordinary retries. keel-api answers it
+    by computing on read, active contract or not."""
+    return isinstance(params, dict) and params.get("capital_class") == "practice"
+
+
+def finite(error: KeelError) -> None:
+    """A negotiated (versioned) read never retries on its own, and its error
+    says so consistently (Q-9509). A refusal whose body states
+    ``retryable: true`` keeps it (its ``next`` says when to try again);
+    anything else is ``retryable: false``, and a generic suggestion (the 5xx
+    "Try again in a few seconds") is replaced by a next step that is not a
+    retry."""
+    served = error.detail if isinstance(error.detail, dict) else {}
+    if served.get("retryable") is True:
+        return
+    error.retryable = False
+    if not (isinstance(served.get("next"), str) and served["next"]):
+        error.suggestion = NOT_RETRYABLE_NEXT
 
 
 def selected(api_url: str) -> bool:

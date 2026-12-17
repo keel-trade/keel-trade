@@ -1097,6 +1097,16 @@ body[data-size="receipt-open"] .rr[data-keep] .rr-l2 .rr-win.rr-keep {
 body[data-size="receipt-open"] .rr[data-keep] .rr-l3 .rr-win.rr-keep {
   display: -webkit-box;
 }
+/* Card audit F3 (Q-9792): a level 1 plan's count line is never cut, at any
+   width; below 480 px it is the last line, the full width, with the actions
+   on the line above it (host-adapter placeKeepActions). */
+body[data-card="study"] .rr[data-keep-full] .rr-l3 .rr-keep,
+body[data-size="receipt-open"] .rr[data-keep-full] .rr-l3 .rr-win.rr-keep {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: none;
+  overflow: visible;
+}
 /* CARD-360: below 480 px the work words have line 2 to themselves (the
    actions sit on line 3, host-adapter placeKeepActions) and wrap to a
    second line before they are cut ("27 runs · about 1 to 2 min, in the
@@ -1853,7 +1863,8 @@ body[data-card="study"][data-face] .sf-chart.st-key-slot {
 .sf-chart .st-ticks-x {
   height: 18px;
 }
-.sf-chart .st-axis-row,
+/* Q-10725: the x axis's served name stays on the face ("Cost multiple", "Days
+   late"): without it the ticks are bare numbers with no unit. */
 .sf-chart .st-chart-note {
   display: none;
 }
@@ -1870,8 +1881,9 @@ body[data-card="study"][data-face] .sf-chart.st-key-slot {
   font: 400 12px/14px var(--font);
 }
 @media (max-width: 479px) {
+  /* 164 px until F1 (Q-9790): the study face fits a phone's display area. */
   .sf-chart .st-chart-body {
-    height: 164px;
+    height: 146px;
   }
   .sf-chart .st-chart-title {
     flex-wrap: wrap;
@@ -1960,11 +1972,19 @@ body[data-card="study"][data-face] .sf-chart.st-key-slot {
   .sf-thumb {
     padding: 6px 6px 5px;
   }
+  /* A phone's study face fits its display area (F1, Q-9790): the small
+     charts are shorter, the strip's margins tighter. */
+  .sf-thumbs {
+    margin-bottom: 10px;
+  }
   .sf-thumb-pic {
-    height: 52px;
+    height: 40px;
   }
   .sf-thumb-t {
     min-height: 32px;
+  }
+  .sf-more {
+    margin-top: 6px;
   }
 }
 

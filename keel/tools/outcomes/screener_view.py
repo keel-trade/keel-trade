@@ -9,7 +9,15 @@ from keel.errors import KeelError
 from . import register
 from ._base import OutcomeTool, present_choice, present_param_schema
 from ._screener_commands import NOT_RUN_CODES, _with_refusals, refusal_code
-from ._screener_view import SUBJECT, VIEW, build_result, invalid, read_envelope
+from ._screener_view import (
+    SUBJECT,
+    VIEW,
+    build_result,
+    invalid,
+    paged_properties,
+    read_envelope,
+    read_rows,
+)
 
 
 DESCRIPTION = (
@@ -51,10 +59,47 @@ def view_source(client, sid):
     }
 
 
+def _shared_view_source_refusal(share_id):
+    """Q-8399: the view source of a screen shared with the caller is its owner's, and the answer says so.
+
+    Until this arm the refusal was the unsaved-source one ("pass its strategy_id (a run of an unsaved source has no
+    saved view)"), which is wrong for a share and names nothing to do next: an agent that had listed a followed
+    screen and viewed it asked for its view source, was told that, tried once more and stopped (prod, 2026-11-19).
+    The way forward is the person's own copy. On a host that is `keel_strategy_fork` with the share's id (Q-8395,
+    founder 2026-11-24: a host's agent copies a screen through the fork tool; until then a host had no copy and
+    this pointed at the screen's page in the app); the CLI has `keel screener copy`."""
+    from keel.surface import current_surface
+
+    from ._toolsets import is_listed_profile
+
+    err = KeelError(
+        "This screen is shared with you, so its view source is its owner's and is not read here. "
+        "A copy of the screen is yours: its view can be read and changed.",
+        error_code="invalid_arguments",
+        exit_code=2,
+    )
+    # 3C-17: every MCP surface (the local server too, J06) copies through `keel_strategy_fork`, with it as the next
+    # call; the CLI (and direct library use) is given its command.
+    if is_listed_profile() or current_surface() in ("local-mcp", "hosted-mcp"):
+        err.suggestion = (
+            f'`keel_strategy_fork(source="{share_id}")` makes the user their own copy; then call this again with '
+            "the copy's strategy_id."
+        )
+        err.recovery_tool = "keel_strategy_fork"
+        err.recovery_tool_args = {"source": share_id}
+    else:
+        # Round 3b item 14 (Q-9644's class): an id that begins with "-" is read as an option unless it follows "--".
+        copy_id = f"-- {share_id}" if str(share_id).startswith("-") else share_id
+        err.suggestion = f"Copy it with `keel screener copy {copy_id}`, then call this again with the copy's strategy_id."
+    raise err
+
+
 def _handler(args, ctx):
     size = "receipt" if present_choice(args) == "receipt" else "view"
     try:
-        result = build_result(read_envelope(args, ctx), ctx, size=size)
+        envelope = read_envelope(args, ctx)
+        # Level 1 (T20): the page of rows the caller asked for, and the meter. None while level 1 is off.
+        result = build_result(envelope, ctx, size=size, page=read_rows(envelope, args, ctx))
     except KeelError as err:
         # A screen that has not run yet still has a view to edit: the
         # refusal carries its source and revision when they were asked for.
@@ -73,6 +118,8 @@ def _handler(args, ctx):
         raise
     if args.get("include_view_source"):
         sid = args.get("strategy_id") or (result.extra.get("screener") or {}).get("strategy_id")
+        if not sid and args.get("share_id"):
+            _shared_view_source_refusal(str(args["share_id"]))
         if not sid:
             invalid(
                 "include_view_source needs a saved screen: pass its strategy_id "
@@ -95,6 +142,8 @@ PROPERTIES = {
     "view": VIEW,
     "include_view_source": INCLUDE_VIEW_SOURCE,
     "present": present_param_schema("`view`"),
+    # Level 1 (T20): `cursor`, published only while the caller's service lists `screens` (lane D1's switch).
+    **paged_properties(),
 }
 
 
@@ -106,7 +155,7 @@ TOOL = register(
         description=DESCRIPTION,
         input_schema={"type": "object", "properties": PROPERTIES},
         annotations={
-            "title": "View Screen",
+            "title": "Show Screen Results",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,

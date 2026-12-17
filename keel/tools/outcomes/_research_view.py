@@ -35,7 +35,7 @@ import json
 import math
 import re
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 
@@ -47,6 +47,7 @@ __all__ = [
     "bar_row",
     "data_text",
     "next_call",
+    "plan_next",
     "plan_text",
     "project_text",
     "structured_study",
@@ -252,25 +253,62 @@ def count_words(n: int, one: str, many: str | None = None) -> str:
     return f"{n:,} {one if n == 1 else (many or one + 's')}"
 
 
+def _last_covered(days: Mapping[str, Any]) -> str | None:
+    """3D-1: a footing's ``days.end`` is the study's declared end, EXCLUSIVE (``Days(start, end)`` covers ``start <= D
+    < end``, ``research.execute``; ``research.words.days_words`` says ``end`` − 1). The last day covered as an ISO
+    day, or None when the window is not two readable days with ``end`` after ``start`` (then the footing prints the
+    served end, as before)."""
+    try:
+        start = date.fromisoformat(str(days.get("start"))[:10])
+        end = date.fromisoformat(str(days.get("end"))[:10])
+    except ValueError:
+        return None
+    return (end - timedelta(days=1)).isoformat() if end > start else None
+
+
 def footing_words(footing: Mapping[str, Any] | None) -> str | None:
     if not footing:
         return None
     days = footing.get("days") or {}
-    line = f"Days {_day(days.get('start'))} to {_day(days.get('end'))}"
+    # 3D-1 (RW-8): the footing printed the exclusive end as if it were the last day, so a study on
+    # ``Days("2025-01-01", "2026-06-30")`` read "to Jun 30, 2026 · data as of Jun 30" and ended on Jun 29, a day short
+    # of a backtest whose last day was Jun 30. It now names the last day covered and says the end is not included,
+    # as a run's conditions sentence does (3C-5) and as keel-api's own window words do.
+    last = _last_covered(days)
+    line = f"Days {_day(days.get('start'))} to {_day(last or days.get('end'))}"
     if days.get("start_moved_from"):
         line += f" (moved from {_day(days['start_moved_from'])})"
     if footing.get("split"):
         line += f", split {_day(footing['split'])}"
+    if last is not None:
+        line += f"; the end, {_day(days.get('end'))}, is not included"
     coins = footing.get("coins") or {}
     chosen = str(coins.get("chosen") or "")
     chosen = chosen[:1].lower() + chosen[1:]
-    line += (
-        f" · {count_words(coins['count'], 'coin')}: {chosen}"
-        if isinstance(coins.get("count"), int)
-        else ""
-    )
+    with_data = coins.get("with_data")
+    if (
+        isinstance(coins.get("count"), int)
+        and isinstance(with_data, int)
+        and with_data < coins["count"]
+    ):
+        # L2-37 (T37, level 1): "20 coins named, 19 with data" (keel-api serves with_data only at level 1, once the
+        # run set finished); all of them with data reads as before
+        line += f" · {count_words(coins['count'], 'coin')} named, {with_data:,} with data: {chosen}"
+    else:
+        line += (
+            f" · {count_words(coins['count'], 'coin')}: {chosen}"
+            if isinstance(coins.get("count"), int)
+            else ""
+        )
     costs = footing.get("costs")
-    if costs == "none" or not costs:
+    served = footing.get("costs_words")
+    if isinstance(served, str) and served.strip():
+        # Q-8999 item 3: keel-api words the same costs with the split an agent needs to send them back, "9 bp a
+        # fill (fee 4.5 bp, slippage 4.5 bp)" or "No costs" (``research.words.costs_words``, served on the plan's
+        # and the study's footing). Those are the words; the line below is kept for a footing that serves none.
+        served = served.strip()
+        line += f" · {served[:1].lower()}{served[1:]}" if costs == "none" else f" · costs {served}"
+    elif costs == "none" or not costs:
         line += " · no costs"
     else:
         # RI-507: fee PLUS slippage a fill, as the card's served footing line says it (research.card_summary
@@ -281,7 +319,7 @@ def footing_words(footing: Mapping[str, Any] | None) -> str | None:
         line += f" · trading {footing['delay']} bar{'s' if footing['delay'] != 1 else ''} late"
     if footing.get("leverage") not in (None, 1, 1.0):
         line += f" · exposure multiple {format(footing['leverage'], 'g')}"
-    line += f" · data as of {_day(days.get('end'))}"
+    line += f" · data as of {_day(last or days.get('end'))}"
     return line
 
 
@@ -439,6 +477,90 @@ def _lock_more(env: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
+def _row_locked(r: Mapping[str, Any], locked: set[str]) -> bool:
+    """A bar over a step the version ran without, on a plan without it (RI-243): no number, and out of the served
+    count. The one test :func:`bar_row` and :func:`check_counts` share, so the rows that read "not included" are the
+    rows the head line counts as such."""
+    return r.get("met") is None and str(r.get("ref") or "").split(".", 1)[0] in locked
+
+
+def check_counts(env: Mapping[str, Any]) -> dict[str, int] | None:
+    """Q-8999 item 4: how a study's listed check rows add up to its served count. keel-api counts only the bars that
+    apply (``checks.count``: a row that is not locked and has a bar set, ``research.lifecycle``) and serves every
+    row, so a Free Check reads ``count: 6`` over 8 rows. ``{rows_total, count, met, not_included, no_bar}``:
+    ``not_included`` the rows over a step the account's plan does not include (:func:`_row_locked`), ``no_bar`` the
+    others with no bar set. None when the read serves no checks. Read by the text's head line and by
+    ``structuredContent`` (:func:`structured_study`), so the two say the same numbers."""
+    checks = env.get("checks")
+    if not isinstance(checks, Mapping):
+        return None
+    rows = [r for r in checks.get("rows") or [] if isinstance(r, Mapping)]
+    locked = _locked_steps(env)
+    not_included = sum(1 for r in rows if _row_locked(r, locked))
+    no_bar = sum(
+        1 for r in rows if not _row_locked(r, locked) and not r.get("op") and not r.get("bar_words")
+    )
+    # R3b-int:249 (open list L1-37): a counted row with no number is neither met nor missed; "(8; 0 met)" over five
+    # unmeasured rows read as five misses. Counted here so the head says them apart.
+    not_measured = sum(
+        1
+        for r in rows
+        if not _row_locked(r, locked)
+        and (r.get("op") or r.get("bar_words"))
+        and r.get("met") is None
+        and r.get("value") is None
+    )
+    return {
+        "rows_total": len(rows),
+        "count": int(checks.get("count", len(rows))),
+        "met": int(checks.get("met") or 0),
+        "not_included": not_included,
+        "no_bar": no_bar,
+        "not_measured": not_measured,
+    }
+
+
+def _checks_head(counts: Mapping[str, int]) -> str:
+    """The checks list's head line. "Your checks (6; 1 met):" when every listed row is counted. When rows are
+    listed that the served count leaves out (Q-8999 item 4: a Free Check read "(6; 1 met)" over eight rows), it
+    says how many are listed and why the rest are not counted, "Your checks (8; 2 not included in this account's
+    plan; 1 of the other 6 met):", in the words the rows themselves use. No plan is named."""
+    total, count, met = counts["rows_total"], counts["count"], counts["met"]
+    # L1-37: the rows with no number said apart from the met and the missed ("0 met, 5 not measured").
+    unmeasured = counts.get("not_measured") or 0
+    met_words = f"{met} met" + (f", {unmeasured} not measured" if unmeasured else "")
+    if total <= count:
+        return f"Your checks ({count}; {met_words}):"
+    parts = [str(total)]
+    if counts["not_included"]:
+        parts.append(f"{counts['not_included']} {NOT_INCLUDED}")
+    if counts["no_bar"]:
+        parts.append(f"{counts['no_bar']} with no bar set")
+    adds_up = counts["not_included"] + counts["no_bar"] == total - count
+    parts.append(f"{met} of the other {count} met" if adds_up else f"{met} of {count} met")
+    if unmeasured:
+        parts[-1] += f", {unmeasured} not measured"
+    return f"Your checks ({'; '.join(parts)}):"
+
+
+def _check_rows_listed(text: Any) -> int:
+    """How many check rows a study's text lists: the "- " lines under its checks head (:func:`_bars_lines`). Counted
+    from the text itself, so what ``structuredContent`` says the text holds (``checks.rows_note``) is true of the
+    text that was written: at most :data:`LIST_ROWS_MAX`, and fewer when rule 10's cap dropped lines."""
+    lines = str(text or "").splitlines()
+    at = next(
+        (i for i, line in enumerate(lines) if line.startswith(("Your checks (", "Checks ("))), None
+    )
+    if at is None:
+        return 0
+    listed = 0
+    for line in lines[at + 1 :]:
+        if not line.startswith("- "):
+            break
+        listed += 1
+    return listed
+
+
 def bar_row(
     r: Mapping[str, Any],
     locked: set[str],
@@ -450,7 +572,7 @@ def bar_row(
     each row is its number alone, never "No bar set" eight times. ``more``: :func:`_lock_more`'s plans by step id, so
     a locked row reads "included on Trader, Quant and Pro" (D-422)."""
     step = str(r.get("ref") or "").split(".", 1)[0]
-    if r.get("met") is None and step in locked:
+    if _row_locked(r, locked):
         # RI-243 (07 §4.4, D-201): a bar over a step the version ran without, on a plan without it, has no
         # number and is out of the served count: it says so, never "not measured". D-422: and the plans that
         # include it, as served.
@@ -551,10 +673,13 @@ def _bars_lines(env: Mapping[str, Any], study_id: str | None) -> list[str]:
             lines.append(Keep(f"{NO_BARS_WORDS['owner']}: {call}"))
         return lines
     # AUDIT-WORDS M63: one noun for the list, "checks"; "bar" is only the threshold
-    lines = [f"Your checks ({count}; {met} met):"]
+    lines = [
+        _checks_head(check_counts(env))
+    ]  # `checks` is a mapping here, so the counts are served
     shown = rows[:LIST_ROWS_MAX]
     lines.extend(bar_row(_as_drawn(env, r), locked, more=more) for r in shown)
-    rest = count - len(shown)
+    # the rows the list leaves out are counted from the rows served (the count leaves out locked and bar-less rows)
+    rest = max(count, len(rows)) - len(shown)
     if rest > 0:
         rest_met = met - sum(1 for r in shown if r.get("met") is True)
         call = next_call("keel_research_get", {**_target(env), "output": "bars"})
@@ -657,9 +782,13 @@ def _runs_line(env: Mapping[str, Any]) -> str | None:
         line += f" · versions tried{family}: {said}"
         # EN-13 / D-382: Keel's share of the count and the family's later tries, each in keel-api's own words
         # (research.words.keel_tries_words / tried_more_since_words), printed as served; never folded into the count.
+        # Q-9633 (X3): with level 1 on and C3's block served (``include=tried``), "including N tried by Keel" counted
+        # the person's own backtests as Keel's; the served sentence (:func:`tried_line`) says who made each try instead
+        keel_words = None if tried_sentence(env) else vt.get("keel_words")
+        # L2-36 (level 1): a frozen count that differs from today's says "as counted when it ran", as served
         extra = [
             w
-            for w in (vt.get("keel_words"), vt.get("more_since_words"))
+            for w in (vt.get("counted_words"), keel_words, vt.get("more_since_words"))
             if isinstance(w, str) and w
         ]
         if extra:
@@ -667,10 +796,59 @@ def _runs_line(env: Mapping[str, Any]) -> str | None:
     return line
 
 
-def _views_line(env: Mapping[str, Any], study_id: str | None) -> str | None:
+def view_holds(env: Mapping[str, Any], view: Mapping[str, Any]) -> str | None:
+    """L2-91 (A-20): what one view holds, in the served words of the check rows read from the same step (its
+    ``of``'s step id against each row's ``ref``): "Beats shuffled dates: 277 of 323". None when no check row reads that
+    step (a chart of the whole step, a map's grid): its title and the step it draws say what it is."""
+    of = str(view.get("of") or "").split(".", 1)[0]
+    if not of:
+        return None
+    rows = (env.get("checks") or {}).get("rows") if isinstance(env.get("checks"), Mapping) else None
+    said = []
+    for row in rows or []:
+        if not isinstance(row, Mapping) or str(row.get("ref") or "").split(".", 1)[0] != of:
+            continue
+        value = row.get("value_words")
+        label = row.get("label")
+        if isinstance(label, str) and label and isinstance(value, str) and value:
+            said.append(f"{label}: {value}")
+    return "; ".join(said[:2]) or None
+
+
+def view_rows(env: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """L2-91 (A-20), level 1: each view by its index, its title and what it holds (:func:`view_holds`), so no view is
+    read to find another (W39 read nine views, 250,000 characters, to find exits by reason)."""
+    rows = []
+    for view in (env.get("views") or [])[:LIST_ROWS_MAX]:
+        if not isinstance(view, Mapping):
+            continue
+        row = {"index": view.get("index"), "title": view.get("title")}
+        holds = view_holds(env, view)
+        if holds:
+            row["holds"] = holds
+        rows.append(row)
+    return rows
+
+
+def _views_line(
+    env: Mapping[str, Any], study_id: str | None, *, level1: bool = False
+) -> str | None:
     views = env.get("views")
     if not isinstance(views, list) or not views:
         return None
+    if level1:
+        # L2-91 (A-20): one line a view, by what it holds
+        more = (
+            f" ({len(views) - LIST_ROWS_MAX} more in the app)" if len(views) > LIST_ROWS_MAX else ""
+        )
+        call = next_call("keel_research_get", {**_target(env), "view": 0})
+        lines = [
+            f"Charts ({len(views)}){more}; {call} reads the numbers behind one (its index as view):"
+        ]
+        for row in view_rows(env):
+            holds = f": {row['holds']}" if row.get("holds") else ""
+            lines.append(f"- {row['index']} {row['title']}{holds}")
+        return Keep("\n".join(lines))
     titles = [str(v.get("title")) for v in views[:LIST_ROWS_MAX]]
     more = f" and {len(views) - LIST_ROWS_MAX} more" if len(views) > LIST_ROWS_MAX else ""
     call = next_call("keel_research_get", {**_target(env), "view": 0})
@@ -812,17 +990,35 @@ def _share_next_lines(env: Mapping[str, Any]) -> list[str]:
     # (``keel research plan --share-id … --subjects '…'``), never a CLI command beside an MCP argument
     subjects, yours = _share_run_subjects(env)
     run = next_call("keel_research_plan", {"share_id": share_id, "subjects": subjects})
+    if env.get("by_keel"):
+        # Founder, 2026-11-24 ("copy would be equivalent for study or screen"): Keel's study keeps Keel's own
+        # subjects, so the from-share form with the id alone is the user's own copy, in one call on every client;
+        # keel-api fits it to the plan (a type the plan lacks is planned as the Check of the same strategy) and says
+        # so in the plan's one line.
+        own = next_call("keel_research_plan", {"share_id": share_id})
+        return [
+            Keep(
+                f"Make it yours: {own} plans Keel's study as your own, fitted to your plan; "
+                "keel_research_run runs that plan"
+            ),
+            Keep(f"Run on yours: {run} runs it on {yours}"),
+        ]
     make = next_call("keel_app_link", {"id": share_id})
+    # Q-9644 (X11): a share id can begin with "-" (url-safe base64), which the CLI's parser reads as an option; "--"
+    # ends the options, so the printed command runs. An id that does not begin with "-" prints as before.
+    copy_id = f"-- {share_id}" if str(share_id).startswith("-") else share_id
     return [
         Keep(f"Run on yours: {run} runs it on {yours}"),
         Keep(
-            f"Make it yours, a copy with nothing run: {make} (the CLI: keel research copy {share_id})"
+            f"Make it yours, a copy with nothing run: {make} (the CLI: keel research copy {copy_id})"
         ),
     ]
 
 
-def study_text(env: Mapping[str, Any]) -> str:
-    """A study read's text block (07 §3.2, §4.4)."""
+def study_text(env: Mapping[str, Any], *, level1: bool = False) -> str:
+    """A study read's text block (07 §3.2, §4.4). ``level1``: the caller's ``/v1/me`` says level 1 is on, so the read
+    also says which steps the version ran without (:func:`ran_without_line`); the set's table and the tried sentence
+    are printed whenever served, which is only when level 1 asked for them."""
     study = env.get("study") or {}
     study_id = study.get("study_id")
     headline = env.get("headline") or {}
@@ -875,7 +1071,13 @@ def study_text(env: Mapping[str, Any]) -> str:
         # A share read serves the snapshot, not this reader's runs: its counts read "0 runs" for a study that ran
         # 24 (the card's footer carries the snapshot's own runs words).
         lines.append(_runs_line(env) or "")
-    lines.append(_views_line(env, study_id) or "")
+        lines.append(tried_line(env) or "")
+    lines.extend(config_set_lines(env.get("config_set")))
+    if level1:
+        lines.append(ran_without_line(env) or "")
+        # Level 3 (spec 03 §7.8 item 5, F-C6): the numbers the card prints in its key chart's cells.
+        lines.append(key_chart_line(env) or "")
+    lines.append(_views_line(env, study_id, level1=level1) or "")
     # JOURNEYS J5/J6 S3: the step versions are a details line, after the numbers and charts, never between the
     # footing and the result ("Measured with Backtest v1, CostStress v1, …" led every read)
     lines.append(_method_line(env) or "")
@@ -911,6 +1113,159 @@ def study_text(env: Mapping[str, Any]) -> str:
     return _cap(lines, f"View in Keel: {(env.get('links') or {}).get('app', '')}")
 
 
+# ── Level 1: a set of runs, what was tried, what a version ran without (lane D5) ─
+
+
+#: Lane R2 §4.1: each row's figures, as served on the ``whole`` row of the set step's ``summary``, with the unit each is
+#: declared in (``research.steps.declarations``: ``sharpe`` a ratio, the rest fractions; turnover is a day's).
+SET_FIGURES: tuple[tuple[str, str, str], ...] = (
+    ("total_return", "return", "fraction"),
+    ("sharpe", "Sharpe", "ratio"),
+    ("max_drawdown", "max drawdown", "fraction"),
+    # Q-9954 (routed from R11-ENGINE): the catalog's label, "Target turnover a day": the weights the strategy asks for,
+    # which a buffer cannot move, said apart from the traded turnover beside it.
+    ("turnover", "target turnover a day", "fraction"),
+    ("turnover_traded", "traded turnover a day", "fraction"),
+    ("cost", "cost", "fraction"),
+)
+#: Each row's role, in words: a control that the plan left out of the count says so.
+ROLE_WORDS = {"subject": "subject", "baseline": "baseline", "control": "control"}
+NOT_A_TRY = "not counted as a try"
+NOT_RECORDED = "not recorded"
+
+
+def _set_row(row: Mapping[str, Any]) -> str:
+    """One config of a set: its id, its study role, its reference, then its figures in the table's order. A plan's row
+    carries no figure key (nothing has run); a study's row reads each figure as served, "not recorded" where it is null
+    (its run has not finished, or the row was made before the figure was kept)."""
+    role = str(row.get("study_role") or "subject")
+    said = ROLE_WORDS.get(role, role)
+    if row.get("counts_as_try") is False:
+        said = f"{said}, {NOT_A_TRY}"
+    parts = [str(row.get("id") or "?"), said, str(row.get("reference") or "no reference")]
+    keys = [k for k, _label, _unit in SET_FIGURES if k in row]
+    if keys and all(row.get(k) is None for k in keys):
+        parts.append("no figures yet")
+    elif keys:
+        parts.extend(
+            f"{label} {_value(row[k], unit) if row[k] is not None else NOT_RECORDED}"
+            for k, label, unit in SET_FIGURES
+            if k in row
+        )
+    return "- " + " · ".join(parts)
+
+
+def config_set_lines(block: Any) -> list[str]:
+    """T11 (lane R2's ``config_set``): a set of runs as one table, a row a config in the order written. Nothing when
+    the answer serves no block (level 1 off, an older keel-api, a study that is not a set). The head says the set's
+    size against the account's bound (a set is bounded as a settings map is); the cost rule is said once, under the
+    rows that carry figures; a service that still counts a control as a try says so."""
+    if not isinstance(block, Mapping):
+        return []
+    rows = [r for r in block.get("rows") or [] if isinstance(r, Mapping)]
+    size = block.get("size") if isinstance(block.get("size"), int) else len(rows)
+    head = f"{block.get('name') or 'A set of runs'}: {count_words(size, 'config')}, in the order written"
+    bound = block.get("bound")
+    if isinstance(bound, int) and not isinstance(bound, bool):
+        within = block.get("within_bound") is not False
+        head += f", {'within' if within else 'over'} this account's bound of {bound:,}"
+    lines: list[str] = [head]
+    lines.extend(_set_row(r) for r in rows[:LIST_ROWS_MAX])
+    if len(rows) > LIST_ROWS_MAX:
+        lines.append(f"{len(rows) - LIST_ROWS_MAX:,} more rows {MORE_IN_THE_APP}")
+    rule = block.get("cost_rule")
+    if isinstance(rule, str) and rule.strip() and any("cost" in r for r in rows):
+        lines.append(f"Cost: {rule.strip()}")
+    if block.get("controls_counted") is True and any(
+        r.get("study_role") == "control" for r in rows
+    ):
+        lines.append("This Keel service still counts each control as a try.")
+    lines.extend(_two_paths_lines(rows))
+    return lines
+
+
+def _two_paths_lines(rows: list[Mapping[str, Any]]) -> list[str]:
+    """RW-8 (spec 01 §14, keel-api's Q-10274): each row's served ``two_paths_words``, said once under the table, so a
+    row's figures are never read as a backtest's of the same days. One sentence for every row that serves the same
+    words; rows whose words differ are named ("fast: Unlike …"). Nothing where no row serves them (null where no run
+    or record is found, level 1 off, an older keel-api). The words are keel-api's, copied as served."""
+    said: dict[str, list[str]] = {}
+    for row in rows:
+        text = row.get("two_paths_words")
+        if isinstance(text, str) and text.strip():
+            said.setdefault(text.strip(), []).append(str(row.get("id") or "?"))
+    if len(said) == 1:
+        ((text, ids),) = said.items()
+        return [text if len(ids) == len(rows) else f"{', '.join(ids)}: {text}"]
+    return [f"{', '.join(ids)}: {text}" for text, ids in said.items()]
+
+
+def tried_sentence(env: Mapping[str, Any]) -> str | None:
+    """Lane C3's one sentence on what was tried, by who made each try (``tried.sentence``), when served."""
+    block = env.get("tried")
+    said = block.get("sentence") if isinstance(block, Mapping) else None
+    return said.strip() if isinstance(said, str) and said.strip() else None
+
+
+def tried_line(env: Mapping[str, Any]) -> str | None:
+    """T7 / Q-9633: the served sentence on its own line ("27 configs tried: 3 by you or your agent, 24 by a Keel
+    study's own grid. …"); None when not served, so a caller with level 1 off reads today's words."""
+    said = tried_sentence(env)
+    return f"Tried: {said}" if said else None
+
+
+def key_chart_line(env: Mapping[str, Any]) -> str | None:
+    """Level 3 (spec 03 §7.8 item 5, F-C6): the key chart's cell values, as the card prints them, for a chart that
+    prints a value in each cell (``card_data.key.values_in_cells``, a map). The card drew 18 to 25 values the model
+    never read (W39, J06): its ``read`` block (``x``, ``y``, ``cells``, each a ``|``-joined list, row by row from
+    the first ``y`` value) is the card's own words for them, served by keel-api, so the line copies them and adds
+    nothing. "Stop × target (mean result before fees and funding), by Stop (fraction) down and Target (fraction)
+    across 2%, 4%, 6%, 10%, 15%: 1%: 0.40% 0.35% 0.36% 0.29% 0.39%; 2%: …". None for any other chart, a chart
+    without the read, or a grid whose sizes do not agree."""
+    card = env.get("card_data")
+    key = card.get("key") if isinstance(card, Mapping) else None
+    if not isinstance(key, Mapping) or not key.get("values_in_cells"):
+        return None
+    read = key.get("read")
+    if not isinstance(read, Mapping) or not isinstance(read.get("cells"), str):
+        return None
+    xs = str(read.get("x") or "").split("|")
+    ys_read = read.get("y")
+    ys = str(ys_read[0] if isinstance(ys_read, list) and ys_read else ys_read or "").split("|")
+    cells = read["cells"].split("|")
+    if not xs or not ys or len(cells) != len(xs) * len(ys):
+        return None
+
+    def label(part: Any) -> str:
+        return str(part.get("label") or "").strip() if isinstance(part, Mapping) else ""
+
+    measure = label(key.get("legend"))
+    title = str(key.get("title") or "Key chart").strip()
+    head = f"{title} ({measure[:1].lower() + measure[1:]})" if measure else title
+    width = len(xs)
+    rows = "; ".join(
+        f"{y}: " + " ".join(c or "—" for c in cells[i * width : (i + 1) * width])
+        for i, y in enumerate(ys)
+    )
+    return f"{head}, by {label(key.get('y'))} down and {label(key.get('x'))} across {', '.join(xs)}: {rows}."
+
+
+def ran_without_line(env: Mapping[str, Any]) -> str | None:
+    """Tool spec §3.1 (``keel_research_get``): the steps this version ran without, by their served labels, because the
+    reader's plan does not include them (the served run state ``locked``, :func:`_locked_steps`). None when it ran
+    every step."""
+    locked = _locked_steps(env)
+    labels: list[str] = []
+    for step in env.get("steps") or []:
+        if isinstance(step, Mapping) and str(step.get("id")) in locked:
+            label = str(step.get("label") or step.get("id") or "").strip()
+            if label and label not in labels:
+                labels.append(label)
+    if not labels:
+        return None
+    return f"This version ran without: {', '.join(labels)} ({NOT_INCLUDED})."
+
+
 # ── A plan (07 §4.1) ──────────────────────────────────────────────────────────
 
 
@@ -932,6 +1287,68 @@ def _added_lead(env: Mapping[str, Any]) -> str | None:
     names = ", ".join(_subject_name(env, str(a.get("ref"))) for a in added)
     title = (env.get("study") or {}).get("title", "")
     return f"Adds {names} to {title} · {env.get('writes', '')}"
+
+
+#: L2-81 (A-18): the study block's members a still-running answer keeps: what the study is and its state.
+RUNNING_STUDY_KEYS = ("study_id", "version", "revision", "title", "kind_label", "state")
+#: L2-81: the answer's other members a still-running answer keeps. ``progress`` is its state, progress and estimate;
+#: ``next_call`` the read and when; ``quota`` and ``quota_notice`` what a run call spent; ``card_data`` the run card's
+#: own data, which rides ``_meta["keel/card"]`` and no model reads (``_channels._STUDY``'s card row).
+RUNNING_KEYS = ("progress", "next_call", "links", "quota", "quota_notice", "card_data")
+#: Study states a run is still in (00 §A.3's run-set states before an end).
+RUNNING_STATES = frozenset({"planned", "queued", "running", "cancel_requested"})
+
+
+def still_running(env: Mapping[str, Any]) -> bool:
+    """Whether a study answer is a run still in flight (its state is not an end, and it serves progress)."""
+    state = str((env.get("study") or {}).get("state") or "")
+    return state in RUNNING_STATES and isinstance(env.get("progress"), Mapping)
+
+
+def running_answer(
+    env: Mapping[str, Any], *, waited_s: float | None = None
+) -> tuple[dict[str, Any], str]:
+    """L2-81 (A-18, T19), level 1: a study still running answers its state, its progress and its estimate, and the
+    read that waits for it, in about 1 KB, ``(envelope, text)``. The whole study read (its footing, counts, steps,
+    what was tried, the locked steps; 5 to 46 KB a read) was served on every poll while nothing in it had moved: J05
+    read it 20 times and W39 5 (1,136,592 characters in 51 poll reads). Nothing is lost: each of those facts is
+    served unchanged by the first read once the study is done, and the plan and run answers carried them before it
+    ran. ``waited_s``: how long this call waited for it, said in the text when given."""
+    study = env.get("study") if isinstance(env.get("study"), Mapping) else {}
+    small: dict[str, Any] = {
+        "study": {k: study[k] for k in RUNNING_STUDY_KEYS if k in study},
+        **{k: env[k] for k in RUNNING_KEYS if k in env},
+    }
+    if isinstance(env.get("view"), Mapping):
+        small["view"] = dict(env["view"])
+    progress = env.get("progress") if isinstance(env.get("progress"), Mapping) else {}
+    lines = [_first_line(small)]
+    said = _progress_said(progress)
+    if said:
+        lines.append(said)
+    left = progress.get("left_words")
+    if isinstance(left, str) and left and left not in said:
+        lines.append(left)
+    if waited_s is not None and waited_s >= 1:
+        lines.append(f"Waited {int(waited_s)} s in this call; it is still running.")
+    nxt = env.get("next_call") if isinstance(env.get("next_call"), Mapping) else None
+    if not (nxt and nxt.get("tool")):
+        # the served read and when (keel-api's, level 1), else the SDK's own (the CLI's is `keel research watch`)
+        from ._research_commands import study_next_call
+
+        nxt = study_next_call(small)
+        if nxt is not None:
+            small["next_call"] = nxt
+    if nxt and nxt.get("tool"):
+        call = next_call(str(nxt["tool"]), nxt.get("args") or {})
+        reason = str(nxt.get("reason") or "").strip()
+        lines.append(f"{reason} {call}" if reason else call)
+    link = (env.get("links") or {}).get("app") if isinstance(env.get("links"), Mapping) else None
+    if link:
+        lines.append(f"View in Keel: {link}")
+    if env.get("quota_notice"):
+        lines.insert(1, str(env["quota_notice"]))
+    return small, "\n".join(lines)
 
 
 def _progress_said(progress: Mapping[str, Any]) -> str:
@@ -962,6 +1379,181 @@ def _settled_said(env: Mapping[str, Any], first: str, said: str) -> str:
     return "" if tally and tally in first else said
 
 
+def other_template_way_on(remedy: Any) -> tuple[str, dict[str, Any] | None] | None:
+    """A study type the plan lacks, as served beside its wall (keel-api's ``other_template`` remedy): the one
+    sentence that says what runs now and the ready plan form, ``(words, {template, subjects} | None)``; None for
+    any other remedy. The form is ``keel_research_plan``'s own arguments, never composed here."""
+    if not isinstance(remedy, Mapping) or remedy.get("kind") != "other_template":
+        return None
+    said = str(remedy.get("words") or "").strip()
+    if not said:
+        return None
+    form = remedy.get("plan_form")
+    ready = (
+        {"template": form["template"], "subjects": list(form["subjects"])}
+        if isinstance(form, Mapping)
+        and isinstance(form.get("template"), str)
+        and isinstance(form.get("subjects"), list)
+        and form["subjects"]
+        else None
+    )
+    return said, ready
+
+
+def plan_ready(env: Mapping[str, Any]) -> bool:
+    """Research spec 14 SC-3: whether a served plan's next call is the run. The served ``ready`` when keel-api says
+    it; else ``run_allowed`` with no issue that is an error (a served plan's limits and notes are warnings)."""
+    served = env.get("ready")
+    if isinstance(served, bool):
+        return served
+    errors = any(
+        isinstance(i, Mapping) and i.get("severity") == "error" for i in env.get("issues") or []
+    )
+    return bool(env.get("run_allowed")) and not errors
+
+
+def plan_way(env: Mapping[str, Any]) -> tuple[str, str, dict[str, Any] | None] | None:
+    """What runs on the account's plan when this plan does not (research spec 14 SC-4, SC-7): the served sentence
+    and the call, ``(words, tool, args | None)``. From the first plan-fit finding that serves a way
+    (``plan_fit.findings[].way``: ``{"words", "call": {"tool", "args"}}``); else, from an answer without
+    ``plan_fit``, a study type the plan lacks as its limit's remedy serves it (:func:`other_template_way_on`,
+    Q-8761). None when nothing is served: Keel offers the in-plan version and never narrows by itself."""
+    fit = env.get("plan_fit")
+    findings = fit.get("findings") if isinstance(fit, Mapping) else None
+    for finding in findings if isinstance(findings, list) else []:
+        way = finding.get("way") if isinstance(finding, Mapping) else None
+        if not isinstance(way, Mapping):
+            continue
+        said = str(way.get("words") or "").strip()
+        made = way.get("call")
+        tool = made.get("tool") if isinstance(made, Mapping) else None
+        args = made.get("args") if isinstance(made, Mapping) else None
+        if isinstance(tool, str) and tool and isinstance(args, Mapping) and args:
+            return said, tool, dict(args)
+        if said:
+            return said, "keel_research_plan", None
+    for lim in env.get("limits") or []:
+        remedy = lim.get("remedy") if isinstance(lim, Mapping) else None
+        found = other_template_way_on(remedy)
+        if found is not None:
+            read = way_read(remedy)
+            if found[1] is None and read is not None:
+                return found[0], READ_TOOL, read
+            return found[0], "keel_research_plan", found[1]
+    return None
+
+
+#: The tool that reads a study: a way forward whose call is Keel's published study of the subject (Q-8990 item 5;
+#: keel-api's ``research_backend.READ_TOOL``).
+READ_TOOL = "keel_research_get"
+
+
+def way_read(remedy: Any) -> dict[str, Any] | None:
+    """The read an ``other_template`` remedy serves when no study type on the plan can study the subject and Keel
+    has published its own study of it (``remedy.read``, ``{"share_id": …}``): ``keel_research_get``'s own arguments,
+    as served. None when the remedy serves none."""
+    read = remedy.get("read") if isinstance(remedy, Mapping) else None
+    return dict(read) if isinstance(read, Mapping) and read else None
+
+
+def way_line(way: tuple[str, str, dict[str, Any] | None]) -> str:
+    """The way forward as one line: the served sentence, then the call as a fact (D-344 (5)): "… plans it." for a
+    plan call, "… reads it." for the read of a study (Keel's published study of the subject, Q-8990 item 5)."""
+    said, tool, args = way
+    if not args:
+        return said
+    made = next_call(tool, args)
+    does = {"keel_research_plan": " plans it.", READ_TOOL: " reads it."}.get(tool, "")
+    return f"{said} {made}{does}".strip()
+
+
+def plan_next(env: Mapping[str, Any]) -> str | None:
+    """A plan's next call, as a fact (D-344 (5); research spec 14 §3.6): the call that runs a ready plan, or, for a
+    plan the account's plan does not run, the in-plan call a finding serves (the Check of the same strategy). ``None``
+    when neither exists. One owner for the plan text's line and the plan answer's ``next`` field (Q-8430), so the
+    two are the same string."""
+    if plan_ready(env) and env.get("run_allowed"):
+        return f"{next_call('keel_research_run', {'plan_id': env.get('plan_id')})} runs this plan."
+    way = plan_way(env)
+    return way_line(way) if way is not None and way[2] else None
+
+
+#: Research spec 14 §3.3 "Not on this plan": the one line for the plan Keel worked out, after the finding.
+PLANNED_NOT_RUN_HERE = "Planned, not run here"
+
+
+def runs_without_line(env: Mapping[str, Any]) -> str | None:
+    """Research spec 14 SC-5 (Q-8791): what a ready plan runs without, by the served step labels and with no plan
+    named ("This account's plan runs this Check without: Re-picking the settings as you go, Nearby settings."). For an
+    answer that serves no ``words.runs_without`` (the listed profile: that served sentence names the plans that
+    include the steps, which a ready answer does not, SC-6). None when the plan runs every step, or cannot run."""
+    if not env.get("run_allowed"):
+        return None
+    labels: list[str] = []
+    for step in env.get("steps") or []:
+        if not isinstance(step, Mapping) or step.get("runnable", True):
+            continue
+        label = str(step.get("label") or "").strip()
+        if isinstance(step.get("locked"), Mapping) and label and label not in labels:
+            labels.append(label)
+    if not labels:
+        return None
+    short = str(((env.get("study") or {}).get("kind_label") or {}).get("short") or "").strip()
+    return f"This account's plan runs this {short or 'study'} without: {', '.join(labels)}."
+
+
+def _step_runs_words(s: Mapping[str, Any]) -> str:
+    """One runnable plan step's runs on the Steps line. keel-api's own words for the step where it serves them
+    (``steps[].words``, ``research.words.draft_runs`` or the step's refusal: "5 runs; the rest reused", "No new runs;
+    everything is reused", "This study's coins weren't picked by trading volume, …"), the one owner the plan card
+    draws too (Q-8999, second pass). Where none is served (a plan recorded before them), the same facts composed as
+    before: the runs the step starts, at once or after another (``to_run + after``, keel-api's own per-step count
+    since Q-8990; ``to_run`` alone read "1 run" for a step that runs two); a step the plan knows is refused, by its
+    served refusal words (Q-8761); else "reused"."""
+    served = _clause(s.get("words"))
+    if served:
+        return served
+    runs = sum(
+        n
+        for n in (s.get("to_run"), s.get("after"))
+        if isinstance(n, int) and not isinstance(n, bool)
+    )
+    if runs:
+        # AUDIT-WORDS M9: "The backtest: 1 run", never "The backtest 1"
+        return count_words(runs, "run")
+    if s.get("to_run"):
+        return str(s["to_run"])
+    refused = _clause((s.get("refused") or {}).get("words"))
+    return refused or "reused"
+
+
+#: Q-9736 (FR2 item 18; J04 in the DSL after-set, both tiers): a signal or compare plan of Keel's library signals says,
+#: as a fact, how the person's own strategy's signal is studied (round L2b item 1's route, until now only in the
+#: STUDY_SUBJECT_KIND_MISMATCH refusal, which a plan of library signals never meets). Level 1 only.
+OWN_SIGNAL_LINE = (
+    'Your own strategy\'s signal is a subject too: Output("str_…@n", output="<its Store slot>") of a strategy answers '
+    "with that slot's signal file, which keel_strategy_compose saves as a signal of its own to study."
+)
+
+
+def own_signal_line(env: Mapping[str, Any]) -> str | None:
+    """:data:`OWN_SIGNAL_LINE` for a signal or compare plan whose subjects include one of Keel's library signals
+    (``Output("keel/…")``), at level 1; None otherwise."""
+    from ._toolsets import level1_on
+
+    kind = ((env.get("study") or {}).get("kind_label") or {}).get("key")
+    if kind not in ("signal", "compare") or not level1_on():
+        return None
+    refs = [str(s.get("ref") or "") for s in env.get("subjects") or [] if isinstance(s, Mapping)]
+    return OWN_SIGNAL_LINE if any(r.startswith('Output("keel/') for r in refs) else None
+
+
+def versions_tried_why(env: Mapping[str, Any]) -> str:
+    """Q-10946: a plan's served ``versions_tried.why`` (keel-api's ``research.words.versions_tried_why``), or ""."""
+    vt = env.get("versions_tried")
+    return str(vt.get("why") or "") if isinstance(vt, Mapping) else ""
+
+
 def plan_text(env: Mapping[str, Any]) -> str:
     """A plan's text block: the served words lead; nothing about runs or time is composed."""
     study = env.get("study") or {}
@@ -969,7 +1561,13 @@ def plan_text(env: Mapping[str, Any]) -> str:
     words = env.get("words") or {}
     lines = [
         _added_lead(env) or f"Plan · {kind} · {study.get('title', '')} · {env.get('writes', '')}",
+        # L1-42 (W40, Q-10381): a map's size in settings, as served, before its runs ("A 3 × 2 map, lookback by
+        # hold: 6 settings."), so the grid is said before it runs; absent from an older keel-api and level 1 off
+        *([str(words["cells"])] if words.get("cells") else []),
         str(words.get("work", "")),
+        # Q-10946: what the work line's "adds N versions tried" counts and does to later reads, as served
+        # (``versions_tried.why``; empty when the plan adds none, from an older keel-api, and level 1 off)
+        *([str(why)] if (why := versions_tried_why(env)) else []),
     ]
     # D-359 (5) (b), D-329: every served plan string is printed as served, once: the estimate's honesty note and an
     # edit's "Also changes …" (the surface parity tree's plan_ready and refine rows).
@@ -979,15 +1577,24 @@ def plan_text(env: Mapping[str, Any]) -> str:
     for key in ("engine", "estimate", "also_changes", "linked"):
         if words.get(key):
             lines.append(str(words[key]))
-    # SDK-FIX (JOURNEYS J6 w14): a plan Run refuses prints its served wall once, below; a map over the bound read
-    # its size five times (each locked step's words on the Steps line, the issue, then the wall).
-    walled = not env.get("run_allowed") and bool(words.get("limit"))
-    studies_wall = walled and any(
-        i.get("code") == "STUDY_PLAN_STUDIES_LIMIT" for i in env.get("issues") or []
-    )
-    if words.get("allowance") and not studies_wall:
-        # AUDIT-WORDS M10: behind the studies wall the wall states the count ("You have used 3 of 3 studies"); said
-        # once. Behind any other wall the count stays (D-395: usage at the limit wall).
+    # SDK-FIX (JOURNEYS J6 w14): a plan Run refuses prints its served wall once; a map over the bound read its size
+    # five times (each locked step's words on the Steps line, the issue, then the wall).
+    if not env.get("run_allowed") and words.get("limit"):
+        # Research spec 14 SC-4, §3.3 "Not on this plan" (Q-8790): a plan the account's plan does not run leads with
+        # the finding: the served wall (it names the limit and the plans that include more, D-14), the way forward
+        # with its call (Q-8761), then ONE line for the plan Keel worked out. Until Q-8790 the plan's own lines came
+        # first (its runs, its count, its steps) and the wall and the Check call came last: the answer read as a
+        # plan, and 2 of 4 Free orgs at this wall stopped there.
+        found = [Keep(str(words["limit"]))]
+        way = plan_way(env)
+        if way is not None:
+            found.append(Keep(way_line(way)))
+        planned = " · ".join(
+            x for x in (kind, str(study.get("title") or ""), str(words.get("work") or "")) if x
+        )
+        found.append(f"{PLANNED_NOT_RUN_HERE}: {planned}")
+        return _cap(found, f"View in Keel: {(env.get('links') or {}).get('app', '')}")
+    if words.get("allowance"):
         lines.append(str(words["allowance"]))
     if words.get("queue"):
         lines.append(str(words["queue"]))
@@ -1023,8 +1630,17 @@ def plan_text(env: Mapping[str, Any]) -> str:
                     or lock.get("reads") is not None
                     or lock.get("unit") == "research_backtests_max"
                 )
-                if sized and walled:
-                    parts.append(f"{s.get('label')}: too many settings (below)")
+                label = str(s.get("label") or "")
+                # Q-8761: keel-api words a study type the plan lacks by the type, with no step named
+                type_said = str(lock.get("unit") or "").startswith("feature:research_template_")
+                if not sized and type_said and said and label and ": " not in said:
+                    # Q-8761: a study type the plan lacks is worded by the type, not the step ("Settings maps aren't
+                    # included in this account's plan"): the steps it locks are named once before it, as the card
+                    # draws each row's label beside the words ("Every setting, Nearby settings: Settings maps …")
+                    if f": {said}" not in groups:
+                        parts.append("")
+                        groups[f": {said}"] = (len(parts) - 1, [])
+                    groups[f": {said}"][1].append(label)
                 elif sized or (said and not said.endswith(tail)):
                     parts.append(said or f"{s.get('label')}{tail}")
                 else:
@@ -1036,13 +1652,13 @@ def plan_text(env: Mapping[str, Any]) -> str:
                     groups[tail][1].append(
                         said[: -len(tail)] if said.endswith(tail) else str(s.get("label"))
                     )
-            elif s.get("to_run"):
-                # AUDIT-WORDS M9: "The backtest: 1 run", never "The backtest 1"
-                n = s.get("to_run")
-                ran = count_words(n, "run") if isinstance(n, int) and not isinstance(n, bool) else n
-                parts.append(f"{s.get('label')}: {ran}")
             else:
-                parts.append(f"{s.get('label')}: reused")
+                parts.append(f"{s.get('label')}: {_step_runs_words(s)}")
+                # Q-8999 (Q-8990's served ``steps[].note``): what the step will run, where its parameter alone
+                # does not say it ("Leaves out up to 5 of the 8 coins: …"), after that step's own part
+                note = _clause(s.get("note"))
+                if note:
+                    parts[-1] += f" ({note})"
         for tail, (at, labels) in groups.items():
             parts[at] = ", ".join(labels) + tail
         lines.append(f"Steps ({len(steps)}): " + " · ".join(parts))
@@ -1050,15 +1666,18 @@ def plan_text(env: Mapping[str, Any]) -> str:
         # Value-and-pricing spec 02 §C4.8 / §D (RB D-198, D-422): what this plan runs without and the plans that
         # include it, as served, once
         lines.append(str(words["runs_without"]))
+    else:
+        # Research spec 14 SC-5, SC-6: where that sentence is not served (the listed profile), the same fact by the
+        # step labels, with no plan named
+        lines.append(runs_without_line(env) or "")
+    # Level 1 (T11, T7): served only when asked, so a plan made with level 1 off prints neither
+    lines.extend(config_set_lines(env.get("config_set")))
+    lines.append(tried_line(env) or "")
+    lines.append(own_signal_line(env) or "")
     issues = [
         i
         for i in env.get("issues") or []
         if not (i.get("code") == "STUDY_PLAN_STEP_NOT_INCLUDED" and i.get("path") in said_locked)
-        # M10: the wall below states the limit once (a map's size, the studies count)
-        and not (
-            walled
-            and i.get("code") in ("STUDY_PLAN_TOO_MANY_BACKTESTS", "STUDY_PLAN_STUDIES_LIMIT")
-        )
     ]
     lines.extend(
         _once([str(i.get("message", "")) for i in issues], [i.get("path") for i in issues])
@@ -1067,15 +1686,9 @@ def plan_text(env: Mapping[str, Any]) -> str:
         # D-344 (5), R-L4 (CONFORM-MCP F7): a result never instructs a quota-spending call; it states the call as a
         # fact. The count is the served allowance line above, byte for byte (D-329, the surface parity tree: a
         # re-cased "Running it used 1 of 3 …" was a second rendering of the one served string).
-        lines.append(
-            Keep(
-                f"{next_call('keel_research_run', {'plan_id': env.get('plan_id')})} runs this plan."
-            )
-        )
-    elif words.get("limit"):
-        # The served neutral wall (07 §3.4) replaces the Run line; it already carries every locked step's words.
-        lines.append(Keep(words["limit"]))
+        lines.append(Keep(plan_next(env) or ""))
     else:
+        # A plan that cannot run and serves no wall (a served wall leads the answer, above).
         # RI-278: with no served wall, a locked step's own words are said only when the Steps line has not already
         # named it as not included (RI-263's rule: said there once); a locked step past the line's 40 keeps them.
         for item in steps:
@@ -1196,6 +1809,9 @@ CELL_STATE_WORDS = {
     "running": "running",
     "failed_platform": "didn't finish on our side",
     "failed_content": "couldn't be measured",
+    # Q-8990 (D-409): a step that does not apply to this subject, in the runs line's own words ("1 doesn't apply",
+    # ``research.words.not_applicable_words``; keel-app ``evidence-words.ts``), never "not applicable"
+    "not_applicable": "doesn't apply",
     "not_valid": "not a valid setting",
 }
 
@@ -1523,7 +2139,10 @@ def _view_fact_lines(facts: Mapping[str, Any]) -> list[str]:
     the Distribution's marker, the marks (05 §4, V18), where the interval is withheld with its reason (05 V14;
     07 §3.2 rule 3: a value without its interval says why), and a SameFooting table's difference sentences
     (``facts.footing_words``, RI-354). Nothing is worded here but the joins."""
-    out: list[str] = [str(w) for w in facts.get("footing_words") or []]
+    from ._toolsets import served_fee_words
+
+    # The builder-fee sentence (Q-10985) by the listed name on the listed connector (lane FIXCI3).
+    out: list[str] = [served_fee_words(str(w)) for w in facts.get("footing_words") or []]
     marker = (facts.get("bins") or {}).get("marker")
     if isinstance(marker, Mapping) and marker.get("value") is not None:
         label = str(marker.get("label") or "").strip()
@@ -1553,6 +2172,9 @@ def _view_fact_lines(facts: Mapping[str, Any]) -> list[str]:
     for reason, xs in by_reason.items():
         where = ", ".join(xs)
         out.append(f"No interval at {where}: {reason}." if reason else f"No interval at {where}.")
+    # 3C-32: the view's served notes, each a sentence the app draws under the chart ("The real skill beat 277 of
+    # 323", W08), were in ``facts.notes`` only; the text an agent reads now carries each, once.
+    out.extend(str(n) for n in facts.get("notes") or [] if isinstance(n, str) and n.strip())
     return out
 
 
@@ -1601,21 +2223,172 @@ def _card_fact(fact: Any) -> Any:
     return {**fact, "offer": offer}
 
 
+#: L2-31 (A-15): the structured content bound a data page's rows are fitted under (13 §3.5's, the study kind's).
+DATA_PAGE_MAX_BYTES = 8_000
+#: L2-31: what the rest of a structured data page holds beside its rows (the base links, the study block, the
+#: election key), kept free when the handler fits the rows; measured on W18's map read at 1,000 to 1,100 bytes.
+DATA_PAGE_MARGIN_BYTES = 1_200
+
+
+def model_row(row: Mapping[str, Any], *, all_done: bool) -> dict[str, Any]:
+    """L2-31 (A-15, T13): one data row as a model reads it: its axes, its measure values (each interval's ends kept),
+    its reference and every other plain column the text's table writes (``days``, a not-done row's ``status``). Left
+    out, each said elsewhere in the same row or the page: ``words`` (each value again as a string), ``link``,
+    ``cell`` and the other bookkeeping columns (:data:`ROW_BOOKKEEPING`; ``cell`` is the axes again), ``*_withheld``
+    tokens, ``status`` when every row on the page was measured (``facts.cells`` counts them) and nested records."""
+    out: dict[str, Any] = {}
+    for key, value in row.items():
+        if key in ("words", "link") or key in ROW_BOOKKEEPING or key.endswith("_withheld"):
+            continue
+        if key == "status" and all_done:
+            continue
+        if isinstance(value, (Mapping, list, tuple)):
+            continue
+        out[key] = value
+    return out
+
+
+def model_facts(facts: Mapping[str, Any]) -> dict[str, Any]:
+    """L2-31: a data page's facts without what its rows restate once the rows are in structured content: an axis with
+    one value in each range end's ``at`` (the one result's name, on every end of every measure; each row carries it)
+    and each ``around_yours`` entry's ``words`` (its own numbers again in a sentence)."""
+    out = dict(facts)
+    single = {
+        str(a.get("name"))
+        for a in facts.get("axes") or []
+        if isinstance(a, Mapping) and a.get("values") == 1
+    }
+    ranges = facts.get("ranges")
+    if single and isinstance(ranges, Mapping):
+        trimmed: dict[str, Any] = {}
+        for name, rng in ranges.items():
+            if not isinstance(rng, Mapping):
+                trimmed[name] = rng
+                continue
+            rng = dict(rng)
+            for end in ("low", "high"):
+                at = rng.get(end, {}).get("at") if isinstance(rng.get(end), Mapping) else None
+                if isinstance(at, Mapping):
+                    rng[end] = {**rng[end], "at": {k: v for k, v in at.items() if k not in single}}
+            trimmed[name] = rng
+        out["ranges"] = trimmed
+    around = facts.get("around_yours")
+    if isinstance(around, list):
+        out["around_yours"] = [
+            {k: v for k, v in a.items() if k != "words"} if isinstance(a, Mapping) else a
+            for a in around
+        ]
+    return out
+
+
+def no_card_data(page: Mapping[str, Any]) -> dict[str, Any]:
+    """L2-31 (A-15), level 1, for a client that draws no card (the integrator's I-13 decides who): a data page's
+    structured content with its rows kept, each as :func:`model_row` writes it, and its facts without what the rows
+    restate (:func:`model_facts`). A card client is unchanged: its rows ride the card and its text writes them."""
+    rows = [r for r in page.get("data") or [] if isinstance(r, Mapping)]
+    all_done = all(r.get("status") in (None, "computed") for r in rows)
+    out = dict(page)
+    if "data" in page:
+        out["data"] = [model_row(r, all_done=all_done) for r in rows]
+    if isinstance(page.get("facts"), Mapping):
+        out["facts"] = model_facts(page["facts"])
+    return out
+
+
+def rows_that_fit(page: Mapping[str, Any], *, max_bytes: int = DATA_PAGE_MAX_BYTES) -> int:
+    """L2-31: how many of a data page's rows its no-card structured content holds under ``max_bytes`` (less
+    :data:`DATA_PAGE_MARGIN_BYTES` for the members the adapter adds), at least one; the page's own count when every
+    row fits. The handler then reads that many, so keel-api's own cursor names the rest."""
+    import json
+
+    from ._channels import CHANNEL_MAP
+
+    # Q-9705 (J13-w2, W25-w2, W19-w2): only what structured content carries is sized. The page's ``card_data`` (the
+    # chart at card size, ~19 KB on a Check's checks view) rides the card (``_channels._STUDY.card``), so counting it
+    # left no room for a second row: an 8-row view read one row a page, while all 8 were 6,140 B.
+    spec = CHANNEL_MAP["study"]
+    off_model = {k for k in (*spec.card, *spec.drop) if "." not in k and k != "data"}
+    model = no_card_data({k: v for k, v in page.items() if k != "view" and k not in off_model})
+    rows = list(model.get("data") or [])
+    base = {k: v for k, v in model.items() if k != "data"}
+
+    def size(n: int) -> int:
+        return len(
+            json.dumps(
+                {**base, "data": rows[:n]}, separators=(",", ":"), ensure_ascii=False, default=str
+            ).encode()
+        )
+
+    room = max_bytes - DATA_PAGE_MARGIN_BYTES
+    n = len(rows)
+    while n > 1 and size(n) > room:
+        n -= 1
+    return n
+
+
+def _level1_structured_rows() -> bool:
+    """L2-32: whether this caller is served every check row in structured content (level 1 on)."""
+    from ._toolsets import level1_on
+
+    return level1_on()
+
+
+def _every_check_row() -> bool:
+    """Whether ``checks.rows`` may carry more than :data:`STRUCTURED_CHECK_ROWS`: level 1 on AND a surface whose
+    output schema says so. Q-9717 (J05-w2): the hosted connector always lists today's study schema
+    (``_output_schemas.output_schema_for`` never serves the level 1 variant on the listed profile, QD-86), whose
+    ``checks.rows`` holds at most five, so an 8-row Check served whole was refused by the client's own validation
+    ("data/checks/rows must NOT have more than 5 items"). There the rows stop at five and ``rows_note`` says the
+    text in the same answer lists every one."""
+    from ._toolsets import is_listed_profile
+
+    return _level1_structured_rows() and not is_listed_profile()
+
+
 def structured_study(env: Mapping[str, Any]) -> dict[str, Any]:
     """``structuredContent`` for a study read on MCP: bounded by construction (RL-58).
 
     ``headline`` and ``view.markdown`` are dropped (card_summary and the text
     carry them); ``checks.rows`` keeps at most 5 (the user's bars first, as
-    served); steps, views and notes become counts.
+    served) and says how many there are (``rows_total``, ``rows_note``); steps,
+    views and notes become counts.
     """
     out = {k: v for k, v in env.items() if k not in ("headline",)}
+    every_row = _level1_structured_rows()
+    every_check_row = _every_check_row()
     checks = env.get("checks")
     if isinstance(checks, Mapping):
+        rows = list(checks.get("rows") or [])
+        # L2-32 (T11), level 1: every check row stays (a Check has few; W40's read served 5 of 8 and its model, which
+        # never reads the text in Claude Code, guessed the rest); the runtime fit moves the rows last
+        # (``_channels._STUDY.fit_steps``, the integrator's I-1), so ``rows_note`` has nothing to say
         out["checks"] = {
             "count": checks.get("count"),
             "met": checks.get("met"),
-            "rows": list(checks.get("rows") or [])[:STRUCTURED_CHECK_ROWS],
+            "rows": rows if every_check_row else rows[:STRUCTURED_CHECK_ROWS],
         }
+        # Q-8999 item 4: the rows above are the first five by the 8,000-byte bound, and nothing said so (a Free
+        # Check read `count: 6` over five rows while its text listed eight). How many rows there are, how many of
+        # them the count leaves out and why (the text head's own numbers, :func:`check_counts`), and where the
+        # rest are, counted from the text this answer carries (`view.markdown`). Additive; `rows_note` is the first
+        # member the runtime fit gives up (`_channels._STUDY.fit_steps`).
+        counts = check_counts(env)
+        if counts and rows:
+            out["checks"]["rows_total"] = counts["rows_total"]
+            for key in ("not_included", "no_bar"):
+                if counts[key]:
+                    out["checks"][key] = counts[key]
+            listed = _check_rows_listed((env.get("view") or {}).get("markdown"))
+            if (
+                not every_check_row
+                and len(rows) > STRUCTURED_CHECK_ROWS
+                and listed > STRUCTURED_CHECK_ROWS
+            ):
+                out["checks"]["rows_note"] = (
+                    f"The text lists all {listed}."
+                    if listed == len(rows)
+                    else f"The text lists the first {listed}."
+                )
     steps = env.get("steps")
     if isinstance(steps, list):
         by_status: dict[str, int] = {}
@@ -1624,7 +2397,10 @@ def structured_study(env: Mapping[str, Any]) -> dict[str, Any]:
         out["steps"] = {"total": len(steps), "by_status": by_status}
     views = env.get("views")
     if isinstance(views, list):
-        out["views"] = {"total": len(views)}
+        # L2-91 (A-20), level 1: each view by its index, title and what it holds, so none is read to find another
+        out["views"] = (
+            {"total": len(views), "rows": view_rows(env)} if every_row else {"total": len(views)}
+        )
     subjects = env.get("subjects")
     if isinstance(subjects, list):
         # 06 §5's pinned subjects: the app's; MCP carries the count (the text

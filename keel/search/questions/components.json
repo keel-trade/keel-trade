@@ -1,0 +1,1841 @@
+{
+  "about": "Build-time questions (08-search §9.7 stage 3, R37): written once from each component's own text by a model blind to the gate's query sets, checked in as source, indexed as a field and never served. written_from is the digest of the text each set was written from; tests/test_search_questions.py names every component whose text has changed since, or that has none.",
+  "questions": {
+    "AD": [
+      "is money flowing into this coin or out",
+      "accumulation distribution volume indicator",
+      "cumulative money flow from close location in bar range",
+      "Chaikin A/D line buying vs selling pressure"
+    ],
+    "ADOSC": [
+      "spot when buying pressure starts speeding up",
+      "Chaikin oscillator money flow momentum",
+      "fast minus slow EMA of accumulation distribution line",
+      "volume oscillator for accumulation turning points"
+    ],
+    "ADX": [
+      "only trade when the market is trending, not choppy",
+      "trend strength indicator regardless of direction",
+      "regime filter trending vs ranging market",
+      "DMI directional movement strength reading"
+    ],
+    "ADXR": [
+      "smoother trend strength reading with fewer false flips",
+      "average directional movement rating smoothed trend strength",
+      "laggier trend strength filter for regime gating",
+      "Wilder directional rating choppiness filter"
+    ],
+    "ATR": [
+      "how much does price move per candle",
+      "average true range volatility measure",
+      "absolute volatility input for stop distance or sizing",
+      "typical daily range in dollars"
+    ],
+    "AboveThresholdFilter": [
+      "only trade when momentum is above 5%",
+      "binary mask where signal exceeds a minimum value",
+      "gate signals by minimum strength cutoff",
+      "greater-than condition boolean filter"
+    ],
+    "Abs": [
+      "how big the move is, ignoring up or down",
+      "magnitude of a signal without its sign",
+      "strip sign from returns as volatility proxy",
+      "unsigned size of momentum"
+    ],
+    "AddCount": [
+      "trail the stop once all my adds are in",
+      "number of scale-in adds made on the current trade",
+      "position layer reader counting adds",
+      "how many times have I pyramided into this position"
+    ],
+    "AdverseVolCap": [
+      "limit risk if every position moves against me at once",
+      "worst-case adverse portfolio volatility cap market neutral",
+      "cap weights by stress scenario volatility",
+      "long-short book worst case risk limit"
+    ],
+    "AlignToFrequency": [
+      "use a daily signal while trading hourly",
+      "forward fill coarse timeframe signal onto finer grid",
+      "project higher timeframe signal to execution frequency",
+      "upsample signal for multi-timeframe strategy"
+    ],
+    "AllowEntry": [
+      "only open new trades when this condition is true",
+      "entry gate mask for opening trades",
+      "block entries with cooldown or daily trade limit",
+      "trade permission filter, no new positions"
+    ],
+    "AnalyticalFDMCombiner": [
+      "blend several trading rules without diluting the signal",
+      "combine forecasts with diversification multiplier correction",
+      "weighted forecast combination with correlation-based FDM",
+      "Carver forecast diversification multiplier blend"
+    ],
+    "AnchoredReturn": [
+      "buy the first 3.5% dip after the signal candle",
+      "return since the bar a signal turned on",
+      "pullback entry signal after a trigger bar",
+      "price change from trigger candle close"
+    ],
+    "AndCombinator": [
+      "only trade when all my conditions are met",
+      "combine boolean filter masks with AND logic",
+      "require every filter true before trading",
+      "intersect multiple conditions, logical conjunction"
+    ],
+    "ApplyMask": [
+      "zero out my signal on coins that fail the filter",
+      "apply boolean filter mask to a score",
+      "combine signal and filter branches, excluded set to zero",
+      "multiply signal by eligibility flag"
+    ],
+    "ApplyUniverseMask": [
+      "ignore coins outside my tradable list before ranking",
+      "apply stored universe mask, excluded assets to NaN",
+      "restrict cross-sectional operations to active universe",
+      "drop illiquid names before z-scoring"
+    ],
+    "Aroon": [
+      "is price making recent highs or recent lows",
+      "trend direction from recency of highs vs lows",
+      "bars since highest high minus bars since lowest low",
+      "new-high timing trend detector"
+    ],
+    "AssetAligner": [
+      "make the funding data cover the same coins as prices",
+      "align secondary feed columns to the OHLCV universe",
+      "cut signal columns to assets in a stored slot",
+      "match symbols between two dataframes"
+    ],
+    "AssetForecasts": [
+      "long these coins, short those, at my chosen strengths",
+      "declared per-market forecast for a hand-held book",
+      "static signed conviction per asset on forecast scale",
+      "discretionary views as a manual portfolio bias"
+    ],
+    "AssetSelect": [
+      "just trade BTC and ETH",
+      "keep only a hard-coded list of assets",
+      "fixed symbol whitelist universe filter",
+      "pick specific tickers for a basket"
+    ],
+    "AtEntry": [
+      "set my stop from the ATR when I entered",
+      "value sampled at the trade's entry bar, held for the trade",
+      "frozen stop or target level for R multiple",
+      "snapshot an indicator when the trade opened as 1R"
+    ],
+    "AveragePairwiseCorrelationRegime": [
+      "are all coins moving together right now",
+      "mean cross-asset correlation of log returns as regime signal",
+      "detect crowded high-correlation market regime",
+      "market herding gauge risk-on risk-off"
+    ],
+    "AveragePrice": [
+      "my average entry after adding to the position",
+      "size-weighted average entry price after scale-ins",
+      "cost basis reader for a trade with adds",
+      "breakeven price after pyramiding"
+    ],
+    "BarsHeld": [
+      "exit after a week",
+      "bars since trade entry for a time exit",
+      "max holding period reader",
+      "trade age, time in trade counter"
+    ],
+    "BarsSinceExit": [
+      "wait a few hours before re-entering after an exit",
+      "bars since last exit cooldown reader",
+      "re-entry delay gate counter",
+      "time since last trade closed"
+    ],
+    "BelowThresholdFilter": [
+      "only pick coins with negative funding",
+      "binary mask where value is below a cutoff",
+      "filter weak or negative conditions",
+      "less-than condition boolean filter"
+    ],
+    "BenchmarkDemean": [
+      "remove the bitcoin effect from my signals",
+      "subtract benchmark mean signal from every asset",
+      "approximate beta-neutral signal adjustment",
+      "strip the market factor relative to BTC and ETH"
+    ],
+    "BetaEstimator": [
+      "how much does each coin move with bitcoin",
+      "rolling beta of each asset to a benchmark",
+      "compute market beta for hedging",
+      "sensitivity to BTC regression coefficient"
+    ],
+    "BetaHedgeAllocator": [
+      "hedge out the market so I'm not just long crypto",
+      "neutralize portfolio beta exposure",
+      "adjust weights to be beta neutral",
+      "market-neutral hedge ratio overlay"
+    ],
+    "BollingerBands": [
+      "buy when price touches the lower band",
+      "price position within volatility bands",
+      "standard deviation envelope for mean reversion or breakout",
+      "%B indicator"
+    ],
+    "BoxCox": [
+      "tame skewed volume data before normalizing",
+      "power transform to stabilize variance of positive signal",
+      "reduce skewness before z-score",
+      "log-like transform for heavy-tailed data"
+    ],
+    "BreakOfStructure": [
+      "price just broke the last swing high",
+      "smart money concepts structure break pulse",
+      "signed event when a swing level is taken",
+      "BOS higher high or lower low confirmation"
+    ],
+    "BreakerBlock": [
+      "the level that failed now holds as support",
+      "ICT breaker and mitigation block zones",
+      "distance to nearest flipped supply or demand zone",
+      "failed order block turned support resistance flip"
+    ],
+    "BreakerBlockEntry": [
+      "buy the retest of a failed level that flipped",
+      "SMC breaker retest entry signal long and short",
+      "enter at bullish demand breaker or bearish supply breaker",
+      "support resistance flip retest trade"
+    ],
+    "BreakoutDistance": [
+      "how far price has broken out of its range",
+      "continuous breakout strength from channel midpoint",
+      "vol-normalized breakout trend following signal",
+      "range expansion distance from midline"
+    ],
+    "CCI": [
+      "is price stretched far from its average",
+      "commodity channel index momentum oscillator",
+      "typical price deviation from mean in mean-deviation units",
+      "overbought oversold plus or minus 100 indicator"
+    ],
+    "CDFTransform": [
+      "is volatility in the top 10% of its recent history",
+      "rolling empirical CDF percentile rank",
+      "distribution-free normalization of a signal",
+      "where today sits versus its own past quantiles"
+    ],
+    "CMO": [
+      "momentum score from up moves versus down moves",
+      "Chande momentum oscillator symmetric -100 to 100",
+      "RSI alternative centered at zero",
+      "bounded ratio of gains to losses"
+    ],
+    "CalendarRebalance": [
+      "rebalance my portfolio every Monday",
+      "periodic rebalance flags on a calendar schedule",
+      "time-based weekly or monthly rebalancing trigger",
+      "scheduled reweighting dates"
+    ],
+    "ChangeOfCharacter": [
+      "the trend just turned",
+      "SMC CHoCH reversal structure break",
+      "pulse when a structure break reverses the trend",
+      "market structure shift reversal trigger"
+    ],
+    "Clip": [
+      "cap extreme values in my signal",
+      "bound signal values between lower and upper limits",
+      "limit outliers before combining or sizing",
+      "clamp values to fixed min and max"
+    ],
+    "ConstantForecast": [
+      "just hold a basket of coins",
+      "fixed forecast for every asset, buy and hold",
+      "constant conviction index basket entry",
+      "always-long static allocation"
+    ],
+    "Cooldown": [
+      "don't re-enter for 12 hours after exiting",
+      "block new entries for N bars after each exit",
+      "post-exit lockout period",
+      "re-entry wait timer"
+    ],
+    "CorrelationEstimator": [
+      "how correlated are my trading rules",
+      "estimate correlation matrix between forecasts",
+      "inter-rule correlation for diversification multiplier",
+      "shrinkage correlation of signal changes"
+    ],
+    "CrossSectionalAggregator": [
+      "average momentum across all coins as a market gauge",
+      "aggregate multi-asset signal into one market series",
+      "median or trimmed mean across assets per bar",
+      "market breadth index from per-coin values"
+    ],
+    "CrossSectionalDemedian": [
+      "rank coins without inflating weak days",
+      "demedian across assets preserving dispersion",
+      "cross-section centered and scaled by slow normalizer",
+      "relative value signal keeping spread magnitude"
+    ],
+    "CrossSectionalDispersionRegime": [
+      "are coins moving differently from each other",
+      "cross-sectional return dispersion regime",
+      "detect high differentiation periods for relative value",
+      "coin-picking environment spread indicator"
+    ],
+    "CrossSectionalZScore": [
+      "rank coins against each other each bar",
+      "cross-sectional z-score normalization",
+      "zero-sum long short ranking signal",
+      "relative strength standardization across universe"
+    ],
+    "Crossover": [
+      "fast EMA above slow EMA",
+      "fast minus slow signal difference",
+      "EWMAC two moving averages trend signal",
+      "MACD-style spread between two averages"
+    ],
+    "CrossoverCombinator": [
+      "bull or bear depending on fast vs slow average",
+      "binary regime from fast slow crossover",
+      "regime switching from moving average cross",
+      "golden cross death cross switch"
+    ],
+    "CumulativeReturnTransform": [
+      "turn prices into an equity curve starting at 1",
+      "cumulative return growth factor",
+      "normalized price performance comparison",
+      "rebased total return index"
+    ],
+    "CumulativeSum": [
+      "running total of net taker buying",
+      "running total per column with optional session reset",
+      "build CVD cumulative volume delta",
+      "expanding sum accumulator"
+    ],
+    "DEMA": [
+      "faster moving average with less lag",
+      "double exponential moving average",
+      "reduced-lag trend-following average",
+      "low lag price smoother"
+    ],
+    "Difference": [
+      "change in funding rate since the last bar",
+      "change from previous value in absolute units",
+      "level change instead of percentage return",
+      "raw-unit delta or rate of change"
+    ],
+    "DispersionWeightMapper": [
+      "lean directional when coins diverge, relative when they don't",
+      "map dispersion to time-series vs cross-sectional weights",
+      "dynamic TS XS allocation weights output",
+      "regime-based blend weights from return spread"
+    ],
+    "DispersionWeightedCombinator": [
+      "blend trend and relative value depending on market spread",
+      "combine time-series and cross-sectional forecasts by dispersion",
+      "dynamic blending of directional and relative signals",
+      "adaptive mix of absolute and relative momentum"
+    ],
+    "Displacement": [
+      "big impulse candle",
+      "ICT impulse candle detection",
+      "bar body much larger than recent range pulse",
+      "strong momentum wide range bar"
+    ],
+    "DollarVolumeLoader": [
+      "only trade coins with $10M daily volume",
+      "load traded notional in USD per bar",
+      "dollar volume liquidity data",
+      "turnover in quote currency"
+    ],
+    "DonchianChannel": [
+      "buy when price hits a 20-day high",
+      "position within highest high lowest low channel",
+      "price channel breakout trend following",
+      "turtle trading breakout channel"
+    ],
+    "DrawdownFromPeak": [
+      "exit if I give back 8% from the high",
+      "trade drawdown from best close reader",
+      "percentage trailing stop input",
+      "pullback from maximum favorable price"
+    ],
+    "DynamicEqualWeightAllocator": [
+      "split capital evenly across whatever positions are open",
+      "equal weight 1/n active adapting to position count",
+      "rebalance equal allocation on entry or exit",
+      "variable count equal split"
+    ],
+    "EWMA": [
+      "20 period EMA of bitcoin",
+      "exponential moving average of close for trend following",
+      "smoothed price building block for crossover",
+      "exponential average price line"
+    ],
+    "EWMATransform": [
+      "smooth out a noisy signal",
+      "exponential smoothing of any signal",
+      "noise filter between indicator and scaling",
+      "EMA of RSI or a forecast"
+    ],
+    "EmpiricalFDM": [
+      "combined signal got too weak, scale it back up",
+      "rescale combined forecast to target volatility",
+      "empirical forecast diversification multiplier",
+      "restore forecast magnitude after averaging"
+    ],
+    "EntriesThisSignal": [
+      "only re-enter once per signal",
+      "count entries since the entry signal turned on",
+      "reentry gate per signal episode",
+      "limit repeated trades on the same setup"
+    ],
+    "EntryCount": [
+      "max 3 trades per day",
+      "entries opened in the current window reader",
+      "daily trade limit gate",
+      "trade frequency cap"
+    ],
+    "EntryPrice": [
+      "compare current price to where I got in",
+      "price the trade opened at, held for its life",
+      "entry close level for stop or target",
+      "fill price of the position"
+    ],
+    "EqualForecastCombiner": [
+      "average my signals equally",
+      "combine forecast branches with equal weight",
+      "zero-config 1/N forecast blend",
+      "simple average ensemble of rules"
+    ],
+    "EqualWeightAllocator": [
+      "same allocation to every coin",
+      "equal weight 1/N instrument weighting",
+      "uniform allocation across instruments",
+      "naive diversification"
+    ],
+    "EqualWeightRebalancer": [
+      "reset to equal weights each month",
+      "equal weight active assets on rebalance dates",
+      "passive portfolio construction rebalance",
+      "index-style equal weighting"
+    ],
+    "EqualWeightSizer": [
+      "split my leverage evenly across open trades",
+      "equal weight entry exit sizer 1/n",
+      "divide gross leverage across signals",
+      "split the book evenly"
+    ],
+    "Exit": [
+      "close the trade on stop loss or take profit",
+      "close the whole trade when a mask is 1",
+      "trade action for trailing stop or time-based close",
+      "sell condition to close position"
+    ],
+    "Exposure": [
+      "combine several trade books before sizing",
+      "position to signed units held as a signal",
+      "end trade rules and output signed holdings",
+      "net holdings series"
+    ],
+    "Extract": [
+      "pull one branch out after parallel",
+      "take a single value out of a dict",
+      "select key from parallel output",
+      "get named element"
+    ],
+    "ExtractSeries": [
+      "just get the close prices",
+      "extract one price field from OHLCV",
+      "close high low or volume as a DataFrame",
+      "select column from candles"
+    ],
+    "FairValueGap": [
+      "find gaps left by a fast three-candle move",
+      "ICT imbalance zone tracker",
+      "nearest active FVG distance or consequent encroachment",
+      "price inefficiency gap levels"
+    ],
+    "FairValueGapEntry": [
+      "buy when price comes back to fill the gap",
+      "SMC imbalance entry long and short",
+      "enter on return to an FVG",
+      "gap fill retest trade"
+    ],
+    "FallingSignalFilter": [
+      "RSI is rolling over",
+      "mask where signal declines over a lookback",
+      "detect downward momentum in an indicator",
+      "decreasing slope condition"
+    ],
+    "FillNaN": [
+      "replace missing weights with zero",
+      "fill NaN with a constant",
+      "clean up NaNs at end of pipeline",
+      "default missing values"
+    ],
+    "FixedWeightAllocator": [
+      "put 10% in each of up to 10 positions",
+      "fixed equal weight per entry by max positions",
+      "static position sizing 1/max_positions",
+      "slot-based allocation"
+    ],
+    "FixedWeightSizer": [
+      "10% per trade",
+      "same fixed weight per open position",
+      "fixed size per name, gross exposure floats",
+      "constant bet size"
+    ],
+    "ForecastCapper": [
+      "stop one signal from dominating my book",
+      "clip forecast to a symmetric cap of 20",
+      "limit extreme forecasts",
+      "forecast ceiling"
+    ],
+    "ForecastClipper": [
+      "long only from my signals",
+      "asymmetric forecast bounds clamp",
+      "enforce long-only or short-only forecasts",
+      "no shorts constraint"
+    ],
+    "ForecastCombiner": [
+      "weight my trend signal 60% and carry 40%",
+      "combine forecast branches with explicit weights",
+      "weighted forecast blend after parallel",
+      "ensemble weighting of rules"
+    ],
+    "ForecastMapperConvex": [
+      "bet bigger on the strongest signals",
+      "power-law forecast mapping to amplify extremes",
+      "non-linear convex or concave forecast transform",
+      "exponent sizing curve"
+    ],
+    "ForecastMapperGrouped": [
+      "cluster forecasts near a target size",
+      "two-slope piecewise linear forecast mapping",
+      "lift weak signals out of dead zone, compress extremes",
+      "double hump distribution mapping"
+    ],
+    "ForecastMapperWinged": [
+      "trust moderate trends more than extreme ones",
+      "tent-shaped forecast mapping dampening extremes",
+      "peak at breakpoint then decline toward zero at cap",
+      "reversal-risk-aware trend sizing"
+    ],
+    "ForecastRemap": [
+      "convert a 0-100 score to -20..20",
+      "linear rescale forecast from one range to another",
+      "map bounded values to a target range",
+      "min-max range conversion"
+    ],
+    "ForecastScaler": [
+      "make my signals comparable before blending",
+      "scale signal to target average absolute forecast of 10",
+      "normalize forecast magnitude",
+      "Carver forecast scalar"
+    ],
+    "ForecastWeightNormalizer": [
+      "turn signals into weights at 2x leverage",
+      "normalize forecasts to weights by sum of absolute values",
+      "simplest position sizing for forecasts",
+      "conviction-proportional allocation"
+    ],
+    "FundingDataLoader": [
+      "short the coins with high funding",
+      "load funding rate history for universe symbols",
+      "funding carry data source for perps",
+      "perpetual swap financing rate feed"
+    ],
+    "FundingDispersionRegime": [
+      "are funding rates spread out across coins",
+      "cross-sectional dispersion of funding rates regime",
+      "gate carry signals when funding diverges",
+      "carry opportunity differentiation indicator"
+    ],
+    "FundingLevelRegime": [
+      "is funding extreme across the market",
+      "average absolute funding rate regime",
+      "gate carry strategy by overall funding intensity",
+      "market-wide leverage cost heat gauge"
+    ],
+    "GarmanKlassVolatility": [
+      "better volatility estimate using highs and lows",
+      "annualized OHLC range-based volatility estimator",
+      "efficient variance estimate from open high low close",
+      "Parkinson-style range volatility"
+    ],
+    "GiveBack": [
+      "trail my stop 3 ATR from the best close",
+      "distance price has come back from trade's best close",
+      "chandelier or ATR trailing stop input",
+      "profit given back in price units"
+    ],
+    "GroupAssetFilter": [
+      "run this leg on the DeFi coins only",
+      "keep assets of one named universe group",
+      "sector bucket filter from Universe declaration",
+      "majors branch subset selection"
+    ],
+    "HeikinAshi": [
+      "smoother candles to see the trend",
+      "convert OHLCV to smoothed average bars",
+      "noise-reduced candlesticks before indicators",
+      "HA candles"
+    ],
+    "HistoricalVolatility": [
+      "how volatile has this coin been lately",
+      "annualized close-to-close realized volatility",
+      "standard deviation of log returns for vol targeting",
+      "historic vol risk measure"
+    ],
+    "Hurst": [
+      "is this coin trending or mean reverting",
+      "rolling exponent via rescaled range analysis",
+      "regime classifier trending vs mean-reverting",
+      "fractal persistence measure"
+    ],
+    "IDMPortfolioAggregator": [
+      "combine per-coin systems into one portfolio",
+      "instrument diversification multiplier aggregation",
+      "aggregate subsystem blocks into portfolio positions",
+      "Carver portfolio diversification boost"
+    ],
+    "IchimokuCloud": [
+      "is price above or below the cloud",
+      "multi-component trend state from kumo position",
+      "discrete bullish bearish neutral trend filter",
+      "Japanese cloud chart trend system"
+    ],
+    "InertiaManager": [
+      "stop re-entering while I'm already in",
+      "deduplicate repeating selection into entry and exit events",
+      "only trade the first bar of the signal",
+      "convert selection mask to discrete trade events"
+    ],
+    "IsLong": [
+      "tighter stop on my longs",
+      "1 while holding a long trade, else 0",
+      "side-specific rule reader for long positions",
+      "long side flag"
+    ],
+    "IsShort": [
+      "different stop for short trades",
+      "1 while holding a short trade, else 0",
+      "side-specific rule reader for short positions",
+      "short side flag"
+    ],
+    "KeltnerChannel": [
+      "price breaking above the upper ATR band",
+      "price position within EMA and ATR bands",
+      "volatility-adaptive breakout channel",
+      "ATR envelope indicator"
+    ],
+    "Lag": [
+      "what if I trade one bar late",
+      "delay execution by N bars",
+      "test signal robustness to execution delay",
+      "shift signal forward in time"
+    ],
+    "LastTradeReturn": [
+      "only take the next trade if the last one won",
+      "realized return of previous trade on this asset",
+      "gate entries on prior trade outcome",
+      "previous win or loss filter"
+    ],
+    "LevelEntry": [
+      "buy when price reaches the demand zone",
+      "enter when price touches a stored price level",
+      "limit-style entry at order block or swing low",
+      "entry at support or resistance level"
+    ],
+    "LevelStop": [
+      "stop out below the swing low I entered on",
+      "structure stop at level frozen at entry",
+      "exit when close crosses price level with ATR buffer",
+      "support-based stop loss with ratchet"
+    ],
+    "LevelTakeProfit": [
+      "take profit at the previous high",
+      "exit or sell fraction when price reaches target level",
+      "price level target frozen at entry",
+      "resistance-based profit target"
+    ],
+    "LeverageCap": [
+      "never go above 3x leverage",
+      "cap gross portfolio leverage by scaling weights",
+      "hard leverage limit risk control",
+      "max exposure constraint"
+    ],
+    "LinearForecastMapper": [
+      "ignore weak signals and boost strong ones",
+      "piecewise linear mapping with dead zone and boost",
+      "variance-preserving forecast mapping replacing capper",
+      "threshold out noise forecasts"
+    ],
+    "LinearRegressionR2": [
+      "only trade clean, smooth trends",
+      "rolling R squared of log-price regression",
+      "trend cleanliness versus choppy measure",
+      "trend linearity goodness of fit"
+    ],
+    "LiquiditySweep": [
+      "price swept the highs then closed back below",
+      "stop hunt reclaim reversal pulse",
+      "liquidity grab of a level then close back inside",
+      "turtle soup false breakout signal"
+    ],
+    "Load": [
+      "reuse a value I saved earlier in the pipeline",
+      "fetch value from a named context slot",
+      "read stored slot into current step",
+      "recall named variable"
+    ],
+    "LogReturn": [
+      "percent change of price, log version",
+      "logarithmic return over N periods",
+      "additive returns for volatility analysis",
+      "continuously compounded return"
+    ],
+    "LongShortWeightConverter": [
+      "build the short leg of my pair trade",
+      "force all non-zero weights to the short side",
+      "long or short mode book conversion",
+      "flip book direction to short only"
+    ],
+    "LossStreak": [
+      "stop trading after two losses in a row",
+      "consecutive losing trades reader",
+      "losing run gate for entries",
+      "circuit breaker after drawdown run"
+    ],
+    "MACD": [
+      "histogram crossing above zero",
+      "moving average convergence divergence line minus signal",
+      "trend momentum from two exponential averages",
+      "12 26 9 oscillator"
+    ],
+    "MFI": [
+      "RSI that also uses volume",
+      "volume-weighted overbought oversold oscillator",
+      "money flow index above 80 below 20",
+      "volume-confirmed momentum indicator"
+    ],
+    "MOM": [
+      "how many dollars has price moved over 10 bars",
+      "raw price momentum absolute difference over lookback",
+      "price change in price units momentum",
+      "n-period price delta"
+    ],
+    "ManualWeightAllocator": [
+      "50% BTC, 30% ETH, 20% SOL",
+      "hand-declared fixed allocation per instrument",
+      "constant per-asset weights house view",
+      "custom portfolio split"
+    ],
+    "MarketLeverageScaler": [
+      "3x in a bull market, 1x otherwise",
+      "renormalize gross exposure to regime leverage target",
+      "lever up when market is risk-on",
+      "regime-dependent leverage"
+    ],
+    "MarketRiskScaler": [
+      "size down when market volatility is high",
+      "scale whole book by market-wide risk metric",
+      "risk-off haircut threshold scaling",
+      "volatility regime position reduction"
+    ],
+    "MarketTrendRegimeFilter": [
+      "only trade when the crypto market is trending up",
+      "market-wide bull bear regime from EMA crossover",
+      "portfolio-level trend filter on market index",
+      "risk-on risk-off market direction"
+    ],
+    "MarketVolumeRegimeFilter": [
+      "trade bigger when the whole market is active",
+      "market-wide high-volume regime from dollar volume",
+      "scale leverage by overall market activity",
+      "market participation regime"
+    ],
+    "MaskAnd": [
+      "require trend and volume filters both true",
+      "combine boolean masks with AND",
+      "all branches must pass mask",
+      "logical intersection of conditions"
+    ],
+    "MaskOr": [
+      "trade if any of my conditions hit",
+      "combine boolean masks with OR",
+      "any branch true mask",
+      "logical union of filters"
+    ],
+    "MaxAdverse": [
+      "how deep underwater has this trade been",
+      "worst return so far in trade MAE",
+      "maximum adverse excursion reader",
+      "lowest point of open trade"
+    ],
+    "MaxFavorable": [
+      "once up 10%, tighten the trail",
+      "best return reached so far MFE",
+      "maximum favorable excursion reader",
+      "peak unrealized profit"
+    ],
+    "MaxHold": [
+      "close the trade after 3 days",
+      "time exit after N bars held",
+      "maximum holding period exit rule",
+      "time stop"
+    ],
+    "MeanReversionDistance": [
+      "how stretched is price from its average",
+      "price distance from moving average in ATR units",
+      "volatility-normalized extension for mean reversion",
+      "overextension from mean"
+    ],
+    "MinMaxNormalize": [
+      "scale a signal between 0 and 1",
+      "rolling min-max normalization",
+      "bounded input preserving signal shape",
+      "stochastic-style range scaling"
+    ],
+    "NATR": [
+      "volatility as a percent of price",
+      "normalized ATR for cross-asset comparison",
+      "percentage true range volatility",
+      "relative average range"
+    ],
+    "NegateTransform": [
+      "flip my signal so high funding means short",
+      "multiply signal by -1 to invert polarity",
+      "reverse direction for carry or mean reversion",
+      "invert sign"
+    ],
+    "NotionalVolumeExtractor": [
+      "rank coins by liquidity",
+      "candle volume times close notional proxy",
+      "per-bar turnover from OHLCV",
+      "USD volume estimate"
+    ],
+    "OBV": [
+      "is volume confirming the price move",
+      "on balance volume cumulative flow",
+      "buying selling pressure divergence detection",
+      "volume running total by up and down days"
+    ],
+    "OpenInterestLoader": [
+      "are traders piling into leveraged positions",
+      "load open interest data for positioning",
+      "OI delta crowding and liquidation risk source",
+      "outstanding contracts data"
+    ],
+    "OpenInterestRegime": [
+      "is the market overcrowded with leverage",
+      "market-wide open interest crowding regime",
+      "binary positioning state from OI z-scores",
+      "leverage buildup washout detector"
+    ],
+    "OrCombinator": [
+      "trade if volume or momentum looks good",
+      "combine filter masks with OR logic",
+      "any condition sufficient boolean combination",
+      "disjunction of filters"
+    ],
+    "OrderBlock": [
+      "where did the big move start from",
+      "ICT SMC supply and demand zone tracker",
+      "nearest active block distance or proximal distal line",
+      "institutional order zone levels"
+    ],
+    "OrderBlockEntry": [
+      "buy when price returns to the demand zone",
+      "SMC order block retest entry long and short",
+      "enter at bullish demand or bearish supply block",
+      "supply demand zone trade"
+    ],
+    "ParabolicSAR": [
+      "trailing stop that follows the trend",
+      "stop and reverse trailing level indicator",
+      "trend reversal detector with accelerating stop",
+      "Wilder SAR dots"
+    ],
+    "PeakLevel": [
+      "trail my stop up under each new swing low",
+      "best stored price level since entry ratchet",
+      "trailing structure stop that only tightens",
+      "highest support level since entry"
+    ],
+    "PeakPrice": [
+      "highest price since I bought",
+      "best close since trade entry high-water mark",
+      "trailing stop reference level",
+      "running max price in trade"
+    ],
+    "PercentageNormalizationTransform": [
+      "express ATR as percent of price",
+      "normalize indicator by price for cross-asset comparison",
+      "price-relative percentage conversion",
+      "divide by close"
+    ],
+    "PortfolioMarginCap": [
+      "avoid getting liquidated on cross margin",
+      "cap projected maintenance margin consumption",
+      "Hyperliquid cross-margin liquidation guard",
+      "margin usage limit"
+    ],
+    "PredictedFundingLoader": [
+      "what will the next funding payment be",
+      "load predicted next-settlement funding rate",
+      "venue forecast funding data source",
+      "expected funding estimate"
+    ],
+    "PremiumDiscount": [
+      "am I buying cheap or expensive in the range",
+      "SMC cheap vs expensive half of the range",
+      "close position in dealing range 0 to 1",
+      "equilibrium 50% level filter"
+    ],
+    "PremiumLoader": [
+      "are perps trading above spot",
+      "load perp mark versus oracle premium data",
+      "basis and crowding data source",
+      "perp-spot spread feed"
+    ],
+    "PremiumRegime": [
+      "are perps trading rich across the market",
+      "market-wide perp premium crowding regime",
+      "binary crowding state from premium z-scores",
+      "contango backwardation detector"
+    ],
+    "PriceDataLoader": [
+      "get candle data for my coins",
+      "load OHLCV price data for universe",
+      "first pipeline step price source",
+      "historical bars feed"
+    ],
+    "QuantileRangeSelector": [
+      "trade only the top quartile by momentum",
+      "mask assets with percentile rank in a band",
+      "turn cross-sectional rank into tradeable mask",
+      "decile bucket selection"
+    ],
+    "QuantileRankTransform": [
+      "rank coins 0 to 100 by momentum",
+      "cross-sectional percentile rank transform",
+      "common 0-100 scale for indicators",
+      "percentile scoring"
+    ],
+    "ROC": [
+      "percent change over the last 20 bars",
+      "rate of change momentum signal",
+      "percentage return over lookback",
+      "price momentum percent"
+    ],
+    "RSI": [
+      "buy when oversold under 30",
+      "relative strength index overbought oversold oscillator",
+      "bounded momentum mean reversion signal",
+      "Wilder 14-period momentum"
+    ],
+    "RangeSelector": [
+      "only coins with values between 1 and 5",
+      "select values within numeric range binary mask",
+      "band filter low high bounds",
+      "between condition filter"
+    ],
+    "RankTransform": [
+      "long top 5, short bottom 5",
+      "rank assets 1 to N cross-sectionally",
+      "ordinal ranking for portfolio construction",
+      "sort order positions"
+    ],
+    "RealizedPnL": [
+      "stop trading a coin after losing 2% today",
+      "realized return of closes in window reader",
+      "per-asset daily loss limit input",
+      "closed profit and loss today"
+    ],
+    "RealizedVolCap": [
+      "cut size when my portfolio is getting too volatile",
+      "cap weights by recent realized portfolio volatility",
+      "scale down when realized vol exceeds target",
+      "portfolio vol brake"
+    ],
+    "RealizedVolatility": [
+      "intraday volatility for each daily bar",
+      "measure each bar's vol from finer bars inside it",
+      "high-frequency realized variance measurement",
+      "sum of squared intrabar returns"
+    ],
+    "RealizedVolatilityRegime": [
+      "is the market in a high volatility period",
+      "universe average annualized vol regime",
+      "vol spike detector for gating",
+      "market vol state"
+    ],
+    "Reduce": [
+      "take half off at the first target",
+      "sell a fraction of initial size once per trade",
+      "partial take profit scale out action",
+      "trim position"
+    ],
+    "RegimeGate": [
+      "turn off momentum in choppy markets",
+      "gate forecast on off by regime condition",
+      "hard regime conditioning of signal",
+      "switch strategy by market state"
+    ],
+    "RegimeLeverageScaler": [
+      "lever up in a bull regime but expire stale signals",
+      "regime leverage target with decay to neutral",
+      "renormalize exposure from slower-clock regime",
+      "regime-based leverage with staleness"
+    ],
+    "RegimeScale": [
+      "trade smaller when conditions are bad",
+      "scale forecast proportional to regime index",
+      "soft regime conditioning",
+      "regime-weighted exposure dial"
+    ],
+    "RegimeWeightedBlender": [
+      "favor momentum when trending, mean reversion when ranging",
+      "blend two forecasts by regime signal",
+      "adaptive allocation between two strategies",
+      "regime-switching mix"
+    ],
+    "RelativeVolume": [
+      "unusually high volume today",
+      "current volume vs rolling average ratio",
+      "volume spike detector",
+      "RVOL"
+    ],
+    "ResidualMomentum": [
+      "momentum after removing bitcoin's move",
+      "cross-sectional momentum of residual returns vs benchmarks",
+      "idiosyncratic return momentum out-of-sample",
+      "alpha momentum beta-stripped"
+    ],
+    "ReturnFromAverage": [
+      "take profit 5% above my average entry",
+      "trade gain relative to average entry after adds",
+      "profit vs cost basis reader",
+      "gain on averaged position"
+    ],
+    "ReturnSinceLastFill": [
+      "add every 2% lower",
+      "gain or loss since last fill, entry or add",
+      "scale-in spacing reader",
+      "distance from last buy"
+    ],
+    "ReturnVolatility": [
+      "daily volatility of each coin for sizing",
+      "EWMA volatility of percentage returns",
+      "per-asset vol estimate input for sizers",
+      "exponentially weighted standard deviation"
+    ],
+    "RisingSignalFilter": [
+      "RSI rising out of oversold",
+      "mask where signal rising over lookback",
+      "detect upward momentum in indicator",
+      "increasing slope condition"
+    ],
+    "RiskBudgetSizer": [
+      "same risk per position regardless of volatility",
+      "size to fixed volatility budget per name",
+      "weight equals risk per position over sigma",
+      "inverse vol position sizing"
+    ],
+    "RiskParityAllocator": [
+      "give each coin equal risk",
+      "inverse volatility weights across instruments",
+      "risk parity allocation",
+      "equal risk contribution"
+    ],
+    "RiskRewardTarget": [
+      "take profit at 2R",
+      "target at multiple of stop distance",
+      "risk reward ratio take profit",
+      "R-multiple exit"
+    ],
+    "RiskSizer": [
+      "risk 1% of my account per trade",
+      "size trade by fixed fraction to stop distance",
+      "position size from stop loss risk",
+      "fixed fractional sizing"
+    ],
+    "RobustZScore": [
+      "z-score that isn't thrown off by spikes",
+      "rolling median and MAD normalization",
+      "outlier-resistant standardization",
+      "robust scaling heavy tails"
+    ],
+    "RollingAutocorrelation": [
+      "are returns trending or reverting lately",
+      "autocorrelation over a moving window at a lag",
+      "serial dependence regime signal",
+      "momentum persistence measure"
+    ],
+    "RollingBeta": [
+      "how sensitive is each coin to BTC",
+      "rolling OLS beta vs benchmark signal",
+      "market sensitivity measurement per asset",
+      "co-movement slope"
+    ],
+    "RollingCorrelation": [
+      "is this coin moving with the rest of the market",
+      "mean pairwise correlation over a moving window per asset",
+      "co-movement measure for diversification potential",
+      "herding vs dispersion signal per coin"
+    ],
+    "RollingDollarVolumeMask": [
+      "only coins with $10M traded in the last 24h",
+      "trailing dollar volume floor tradability mask",
+      "causal liquidity gate on notional traded",
+      "minimum turnover filter"
+    ],
+    "RollingKurtosis": [
+      "are big moves becoming more likely",
+      "rolling excess kurtosis tail heaviness",
+      "fat-tailed regime detector",
+      "tail risk gauge from return distribution"
+    ],
+    "RollingMean": [
+      "smooth hourly funding over 7 days",
+      "trailing arithmetic mean of a signal",
+      "rolling average over fixed duration",
+      "moving average of any series"
+    ],
+    "RollingPercentile": [
+      "is current volatility in the top 10% of the past year",
+      "percentile rank over a moving window of own history",
+      "historical context percentile filter",
+      "how unusual is today's reading"
+    ],
+    "RollingSkewness": [
+      "are returns lopsided toward crashes",
+      "skewness of returns over a moving window",
+      "asymmetric return regime filter",
+      "crash risk negative skew indicator"
+    ],
+    "RollingUniverseMask": [
+      "trade the top 20 coins but don't churn the list",
+      "top-N universe mask with hysteresis retention",
+      "deployable rolling universe membership",
+      "sticky ranking buffer for constituent changes"
+    ],
+    "RollingVolumeUniverseMask": [
+      "trade only the 30 most liquid coins",
+      "top N assets by rolling dollar volume re-ranked on calendar",
+      "liquidity universe filter after loading prices",
+      "dynamic index membership by turnover"
+    ],
+    "RollingZScoreTransform": [
+      "how far is this coin from its own normal",
+      "time-series z-score vs own rolling history",
+      "standardize signal per asset over lookback",
+      "rolling standard score"
+    ],
+    "SMA": [
+      "close above the 200-day average",
+      "simple moving average price level",
+      "arithmetic mean of close as anchor or stop level",
+      "MA200 trend line"
+    ],
+    "Scale": [
+      "stop 2.5 ATR away",
+      "multiply a series by a constant",
+      "compute trail distance as multiple of ATR",
+      "constant factor arithmetic"
+    ],
+    "ScaleIn": [
+      "DCA into a losing trade",
+      "add units to open trade when mask turns on",
+      "pyramid or safety order action",
+      "average down or add to winners"
+    ],
+    "SeasonedAssetMask": [
+      "ignore coins that just listed",
+      "mask assets with enough real trading history",
+      "minimum age filter for cross-section population",
+      "new listing exclusion"
+    ],
+    "SelectionToSignalConverter": [
+      "hold the selected coins for 7 days",
+      "convert selection mask to entry exit signals",
+      "binary selection to trade events with hold period",
+      "ranking picks to buy sell signals"
+    ],
+    "SelectiveCombinator": [
+      "use just one branch's output",
+      "pick single named signal from parallel output",
+      "passthrough selector of one branch",
+      "choose one of several signals"
+    ],
+    "SessionCloseExit": [
+      "be flat by end of day",
+      "exit pulse on session's final bar",
+      "no overnight risk close",
+      "EOD flatten"
+    ],
+    "SessionMask": [
+      "only trade during New York hours",
+      "time-of-day session window mask",
+      "restrict strategy to London or NY session",
+      "trading hours filter"
+    ],
+    "SessionRangeHigh": [
+      "break above the first 30 minutes high",
+      "opening range high price level",
+      "ORB long trigger level",
+      "initial balance high"
+    ],
+    "SessionRangeLow": [
+      "break below the opening range",
+      "opening range low price level",
+      "ORB short trigger or long stop level",
+      "initial balance low"
+    ],
+    "SessionRelativeVolume": [
+      "is the 10am bar busier than usual",
+      "time-of-day seasonal relative volume",
+      "volume vs same time over prior sessions",
+      "intraday RVOL"
+    ],
+    "SessionVWAP": [
+      "is price above or below today's VWAP",
+      "session-anchored volume weighted average price",
+      "intraday fair value reset each session open",
+      "daily anchored VWAP"
+    ],
+    "SigmoidNormalize": [
+      "squash my score into 0 to 1",
+      "sigmoid bounded normalization",
+      "stateless transform of z-score to probability-like value",
+      "logistic function scaling"
+    ],
+    "SignalDifference": [
+      "price minus half an ATR for my stop",
+      "subtract one parallel branch from another",
+      "spread or distance to a level",
+      "left minus right series"
+    ],
+    "SignalProduct": [
+      "volume times price for dollar value",
+      "multiply two parallel branches",
+      "gate a signal by a 0/1 mask via product",
+      "notional or weighted signal"
+    ],
+    "SignalProjector": [
+      "daily regime driving a 4-hour signal",
+      "project coarse signal to explicit finer timeframe",
+      "mid-cascade multi-timeframe clock",
+      "upsample to intermediate timeframe"
+    ],
+    "SignalROC": [
+      "is my indicator speeding up",
+      "rate of change of any signal series",
+      "signal slope or acceleration",
+      "momentum of an indicator"
+    ],
+    "SignalRatio": [
+      "buy volume divided by sell volume",
+      "divide one parallel branch by another",
+      "volatility-normalize a distance or flow",
+      "imbalance or share calculation"
+    ],
+    "SignalResampler": [
+      "turn hourly signal into daily",
+      "resample signal fine to coarse by aggregation",
+      "downsample for multi-timeframe analysis",
+      "aggregate to higher timeframe"
+    ],
+    "SignalReset": [
+      "re-enter only after the setup clears and fires again",
+      "flat bar where entry condition has rearmed since exit",
+      "default re-entry rule reader",
+      "signal rearm flag"
+    ],
+    "SignalReversionExit": [
+      "exit when z-score gets back to normal",
+      "exit mask when normalized signal reverts to neutral",
+      "mean reversion close condition",
+      "take profit on reversion"
+    ],
+    "SignalSum": [
+      "swing high plus half an ATR buffer",
+      "add two parallel branches",
+      "level plus offset price",
+      "left plus right series"
+    ],
+    "SignalTimeframeConverter": [
+      "put my daily regime on the 15 minute chart",
+      "superseded timeframe conversion shell",
+      "old upsample signal component",
+      "legacy multi-timeframe alignment"
+    ],
+    "SignalToExit": [
+      "make this filter mean exit instead of enter",
+      "turn entry mask into exit signal",
+      "flip 1 to -1 for exit branch",
+      "build exit rule like entry rule"
+    ],
+    "SimpleReturn": [
+      "percentage price change over N bars",
+      "percent return for momentum scoring",
+      "convert price levels to returns",
+      "arithmetic return"
+    ],
+    "SinceEntry": [
+      "move stop to breakeven after +2R",
+      "running max, min, sum or mean from trade open",
+      "highest RSI since trade opened",
+      "trade-scoped cumulative operator"
+    ],
+    "SoldFraction": [
+      "after the first take profit, trail the runner",
+      "fraction of initial size already sold",
+      "partial exit state reader",
+      "breakeven after scale-out"
+    ],
+    "SpeedWeightMapper": [
+      "use slower trend following when the market is stressed",
+      "map regime and stress to fast slow trend weights",
+      "dynamic allocation between trend speeds",
+      "adaptive lookback blending"
+    ],
+    "Stochastic": [
+      "buy when %K crosses up from oversold",
+      "slow %K oscillator close vs high-low range",
+      "bounded momentum overbought oversold",
+      "KD indicator"
+    ],
+    "StopLoss": [
+      "exit if down 5%",
+      "percentage stop exit on trade return",
+      "fixed percent stop rule",
+      "max loss per trade"
+    ],
+    "Store": [
+      "save this result to use later",
+      "write current value to a context slot",
+      "passthrough save to named slot",
+      "save variable"
+    ],
+    "StoreValue": [
+      "remember a fixed number for later steps",
+      "store a constant into context slot",
+      "write fixed parameter to slot",
+      "set named constant"
+    ],
+    "SuperTrend": [
+      "trend flips green or red",
+      "ATR-based adaptive band trend direction",
+      "band-locking trend filter reducing whipsaw",
+      "volatility stop trend indicator"
+    ],
+    "SweepLevel": [
+      "put my stop beyond the sweep wick",
+      "price of last liquidity sweep wick",
+      "stop-hunt raid high or low level",
+      "turtle soup stop placement"
+    ],
+    "SwingPivot": [
+      "where was the last swing low",
+      "last confirmed swing high or low price level",
+      "structure level for stops and breakouts",
+      "fractal pivot point"
+    ],
+    "SymbolLoader": [
+      "which coins can I trade",
+      "discover available trading symbols",
+      "universe construction symbol list",
+      "list tradable markets"
+    ],
+    "TEMA": [
+      "the fastest moving average with minimal lag",
+      "triple exponential moving average",
+      "minimal-lag trend following average",
+      "triple-smoothed EMA"
+    ],
+    "TakeProfit": [
+      "sell when I'm up 10%",
+      "exit or sell fraction once return reaches pct",
+      "percentage profit target rule",
+      "profit target"
+    ],
+    "TakerFlowLoader": [
+      "are aggressive buyers or sellers in control",
+      "load taker buy sell net volume per bar",
+      "order flow delta and CVD input",
+      "aggressor volume data"
+    ],
+    "TargetSignalProjector": [
+      "put my daily regime on the hourly execution clock",
+      "project coarse signal to strategy execution timeframe",
+      "align slow branch to declared timeframe",
+      "upsample to target clock"
+    ],
+    "TargetSignalResampler": [
+      "put my 1h smoothed funding back on the 4h strategy",
+      "resample signal to strategy target timeframe",
+      "align finer branch to declared clock",
+      "match signal to strategy bar size"
+    ],
+    "TargetTimeframeResampler": [
+      "convert candles to my strategy's bar size",
+      "resample OHLCV to target timeframe",
+      "aggregate price bars to declared clock",
+      "candle aggregation"
+    ],
+    "ThresholdCross": [
+      "go long when z-score crosses 1, short below -1",
+      "continuous signal to -1 0 +1 positions via threshold",
+      "event-driven entry exit decisions",
+      "discrete signal trigger"
+    ],
+    "TimeSeriesMeanReversionForecast": [
+      "fade big recent moves",
+      "vol-normalized mean reversion forecast",
+      "short-term reversal signal",
+      "contrarian trading signal"
+    ],
+    "TimeframeResampler": [
+      "get 4-hour candles while trading hourly",
+      "resample OHLCV fine to coarse explicit timeframe",
+      "multi-timeframe price bars",
+      "higher timeframe candles"
+    ],
+    "TopNAssetSelector": [
+      "trade only the 5 strongest coins",
+      "select top N assets by signal per bar",
+      "dynamic concentration mask",
+      "best performers picker"
+    ],
+    "TradeDirection": [
+      "exit longs and shorts differently on the same signal",
+      "+1 long -1 short trade side reader",
+      "direction-aware exit multiplier",
+      "position side sign"
+    ],
+    "TradeManager": [
+      "add stop loss, take profit and trailing stop",
+      "turn entry signals into trade position state",
+      "per-trade rules engine for exits adds re-entry",
+      "trade management"
+    ],
+    "TradePnL": [
+      "exit when profit is 2 ATR",
+      "trade profit per unit in price units",
+      "R-multiple or ATR-multiple target input",
+      "open trade profit"
+    ],
+    "TradeReturn": [
+      "exit when this trade is down 5%",
+      "percent gain or loss since entry as a fraction",
+      "percent stop take profit breakeven reader",
+      "unrealized return"
+    ],
+    "TrailingStop": [
+      "stop that follows price up, 10% below the high",
+      "exit when trade gives back pct or ATR from peak",
+      "chandelier exit",
+      "ratchet stop"
+    ],
+    "TwapVolumeLoader": [
+      "are institutions quietly buying with TWAP orders",
+      "load venue native TWAP child-fill volume",
+      "algo execution footprint data",
+      "time-weighted order flow"
+    ],
+    "UltimateOscillator": [
+      "momentum indicator with fewer false signals",
+      "multi-timeframe momentum blending three lookbacks",
+      "overbought oversold across short medium long periods",
+      "Larry Williams three-period oscillator"
+    ],
+    "UnitsHeld": [
+      "only add if I still hold the full position",
+      "units in the trade after adds and reduces",
+      "position size state reader",
+      "current position quantity"
+    ],
+    "VWAP": [
+      "is price above the volume weighted average",
+      "volume weighted average price fair value level",
+      "dynamic support resistance from volume",
+      "average price paid"
+    ],
+    "VWAPLoader": [
+      "exact average traded price per bar",
+      "load per-bar trade volume weighted price",
+      "venue-true price reference",
+      "intrabar average fill price"
+    ],
+    "VolAttenuator": [
+      "trade smaller when volatility is unusually high",
+      "vol regime attenuation boost calm dampen stormy",
+      "volatility percentile signal multiplier",
+      "Carver vol regime scaling"
+    ],
+    "VolFloorScale": [
+      "don't oversize coins that went dead calm",
+      "floor sizing vol at lower tail to de-rate weights",
+      "prevent inverse vol blowup on vol collapse",
+      "volatility floor"
+    ],
+    "VolTargetWeightConverter": [
+      "size positions to hit 20% annual volatility",
+      "convert forecasts to vol-targeted weights",
+      "volatility target position sizing",
+      "risk target sizing"
+    ],
+    "VolWeightSizer": [
+      "bigger positions on calmer coins",
+      "inverse volatility sizer for open positions",
+      "split gross leverage by inverse vol",
+      "vol-adjusted sizing"
+    ],
+    "VolatilityAdjustedPriceSeries": [
+      "compare breakouts across coins with different volatility",
+      "convert prices to vol units",
+      "volatility-normalized price for breakout analysis",
+      "risk-adjusted price path"
+    ],
+    "VolatilityFilter": [
+      "only trade when volatility is low",
+      "volatility z-score regime mask",
+      "restrict trading to high or low vol environment",
+      "vol state gate"
+    ],
+    "VolatilitySqueeze": [
+      "price coiling before a breakout",
+      "short-term vs long-term ATR ratio compression",
+      "volatility contraction setup detector",
+      "TTM squeeze"
+    ],
+    "VolatilityStandardizer": [
+      "make signals comparable across coins with different volatility",
+      "divide signal by EWMA price volatility",
+      "unitless cross-asset comparable values",
+      "risk-normalize signal"
+    ],
+    "VolumeUniverseReducer": [
+      "only trade the liquid names",
+      "deprecated whole-backtest liquidity ranking",
+      "top N by average dollar volume from end of data",
+      "static liquidity universe"
+    ],
+    "VolumeWeightedMultiplier": [
+      "size up in more liquid coins",
+      "scale signal by dollar volume rank multiplier",
+      "liquidity-weighted signal boost",
+      "turnover tilt"
+    ],
+    "WarmupMask": [
+      "ignore the first few bars while indicators load",
+      "mask indicator warmup period to NaN",
+      "remove unreliable early values with execution lag",
+      "burn-in period"
+    ],
+    "WeightCadence": [
+      "compute daily but rebalance weekly",
+      "sample target weights at calendar boundaries and hold",
+      "lower rebalance frequency than signal",
+      "reduce turnover"
+    ],
+    "WeightConcatenator": [
+      "merge a BTC book and an altcoin book",
+      "concatenate weight branches with different assets",
+      "combine sleeves into one portfolio",
+      "multi-strategy weight merge"
+    ],
+    "WhalePrintLoader": [
+      "are whales buying or selling",
+      "load large-print volume per bar by side",
+      "block trade institutional footprint data",
+      "big trades feed"
+    ],
+    "WilliamsR": [
+      "overbought when close is near the high of the range",
+      "percent R momentum oscillator -100 to 0",
+      "close vs high-low range mean reversion",
+      "Larry Williams oscillator"
+    ],
+    "WingsTransform": [
+      "only trade the extreme moves",
+      "dead-zone threshold isolating extreme signals",
+      "trade distribution tails for mean reversion",
+      "ignore normal fluctuations"
+    ],
+    "Winsorize": [
+      "stop outliers wrecking my signal",
+      "clip outliers to rolling percentile bounds",
+      "adaptive outlier suppression",
+      "tail trimming"
+    ]
+  },
+  "written_from": {
+    "AD": "95d7348dd5d0426a",
+    "ADOSC": "e5c7a84794f616ec",
+    "ADX": "ba2c918872ec0ea4",
+    "ADXR": "8d1c67bfa3d7a394",
+    "ATR": "cf7d97412836ccb3",
+    "AboveThresholdFilter": "8e6e9b781b297548",
+    "Abs": "f60361739847184e",
+    "AddCount": "1e071a93b7dce9a4",
+    "AdverseVolCap": "2fec36acb77748b9",
+    "AlignToFrequency": "2d22c973098f3aaf",
+    "AllowEntry": "9f05496d340a4d3b",
+    "AnalyticalFDMCombiner": "8a25af61b01a1551",
+    "AnchoredReturn": "e60a9646a0ec8d5c",
+    "AndCombinator": "394e554d9eb55c55",
+    "ApplyMask": "9f2d10d9a12cc98f",
+    "ApplyUniverseMask": "f341c177365a2315",
+    "Aroon": "e1d2b23ee07cd556",
+    "AssetAligner": "ea00cafd2e491121",
+    "AssetForecasts": "4ac09789765d80f7",
+    "AssetSelect": "eefe9ad2126bdedf",
+    "AtEntry": "93c9f8072137cd51",
+    "AveragePairwiseCorrelationRegime": "42d4c7edc552e111",
+    "AveragePrice": "f5cda6411388ebc9",
+    "BarsHeld": "89870942496b2a1b",
+    "BarsSinceExit": "943616bfc79e43b3",
+    "BelowThresholdFilter": "43f58debaaac0daf",
+    "BenchmarkDemean": "d967dad12644ec8f",
+    "BetaEstimator": "4725f279922393cd",
+    "BetaHedgeAllocator": "1084b091e8c17fcd",
+    "BollingerBands": "b4cf862472cdec66",
+    "BoxCox": "069d182fbeb75a9c",
+    "BreakOfStructure": "7bbe90414b190bb2",
+    "BreakerBlock": "654c4b9f9d136793",
+    "BreakerBlockEntry": "8ecb5dcbf38370f9",
+    "BreakoutDistance": "18d34f8051ab20f0",
+    "CCI": "68fba214e7e21f29",
+    "CDFTransform": "ce2c4e8fe9b914a1",
+    "CMO": "07885ee16a8fe39c",
+    "CalendarRebalance": "5af3620885da59d2",
+    "ChangeOfCharacter": "22621ea1504dab26",
+    "Clip": "f78e4a975f59e206",
+    "ConstantForecast": "cdff9d73c7a7e93d",
+    "Cooldown": "dae5aecd2b8e4d7d",
+    "CorrelationEstimator": "40be97b5cd6f8df1",
+    "CrossSectionalAggregator": "6cb0f592ed810faf",
+    "CrossSectionalDemedian": "9aca124806fda76a",
+    "CrossSectionalDispersionRegime": "208c0a38a62e4d3c",
+    "CrossSectionalZScore": "5779f473c75a8a59",
+    "Crossover": "763776f9ed1aa823",
+    "CrossoverCombinator": "7f54008f80269a08",
+    "CumulativeReturnTransform": "11eb08b9b7e24883",
+    "CumulativeSum": "822a066511aa4a1b",
+    "DEMA": "54959045de9ca2a0",
+    "Difference": "9a92aebdba5f1d74",
+    "DispersionWeightMapper": "3144fe1d7539c4f4",
+    "DispersionWeightedCombinator": "8b717b5babf12bde",
+    "Displacement": "bfb10858534764f6",
+    "DollarVolumeLoader": "88d464b1bbc23e12",
+    "DonchianChannel": "84c16b6a2bf5ad01",
+    "DrawdownFromPeak": "d5cffcee36ee986d",
+    "DynamicEqualWeightAllocator": "d697343a369b61a3",
+    "EWMA": "d52934bc94c3fcda",
+    "EWMATransform": "6bad54d6ca50f4bd",
+    "EmpiricalFDM": "0635cb6b1b8805c1",
+    "EntriesThisSignal": "fdfe53c70ba69b1a",
+    "EntryCount": "422c15910bd64147",
+    "EntryPrice": "f2bb068645e049bb",
+    "EqualForecastCombiner": "afc8898cbb2f1e2b",
+    "EqualWeightAllocator": "f013b363ab60cce2",
+    "EqualWeightRebalancer": "4a757d56d60d0851",
+    "EqualWeightSizer": "1adffa3ac52ccaed",
+    "Exit": "93edb16147a1a8ae",
+    "Exposure": "36f8a263a387c137",
+    "Extract": "b23ea0ccaee7fe1f",
+    "ExtractSeries": "82326763e7108709",
+    "FairValueGap": "c9b0d86211834a86",
+    "FairValueGapEntry": "40f28b1c3e2f2285",
+    "FallingSignalFilter": "462035d8fe347969",
+    "FillNaN": "28417b5c66a4af41",
+    "FixedWeightAllocator": "189756b14b958856",
+    "FixedWeightSizer": "5d57e1fd714f9430",
+    "ForecastCapper": "edafaa64f46380e7",
+    "ForecastClipper": "54767de8461dedb8",
+    "ForecastCombiner": "0d8e140a855425cb",
+    "ForecastMapperConvex": "d18e167e10addb1f",
+    "ForecastMapperGrouped": "042d6a9496937341",
+    "ForecastMapperWinged": "3eb1e50c6a156292",
+    "ForecastRemap": "cec0caea8a810fb0",
+    "ForecastScaler": "a86abd113ef04722",
+    "ForecastWeightNormalizer": "2fb4cbdd2261f9d4",
+    "FundingDataLoader": "f05cf7c539edac8e",
+    "FundingDispersionRegime": "f4e54f4cd985258e",
+    "FundingLevelRegime": "d24ba41bd704728a",
+    "GarmanKlassVolatility": "cb19b3dd82b4aa59",
+    "GiveBack": "f7ffd344fdea74a7",
+    "GroupAssetFilter": "3f42c2eda7c41f28",
+    "HeikinAshi": "6a6fd37323548fae",
+    "HistoricalVolatility": "6a1235df5f06c372",
+    "Hurst": "780c1913faaa32b8",
+    "IDMPortfolioAggregator": "40ec56733ccbafaa",
+    "IchimokuCloud": "ab75478acfc627ec",
+    "InertiaManager": "af7fd34590e58c41",
+    "IsLong": "883a720db935378b",
+    "IsShort": "cd94a49848fe3d6a",
+    "KeltnerChannel": "eafaa8e738950c41",
+    "Lag": "419a048e3cbf9f24",
+    "LastTradeReturn": "656e11b7b23ccf96",
+    "LevelEntry": "bcee6729ce4c0fd0",
+    "LevelStop": "fb0544952286a608",
+    "LevelTakeProfit": "6f45fcd5d8308137",
+    "LeverageCap": "7faa619ac9a62a4e",
+    "LinearForecastMapper": "318b42bf10aaa30f",
+    "LinearRegressionR2": "57609bbad494f154",
+    "LiquiditySweep": "79e94371d4705384",
+    "Load": "10ca21ca2bf012a3",
+    "LogReturn": "4e79071625896623",
+    "LongShortWeightConverter": "7fde6fac0f2ec369",
+    "LossStreak": "cecfc1543f43423e",
+    "MACD": "e1128743045fda21",
+    "MFI": "6c8e3818a5ee3767",
+    "MOM": "a020eed635330523",
+    "ManualWeightAllocator": "4ba86c123438d27d",
+    "MarketLeverageScaler": "4da39e17e9be4fa4",
+    "MarketRiskScaler": "e5335ee33ea2b840",
+    "MarketTrendRegimeFilter": "7eb87446223b288a",
+    "MarketVolumeRegimeFilter": "2795d1293592eb67",
+    "MaskAnd": "d9bf31f311ee2f47",
+    "MaskOr": "400af0eb1324faf2",
+    "MaxAdverse": "50d89baa953ee5f0",
+    "MaxFavorable": "c0f1c3d1bf6a1ba5",
+    "MaxHold": "d37ca12ff2ca05e8",
+    "MeanReversionDistance": "0d4ee232a34d29a5",
+    "MinMaxNormalize": "d5246b9eb89b941c",
+    "NATR": "a53d23442e7eb02f",
+    "NegateTransform": "7c1a702d9b433360",
+    "NotionalVolumeExtractor": "2c17a90555d025b6",
+    "OBV": "9a6f93cb8cce31ea",
+    "OpenInterestLoader": "db9c776b74354295",
+    "OpenInterestRegime": "df28aa424e4f11a0",
+    "OrCombinator": "578ae4686a16e115",
+    "OrderBlock": "5922148f08f88048",
+    "OrderBlockEntry": "12c84273f0b95497",
+    "ParabolicSAR": "bac2e22d3230ff77",
+    "PeakLevel": "3c9e35b1bab55b6c",
+    "PeakPrice": "e496eaa5e706fdcb",
+    "PercentageNormalizationTransform": "a732b347d8800ea7",
+    "PortfolioMarginCap": "786ef116248c42e7",
+    "PredictedFundingLoader": "2e45f4e1cd09a21b",
+    "PremiumDiscount": "40a56578cd396dcd",
+    "PremiumLoader": "7c4dc34cb34db9b7",
+    "PremiumRegime": "6d1db9ec62730268",
+    "PriceDataLoader": "c7256b36b6575e29",
+    "QuantileRangeSelector": "059a243204f50ba2",
+    "QuantileRankTransform": "e3a3f750eb43bff5",
+    "ROC": "d445617fe059338e",
+    "RSI": "80dcc52666046206",
+    "RangeSelector": "b179d2b2789fc4c6",
+    "RankTransform": "f2988a79ccaae04a",
+    "RealizedPnL": "3e13a9542e2d9d36",
+    "RealizedVolCap": "9cd90ae6361a8708",
+    "RealizedVolatility": "bd0923037e090a31",
+    "RealizedVolatilityRegime": "238185ea08f63e9d",
+    "Reduce": "e01ed815bd9f0e7f",
+    "RegimeGate": "f8c3f71ac39f843f",
+    "RegimeLeverageScaler": "50401937327f844f",
+    "RegimeScale": "7df012e64d2b2f7e",
+    "RegimeWeightedBlender": "786e5da1cd277c2d",
+    "RelativeVolume": "9f7af6a9ac473a49",
+    "ResidualMomentum": "a26bcaf8b1fc6d89",
+    "ReturnFromAverage": "7a5c3a9aa0a96a3c",
+    "ReturnSinceLastFill": "77ba1298be6c4915",
+    "ReturnVolatility": "7d24b1c2ef767035",
+    "RisingSignalFilter": "7f9e96791e3263d6",
+    "RiskBudgetSizer": "51c9a0bdd1306dae",
+    "RiskParityAllocator": "4c69c206a0a5f6f8",
+    "RiskRewardTarget": "4b01b104a14bdcab",
+    "RiskSizer": "713502d6e1d9e9a4",
+    "RobustZScore": "6bfe8d66655e1966",
+    "RollingAutocorrelation": "8b0baff22750e4ae",
+    "RollingBeta": "dd2d6e6ff5a2466a",
+    "RollingCorrelation": "28f0b31414f36695",
+    "RollingDollarVolumeMask": "780d2fd6114ecbd9",
+    "RollingKurtosis": "6b42e111ec956b0e",
+    "RollingMean": "29798a560974fe10",
+    "RollingPercentile": "ca33958f0490d9f6",
+    "RollingSkewness": "3b185eea8948cf20",
+    "RollingUniverseMask": "3b7f9be6f2c744a0",
+    "RollingVolumeUniverseMask": "b98504caf2547431",
+    "RollingZScoreTransform": "0460be124084ce62",
+    "SMA": "d514e9bdaccf69df",
+    "Scale": "00c7434ee0d96235",
+    "ScaleIn": "8b3dd05ee98a48b7",
+    "SeasonedAssetMask": "1f50f9d6bc112b3b",
+    "SelectionToSignalConverter": "5e2005a360a2f39f",
+    "SelectiveCombinator": "a0c75510f78bd72d",
+    "SessionCloseExit": "f35d1b845ebea152",
+    "SessionMask": "2c356ebf1a558268",
+    "SessionRangeHigh": "25fbe615b1137d60",
+    "SessionRangeLow": "a30e7a7b31ea65a6",
+    "SessionRelativeVolume": "1bef9e37e9b100e5",
+    "SessionVWAP": "2e605b450cdf4c7d",
+    "SigmoidNormalize": "fe1b19c0ec58603d",
+    "SignalDifference": "61d4842bfcc59e41",
+    "SignalProduct": "c1c7d0480b3e9207",
+    "SignalProjector": "588997b6311616e6",
+    "SignalROC": "c8865952b84af5d8",
+    "SignalRatio": "c1644aaa428e4f82",
+    "SignalResampler": "29eabbcdd21dc341",
+    "SignalReset": "f168a8770c4a674d",
+    "SignalReversionExit": "c3f6b3b4f4598c62",
+    "SignalSum": "7ce81e993cac30d5",
+    "SignalTimeframeConverter": "5af6594378e4e05f",
+    "SignalToExit": "98c71f03a3de237f",
+    "SimpleReturn": "c893a76ba1a75440",
+    "SinceEntry": "86956411a137636d",
+    "SoldFraction": "df30b2f5e4b1fa7c",
+    "SpeedWeightMapper": "b1e77df053dbdb38",
+    "Stochastic": "3541d8b50f163405",
+    "StopLoss": "3be1e4e3bbabbc60",
+    "Store": "fdec6fed76ef800b",
+    "StoreValue": "e82783f88a730cc9",
+    "SuperTrend": "bcd2c88ef6b450e3",
+    "SweepLevel": "863d63abdc324732",
+    "SwingPivot": "ed4826b339c7d30d",
+    "SymbolLoader": "5604276de5985404",
+    "TEMA": "f113b47772600d5c",
+    "TakeProfit": "a759044c8de93381",
+    "TakerFlowLoader": "bcd7cdf43f77f96e",
+    "TargetSignalProjector": "46175b498209236e",
+    "TargetSignalResampler": "11cfbe70cf5154b0",
+    "TargetTimeframeResampler": "586c7a05ccf69834",
+    "ThresholdCross": "73a5ebcdc3e00a7d",
+    "TimeSeriesMeanReversionForecast": "74b3102b614e4553",
+    "TimeframeResampler": "2a1a154cff5bd257",
+    "TopNAssetSelector": "3e76cfe81d04d7f4",
+    "TradeDirection": "f511bf1a50e6a5a1",
+    "TradeManager": "0548655692d84ce7",
+    "TradePnL": "b6a18239ffb2f45a",
+    "TradeReturn": "f159076ea0e76be5",
+    "TrailingStop": "a169fe2f12e9d216",
+    "TwapVolumeLoader": "9e3d0183f09f505f",
+    "UltimateOscillator": "6759f4fbe8af6186",
+    "UnitsHeld": "efb05a832cee93cb",
+    "VWAP": "28ef2678a784c4d1",
+    "VWAPLoader": "804d5367956d62ce",
+    "VolAttenuator": "0808ff2b939220dc",
+    "VolFloorScale": "c9209f2b8547075d",
+    "VolTargetWeightConverter": "adde83c21b43882c",
+    "VolWeightSizer": "123f5866253aae8b",
+    "VolatilityAdjustedPriceSeries": "6fd1197b02a4f2ad",
+    "VolatilityFilter": "471ad0dfa1ade143",
+    "VolatilitySqueeze": "954cfcaedeb38e85",
+    "VolatilityStandardizer": "92befeae2d12cf73",
+    "VolumeUniverseReducer": "3500e1d03f882481",
+    "VolumeWeightedMultiplier": "9c1df2ce95fa2e2f",
+    "WarmupMask": "cc1fbdbe628d4e27",
+    "WeightCadence": "0f0ec82fc381c329",
+    "WeightConcatenator": "3a3d7447dbac5c0a",
+    "WhalePrintLoader": "3d5733cb669951e2",
+    "WilliamsR": "d18c95b575b9d6f8",
+    "WingsTransform": "98563458cbf9b462",
+    "Winsorize": "88164533b32667c2"
+  }
+}

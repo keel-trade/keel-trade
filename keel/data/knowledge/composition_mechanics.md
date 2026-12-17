@@ -1,5 +1,7 @@
 ## Composition Mechanics
 
+**When no single component does it, compose it.** A minimum or maximum, a rolling or running low, a square root or a standard deviation, a market regime made a per-coin mask, a hold-until band: each is a few parts joined, worked out in `keel_help(topic="composition_patterns")` with the property each holds. The few that cannot be built (a volume profile, liquidations) are listed there with why and the nearest version, a whole strategy that compiles as written.
+
 **Prefer Parallel for independent computations.** When a pipeline has multiple computations that share the same input but don't depend on each other's output, use Parallel branches. This is the most common case: a signal path and a filter/regime/confirmation path both read from the same OHLCV data. Parallel makes the independence explicit and produces cleaner, more readable pipelines. Use Store/Load chains only when computation B genuinely depends on the output of computation A.
 
 **Parallel branches receive `current` automatically.** Each branch starts with the same `current` value that was flowing at the point where Parallel begins. If the data before Parallel is OHLCV (e.g., straight after PriceDataLoader()), both branches already have OHLCV — no Load needed. Only use Store/Load when a branch needs data from a different point in the pipeline (e.g., data stored before some transformation that changed `current`).

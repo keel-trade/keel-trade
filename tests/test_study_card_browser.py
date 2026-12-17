@@ -798,24 +798,23 @@ def test_seed_a_billing_url_in_the_refusal_reds_the_wall_scan(tmp_path) -> None:
 
 
 def test_d422_a_limit_card_names_the_plans_in_its_text_and_nowhere_else(tmp_path) -> None:
-    """Research D-422 (amends D-381 (1) to mcp-conversion D-14; plans spec 02 §C3.2): a limit card draws the served
-    wall with the plans that include more ("Trader and Pro include more. Plans are changed in the Keel web app."),
-    names only: no price, no pitch word, no plan badge, and its one link is the study or Research home, never plans,
-    billing or checkout. Control: the refusal draws the clause and the guard is clean. SEEDS, each red: a plan chip
-    on a study card (a badge); the refusal's link pointed at billing."""
+    """Research D-422 as QD-104 and QD-106 now rule it (L3E F6, Q-9791): the agent's text at the studies limit
+    names the plans that include more ("Trader, Quant and Pro include more. Plans are changed in the Keel web app."),
+    and the card the person sees names no plan anywhere, its refusal row included: no price, no pitch word, no plan
+    badge, and its one link is the study or Research home, never plans, billing or checkout. Control: the refusal
+    row draws the served card words (non-vacuity) and no plan name. SEEDS, each red: a plan chip on a study card (a
+    badge); the refusal's link pointed at billing; (round 7 integrator, run once) a plan name in the card words."""
     _browser()
     fx = _fixture("refusal-limit")
     env = _envelope(fx)
     clause = re.search(r"([A-Z][\w ,]*?) includes? more\.", env["message"])
     assert clause and "Plans are changed in the Keel web app." in env["message"]
     names = [n for n in re.split(r",\s*|\s+and\s+", clause.group(1)) if n]
+    assert names and env["detail"]["more_plans"] == names, (names, env["detail"].get("more_plans"))
     control = _one(tmp_path, _card_html(tmp_path), {"x": fx})[0]
-    assert control["layout"] == "refusal" and clause.group(0) in control["refusal"], control[
-        "refusal"
-    ]
-    assert names and all(re.search(rf"\b{re.escape(n)}\b", control["refusal"]) for n in names), (
-        names
-    )
+    card_words = env["detail"]["card_words"]
+    assert control["layout"] == "refusal" and control["refusal"] == card_words, control["refusal"]
+    assert not PLAN_NAMES.search(control["text"]), control["text"]
     assert not WALL.search(control["text"]) and not PLAN_NAMES.search(_outside_limit_text(control))
     links = [x["href"] for x in control["links"] if x["text"] != "Expand"]
     assert links == [env["detail"]["links"]["app"]] and not PLAN_LINK.search(links[0]), links

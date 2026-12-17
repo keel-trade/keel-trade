@@ -40,6 +40,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from pipeline_engine.backtest_config import fee_makeup
+
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 REFERENCE_ROOT = REPO_ROOT / "libs" / "pipeline_engine" / "reference"
@@ -97,6 +99,8 @@ SERVED_PATTERN_TOPICS: frozenset[str] = frozenset(
     {
         "combining_signals",
         "common_mistakes",
+        # Round L2 (the DSL lane, K5): worked compositions, LAYERS.yaml `reference`.
+        "composition_patterns",
         "data_loading",
         "entry_exit_patterns",
         "forecast_pipeline",
@@ -114,9 +118,12 @@ SERVED_DOC_TOPICS: frozenset[str] = (
 )
 #: keel_help's own namespaces (listings, not documents).
 HELP_NAMESPACES: frozenset[str] = frozenset({"skills", "rules"})
+#: keel_help's section aliases (``help.SECTION_ALIASES``): a topic name that reads one section of a served doc. The
+#: no-topic listing names ``refresh`` only where the screen topic it reads is served (F138, open list L4-24).
+HELP_ALIAS_TOPICS: frozenset[str] = frozenset({"refresh", "auto_refresh"})
 #: D-344 (1), CONFORM-MCP F2: the topics a listed caller is served only while Research is (07 §4.10, §5.3), and the
 #: ``step:<Name>`` namespace beside them; a research-on surface pins them, a research-off one must not serve them.
-RESEARCH_DOC_TOPICS: frozenset[str] = frozenset({"research", "research_steps"})
+RESEARCH_DOC_TOPICS: frozenset[str] = frozenset({"research", "research_steps", "research_recipes"})
 RESEARCH_TOPIC_PREFIX = "step:"
 #: In-app only after the change (05 §3.1) — named so a failure reads plainly.
 NOT_SERVED_TOPICS: frozenset[str] = frozenset(
@@ -234,6 +241,21 @@ AGENT_CONDUCT_PATTERNS: tuple[tuple[str, str], ...] = (
         r"|\b(?:in )?(?:the same|this) turn\b|\bthe editor\b|\byour `[a-z_]+` call\b"
         r"|\bbefore (?:asserting|claiming|saying)\b",
     ),
+    # QD-87 (2026-12-15, J01 wave 2): served text that makes the model hold
+    # for the person (wait for a yes, ask first, build only when asked) is
+    # conduct too. "the person" is the corpus's word since the user-register
+    # rules above were calibrated, so they never saw it: J01's pattern page
+    # said a build "waits for the person's yes", and the agent waited through
+    # three legs. Facts about what Keel itself waits for ("waits for the entry
+    # signal to reset") stay quiet.
+    (
+        "await-person",
+        r"\bwaits? for (?:the|a|their) (?:person|user|trader)'s (?:yes|go-ahead|approval|ok|answer|reply)\b"
+        r"|\bwaits? for (?:the|a) (?:person|user) to (?:say|confirm|agree|approve)\b"
+        r"|\b(?:ask|tell|confirm with|check with|remind|warn) (?:the|a) (?:person|trader)\b"
+        r"|\bask (?:first|before)\b|\band ask\s*[.;:]|\bsay (?:why|these|plainly)\b"
+        r"|\bname it as one\b|\bonly when (?:asked|the (?:person|author) asks)\b",
+    ),
 )
 
 _CONDUCT_RES = tuple((name, re.compile(pat, re.IGNORECASE)) for name, pat in AGENT_CONDUCT_PATTERNS)
@@ -343,7 +365,8 @@ def plan_name_violations(
 
     Allowed, and removed before the scan: the caller's own plan in the
     renderer's own-plan positions (``on <Own>``, ``Plan: <Own>.``,
-    ``<Own> doesn't include``, ``<Own> screens cover``, ``<Own> runs the Check``), and the more clause (or a
+    ``<Own> doesn't include``, ``<Own> screens cover``, ``<Own> runs the Check``, ``<Own> also runs``, ``and <Own>
+    runs them``, ``<Own> is the top plan``), and the more clause (or a
     feature wall's "are included on <names>.") itself — but only when
     its names are EXACTLY the served ``more``, in order. A clause naming any
     other set, a clause on a payload whose server named none (the top plan),
@@ -380,6 +403,10 @@ def plan_name_violations(
             # Plans v3 (spec 02 §D): the coin cap's own-plan position, and a study type's included alternative.
             rf"\b{re.escape(own)} screens cover\b",
             rf"\b{re.escape(own)} runs the Check\b",
+            # Q-10664 / Q-10665: what else the plan runs at a study type's wall; Q-10662: the top plan's own fact.
+            rf"\b{re.escape(own)} also runs\b",
+            rf"\band {re.escape(own)} runs them\b",
+            rf"\b{re.escape(own)} is the top plan\b",
         ):
             text = re.sub(pattern, " ", text)
     violations += [f"plan name {m.group(0)!r}" for m in PLAN_NAME_RE.finditer(text)]
@@ -512,7 +539,7 @@ def pointer_violation(
     ):
         return None  # served while Research is (``research`` surfaces only)
     topic = normalize_topic(target)
-    if topic in SERVED_DOC_TOPICS or topic in HELP_NAMESPACES:
+    if topic in SERVED_DOC_TOPICS or topic in HELP_NAMESPACES or topic in HELP_ALIAS_TOPICS:
         return None
     if p.kind == "catalogue" and topic not in corpus_stems and "_" not in topic:
         return None  # an English label word, not a topic
@@ -601,7 +628,9 @@ def tool_name_hits(text: str, listed_tools: frozenset[str]) -> list[str]:
         for t in KEEL_TOOL_RE.findall(text or "")
         if t not in listed_tools and t not in KEEL_NON_TOOL_IDENTIFIERS
     ]
-    for name in sorted(chat_tool_names()):
+    # Round L2: a chat tool name that is also a doc topic this surface serves (``composition_patterns``, the in-app
+    # chat's composition query and the DSL lane's K5 topic) is a pointer to that topic here, never a tool mention.
+    for name in sorted(chat_tool_names() - SERVED_DOC_TOPICS):
         if re.search(rf"(?<![\w.]){re.escape(name)}(?![\w])", text or ""):
             hits.append(name)
     return hits
@@ -1034,8 +1063,9 @@ def coins_422_body(plan: str = "free", resolved: int = 180) -> dict:
                 ],
             },
             "suggestion": (
-                f"Plan limit. Tell the user the coin limit and which plans include more; use the top {limit} or a "
-                f"{limit}-coin pick. Don't split the screen into several runs to get past it."
+                f"Plan limit. The message carries the coin limit and which plans include more; the top {limit} or a "
+                f"{limit}-coin pick runs on this plan. A screen split into several runs to get past the limit goes "
+                "around the plan."
             ),
         }
     }
@@ -1104,6 +1134,9 @@ _DETAIL = {
     "start_date": "2024-08-15",
     "end_date": "2026-09-22",
     "completed_at": "2026-09-22T11:04:00Z",
+    # keel-api serves what the fee is made of on every run read (Q-10985); its words name the builder fee, which
+    # the listed connector says by the neutral name (lane FIXCI3), so the runtime G4 arm reads them.
+    "fee_makeup": {"rate": 0.00045, "words": fee_makeup(0.00045)},
     "metrics": {
         "sharpe": 0.67,
         "total_return_pct": 60.5,

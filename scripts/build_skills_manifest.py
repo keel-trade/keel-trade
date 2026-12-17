@@ -16,6 +16,18 @@ agent-surface 2.8 the file is ALSO a whole-file consumer of
 block and the hosted-first install pointers come from
 ``shared/agent-surface.json`` + ``LISTED_EXCLUDED_SKILLS`` (Q-1467).
 
+Site-only skills. A skill for a Keel product outside the keel-trade package
+(no CLI, no MCP prompt; first ``keel-indicators``, the Indicators API) has its
+source at ``services/keel-site/skills/<name>/SKILL.md`` and is listed in
+``SITE_SKILLS``. While published, it gets an entry in this index (``url`` and
+``files``, the shape web installers read) and a byte copy at
+``public/.well-known/skills/<name>/SKILL.md``. It is published only while
+its service is deployed in prod, read as the existence of that service's
+``values-prod.yaml`` (which lands only with the service's go-live commit), so
+an unrelated release cannot list a skill for an API prod does not run; the
+go-live commit makes the drift test red until this script is re-run. The
+wheel never carries these: they live outside ``keel/skills/``.
+
 Regenerate:
 
     python packages/keel-trade/keel-sdk/scripts/build_skills_manifest.py
@@ -36,6 +48,14 @@ MANIFEST_PATH = (
     REPO_ROOT / "services" / "keel-site" / "public" / ".well-known" / "skills" / "index.json"
 )
 AGENT_SURFACE_PATH = REPO_ROOT / "shared" / "agent-surface.json"
+SITE_ORIGIN = "https://usekeel.io"
+SITE_SKILLS_ROOT = REPO_ROOT / "services" / "keel-site" / "skills"
+
+#: Site-only skills, in index order: name -> the repo-relative prod values file
+#: of the service the skill is for. The skill is published while it exists.
+SITE_SKILLS: dict[str, str] = {
+    "keel-indicators": "infrastructure/helm/indicator-api/values-prod.yaml",
+}
 
 INSTALL_BLOCK = {
     "package": "keel-trade",
@@ -52,6 +72,71 @@ INSTALL_BLOCK = {
 def _one_line(text: str) -> str:
     """Collapse multi-line frontmatter strings to a single line."""
     return " ".join(text.split())
+
+
+def deployed_in_prod(prod_values: str) -> bool:
+    """Whether the service is deployed in prod: its prod values file
+    (repo-relative) exists. A service's ``values-prod.yaml`` lands only in its
+    go-live commit, together with its prod ApplicationSet element, so the
+    checked-in tree says what prod runs; a local run and the drift test agree
+    with no shell or cluster read."""
+    return (REPO_ROOT / prod_values).is_file()
+
+
+def published_site_skills() -> list[str]:
+    return [name for name, values in SITE_SKILLS.items() if deployed_in_prod(values)]
+
+
+def site_skill_source(name: str) -> str:
+    return (SITE_SKILLS_ROOT / name / "SKILL.md").read_text(encoding="utf-8")
+
+
+def site_skill_frontmatter(name: str) -> dict:
+    """The source's frontmatter, checked: its ``name`` is the directory's and
+    it has a description."""
+    import yaml
+
+    parts = site_skill_source(name).split("---", 2)
+    if len(parts) < 3 or parts[0].strip():
+        raise ValueError(f"site skill {name!r}: SKILL.md has no leading --- frontmatter")
+    fm = yaml.safe_load(parts[1]) or {}
+    if fm.get("name") != name:
+        raise ValueError(f"site skill {name!r}: frontmatter name is {fm.get('name')!r}")
+    if not str(fm.get("description") or "").strip():
+        raise ValueError(f"site skill {name!r}: frontmatter has no description")
+    return fm
+
+
+def site_skill_served_path(name: str) -> Path:
+    return MANIFEST_PATH.parent / name / "SKILL.md"
+
+
+def site_skill_entry(name: str) -> dict:
+    fm = site_skill_frontmatter(name)
+    return {
+        "name": name,
+        "description": _one_line(fm["description"]),
+        "url": f"{SITE_ORIGIN}/.well-known/skills/{name}/SKILL.md",
+        "files": ["SKILL.md"],
+    }
+
+
+def render_site_skill_files() -> dict[str, str]:
+    """Repo-relative served path -> content, for every published site skill."""
+    return {
+        str(site_skill_served_path(name).relative_to(REPO_ROOT)): site_skill_source(name)
+        for name in published_site_skills()
+    }
+
+
+def unpublished_served_site_skills() -> list[Path]:
+    """Served copies of site skills whose service is not in prod: they must not exist."""
+    published = set(published_site_skills())
+    return [
+        site_skill_served_path(name)
+        for name in SITE_SKILLS
+        if name not in published and site_skill_served_path(name).exists()
+    ]
 
 
 def build_manifest() -> dict:
@@ -81,6 +166,14 @@ def build_manifest() -> dict:
                 "mcp_prompt": skill.name,
             }
         )
+    site = published_site_skills()
+    skills.extend(site_skill_entry(name) for name in site)
+    site_note = (
+        " Entries with `url` and `files` are not in the package: their SKILL.md "
+        "is served beside this index, at the `url`."
+        if site
+        else ""
+    )
 
     return {
         "product": "Keel",
@@ -91,7 +184,7 @@ def build_manifest() -> dict:
             "markdown workflow plus composed platform knowledge. The hosted "
             "endpoint serves them through the keel_help tool; the keel-trade "
             "package bundles the same set for the CLI (`keel skills`) and the "
-            "local stdio MCP server (prompts/list / prompts/get)."
+            "local stdio MCP server (prompts/list / prompts/get)." + site_note
         ),
         "hosted": {
             "endpoint": endpoint,
@@ -120,6 +213,16 @@ def main() -> None:
     MANIFEST_PATH.parent.mkdir(parents=True, exist_ok=True)
     MANIFEST_PATH.write_text(render_manifest(), encoding="utf-8")
     print(f"wrote {MANIFEST_PATH}")
+    for rel, text in render_site_skill_files().items():
+        path = REPO_ROOT / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        print(f"wrote {path}")
+    for path in unpublished_served_site_skills():
+        path.unlink()
+        if not any(path.parent.iterdir()):
+            path.parent.rmdir()
+        print(f"removed {path} (its service is not deployed in prod)")
 
 
 if __name__ == "__main__":

@@ -12,11 +12,13 @@ embeds in its `instructions=` string on BOTH profiles. It must therefore be:
   string the directory actually sees — not over the whole file;
 * listed-tools-only — the listed assembly never routes to a `keel_*` tool
   absent from the listed surface;
-* small — the listed assembly fits the 2,048-BYTE host limit Claude Code
-  truncates at, so it can't silently bloat back into a second always-on
-  corpus. (The old est-token ratchet measured the FILE, which now also
-  holds the pull-tier long forms; the host limit is the real bound and
-  the only one decision #38 admits as a guard.)
+* small — every profile's assembly fits the 4,096-CHARACTER cut Claude
+  Code applies (measured 2026-12-15, round L2's L2-59; the 2,048-byte
+  figure before it was never that cut), so it can't silently bloat back
+  into a second always-on corpus. (The old est-token ratchet measured the
+  FILE, which now also holds the pull-tier long forms; the host limit is
+  the real bound and the only one decision #38 admits as a guard.) Every
+  flag combination and both claims texts: tests/test_instructions_cut.py.
 * in sync — the bundled copy the SDK server reads must be byte-identical to
   the libs source (a missed `build_data.py` rebuild fails here, not in prod);
 * a live pointer — every `keel://knowledge/{section}` it names must resolve
@@ -192,35 +194,24 @@ def test_every_core_tool_reference_is_a_real_tool() -> None:
 # corpus source — head + body + the pull-tier long forms + the front matter
 # — so its length stopped being a statement about what any host receives.
 # The bound that IS a statement about a host is the one decision #38 admits:
-# Claude Code truncates server instructions at 2 KB, and "2 KB" is BYTES.
-# Every profile's ASSEMBLED string is measured below; the listed profile
-# (the directory registration) must fit, and the full profiles are reported
-# with what falls past the cut, which W2 §2.4 accepts because every
-# sentence past it has an L1 twin on the one host that truncates.
+# Claude Code cuts server instructions at 4,096 CHARACTERS (UTF-16 code
+# units). Measured 2026-12-15 (L2-59): a session received the local
+# server's 2,694-byte string whole, so the 2,048-byte figure that stood
+# here was never that cut. Every profile's ASSEMBLED string must fit.
 
 
-def test_listed_assembly_fits_the_host_limit() -> None:
-    """The listed instructions fit Claude Code's 2 KB cut, in BYTES."""
-    listed = assemble.instructions("listed")
-    size = len(listed.encode("utf-8"))
-    assert size <= assemble.INSTRUCTIONS_MAX_BYTES, (
-        f"listed instructions are {size} bytes "
-        f"(> {assemble.INSTRUCTIONS_MAX_BYTES}) — Claude Code truncates them"
-    )
-    # Non-vacuity: a quantity the size seed cannot move — the listed
-    # assembly is built from the sections the corpus declares for it.
+def test_every_profile_fits_the_host_limit() -> None:
+    """Every profile's instructions fit Claude Code's 4,096-character cut."""
+    strings = {p: assemble.instructions(p) for p in assemble.PROFILE_TAGS}
+    assert not assemble.instructions_cut_violations(strings)
+    for profile, text in strings.items():
+        print(f"{profile}: {assemble.host_chars(text)} characters, {len(text.encode())} bytes")
+    # Non-vacuity: a quantity the size seed cannot move — three profiles,
+    # and the listed assembly is built from the sections the corpus
+    # declares for it.
+    assert len(strings) == 3
     ids = assemble.instruction_section_ids("listed")
     assert ids == LISTED_SECTIONS, f"listed assembly sections: {ids}"
-
-
-def test_full_profile_overflow_is_reported_not_silent(capsys) -> None:
-    """The full profiles run past 2 KB by design (W2 §2.4) — print it."""
-    for profile in ("full-hosted", "full-local"):
-        text = assemble.instructions(profile)
-        size = len(text.encode("utf-8"))
-        print(f"{profile}: {size} bytes ({size - assemble.INSTRUCTIONS_MAX_BYTES:+d} vs 2 KB cut)")
-        assert size > 0
-    assert "bytes" in capsys.readouterr().out
 
 
 def test_core_names_the_metered_units_rule() -> None:
@@ -415,3 +406,71 @@ def test_every_base_emission_is_in_the_base_register() -> None:
     # fires on its positive control.
     assert scanned == len(assemble.PROFILE_TAGS) + 1
     assert assemble.REGISTER_WORD_RE.search("keep moving")
+
+
+# ── SG9's SDK twin (hip3-markets S06 §5.3, §5.14; S06-AC2) ──────────────
+#
+# The vendored head opens with the wheel's own claims reader's `identity` in
+# the caller's live text, whatever that text says; the live category fact is
+# in every phase's identity. The live documents are S07a's vector sets (the
+# monorepo lane's data), so the twin skips in the wheel's own tree.
+
+_CLAIM_VECTORS = Path(__file__).resolve().parents[4] / "libs" / "db" / "market_claims_vectors.json"
+
+
+def _vector_docs() -> list[dict]:
+    import json
+
+    if not _CLAIM_VECTORS.is_file():
+        pytest.skip("monorepo lane: the claims vectors live in libs/db")
+    return [s["doc"] for s in json.loads(_CLAIM_VECTORS.read_text())["sets"]]
+
+
+def test_sg9_the_vendored_head_opens_with_the_wheels_identity_claim(monkeypatch) -> None:
+    import keel.data.claims as sdk_claims
+    from keel.tools.outcomes._toolsets import served_live_claims, xyz_active_context
+
+    docs = [*_vector_docs(), sdk_claims.load_doc()]
+    assert len(docs) >= 2
+    for doc in docs:
+        monkeypatch.setattr(sdk_claims, "load_doc", lambda doc=doc: doc)
+        assemble._live_sections.cache_clear()
+        live = sdk_claims.live_claims()
+        assert assemble.head(live).startswith(sdk_claims.claim("identity", phase="live"))
+        for phase in sdk_claims.PHASES:
+            text = sdk_claims.claim("identity", phase=phase)
+            assert text, phase
+            assert assemble.LIVE_HEAD_FACTS[0].anchor in text, (phase, text)
+        with xyz_active_context(True):
+            served = served_live_claims()
+        if doc["supported_builder_dexes"]:
+            assert served == live
+            assert assemble.head(served).startswith(sdk_claims.claim("identity", phase="live"))
+        else:
+            assert served is None  # a document naming no dex serves HEAD's head
+    assemble._live_sections.cache_clear()
+
+
+def test_sg9_seed_a_retyped_head_sentence_reds_in_the_wheel(monkeypatch) -> None:
+    """SEED (S06 §5.14 SG9): re-type a live identity sentence into the head and
+    read a document whose live identity is the crypto one: the head no longer
+    opens with the claim. Control: the real edit does."""
+    import keel.data.claims as sdk_claims
+
+    classes_doc = _vector_docs()[0]
+    retyped = sdk_claims.claim_from(classes_doc, "identity", phase="live")
+    first = assemble.LIVE_SECTION_EDITS["head"][0][0]
+    # The JSON switched to crypto_only: its live identity is the crypto sentence.
+    crypto_live = {
+        **sdk_claims.live_claims(classes_doc),
+        "identity": sdk_claims.claim_from(classes_doc, "identity", phase="crypto_only"),
+    }
+    assert crypto_live["identity"] != retyped  # not vacuous
+    monkeypatch.setitem(assemble.LIVE_SECTION_EDITS, "head", ((first, retyped),))
+    assemble._live_sections.cache_clear()
+    try:
+        assert not assemble.head(crypto_live).startswith(crypto_live["identity"])
+    finally:
+        monkeypatch.undo()
+        assemble._live_sections.cache_clear()
+    assert assemble.head(crypto_live).startswith(crypto_live["identity"])  # control

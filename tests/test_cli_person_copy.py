@@ -84,6 +84,8 @@ def test_a_study_share_prints_its_receipt(monkeypatch) -> None:
     assert lines == [
         # AUDIT-WORDS M35: the study by its title (the share answer serves none: "the study"), never its id
         "Shared a snapshot of the study, version 1, showing 3 charts, without your name.",
+        # SHARE-FLOW (Q-8361): who can open it, the app dialog's words
+        "Anyone with the link can open it, no login needed.",
         "Share link: https://staging-app.example/share/" + "S" * 23,
     ], lines
     # control: the structured answer keeps every field

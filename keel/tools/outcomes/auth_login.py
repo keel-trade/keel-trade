@@ -10,15 +10,24 @@ UX flow:
 
   1. Agent calls `keel_auth_login` (optionally with `scope="live"` or
      `api_url=...`).
-  2. This handler opens a browser on the user's machine via
-     `webbrowser.open()`, binds a loopback listener, waits up to 5
-     minutes for the redirect.
+  2. This handler binds a loopback listener, opens the sign-in page in
+     the user's browser via `webbrowser.open()`, and ANSWERS AT ONCE
+     with the page's URL (Q-9818): the agent can show it, so the person
+     can open it when the browser did not. The wait for the redirect
+     (up to 5 minutes) goes on in a background thread.
   3. The user completes sign-in in the browser tab; the page says
      "you can close this tab and return to your terminal".
-  4. The handler exchanges the auth code for tokens, persists them to
-     `~/.keel/config.yaml`, and returns the same concise summary as the
-     CLI's `keel auth login` (authenticated/principal_id/org_id/plan/
-     tier + next-hint).
+  4. The background flow exchanges the auth code for tokens, persists
+     them to `~/.keel/config.yaml`; `keel_account_status` then reads the
+     signed-in account, and a call to this tool returns the same concise
+     summary as the CLI's `keel auth login` (authenticated/principal_id/
+     org_id/plan/tier + next-hint).
+
+Until Q-9818 the handler ran the whole flow inside the call: the agent got
+nothing for up to 5 minutes and the URL went only to the server's
+stderr, which hosts hide. The auth is unchanged: the same PKCE pair,
+loopback redirect, client name, token exchange and token store
+(`keel.auth.browser_login`); only where the wait happens moved.
 
 No CLI binding — `keel auth login` is already hand-rolled in
 `keel.cli.commands.auth`. Setting `mcp_only=True` keeps the CLI
@@ -27,8 +36,80 @@ adapter from registering a duplicate command.
 
 from __future__ import annotations
 
+import threading
+import time
+
 from . import register
 from ._base import OutcomeResult, OutcomeTool, ToolContext
+from ._status_view import served_org_name
+
+
+#: How long a call that starts a sign-in waits for its page URL (discovery and the loopback bind come first).
+URL_WAIT_SECONDS = 15.0
+#: How long a call made while a sign-in is open waits for it to finish before answering with its page again.
+FINISH_WAIT_SECONDS = 20.0
+#: How long the sign-in page stays good: `keel.auth.browser_login`'s own wait.
+SIGN_IN_WINDOW_SECONDS = 300
+
+
+class _SignIn:
+    """One browser sign-in running in the background: its page URL, then its result or error."""
+
+    def __init__(self, key: tuple) -> None:
+        self.key = key
+        self.url: str | None = None
+        self.info: dict | None = None
+        self.error: BaseException | None = None
+        self.started = time.monotonic()
+        self.url_ready = threading.Event()
+        self.done = threading.Event()
+
+
+_LOCK = threading.Lock()
+_OPEN: _SignIn | None = None
+
+
+def _start(key: tuple, *, api_url, include_live: bool, attach) -> _SignIn:
+    from keel.auth import browser_login
+
+    sign_in = _SignIn(key)
+
+    def on_url(url: str) -> None:
+        sign_in.url = url
+        sign_in.url_ready.set()
+
+    def run() -> None:
+        try:
+            sign_in.info = browser_login(
+                api_url=api_url,
+                include_live=include_live,
+                auth_surface="mcp",
+                attach_decision=attach,
+                on_url=on_url,
+            )
+        except BaseException as exc:  # noqa: BLE001 - handed to the next call, which raises it
+            sign_in.error = exc
+        finally:
+            sign_in.done.set()
+            sign_in.url_ready.set()
+
+    threading.Thread(target=run, name="keel-auth-login", daemon=True).start()
+    return sign_in
+
+
+def _waiting(sign_in: _SignIn) -> dict:
+    """The answer while the sign-in page is open: its URL, as facts (QD-103)."""
+    left = max(0, int(SIGN_IN_WINDOW_SECONDS - (time.monotonic() - sign_in.started)))
+    out: dict = {"authenticated": False, "sign_in": "waiting", "sign_in_seconds_left": left}
+    if sign_in.url:
+        out["sign_in_url"] = sign_in.url
+        out["url_line"] = f"Sign in to Keel: {sign_in.url}"
+        out["sign_in_line"] = (
+            f"The sign-in page is {sign_in.url} (Keel asked this computer's browser to open it). It stays good for "
+            f"about {max(1, left // 60)} more minute(s); the login finishes when the sign-in there completes, and "
+            "keel_account_status then reads the signed-in account."
+        )
+    return out
 
 
 def _login_summary(info: dict) -> dict:
@@ -41,7 +122,7 @@ def _login_summary(info: dict) -> dict:
         "authenticated": True,
         "principal_id": principal.get("id"),
         "org_id": org.get("id"),
-        "org_name": org.get("name"),
+        "org_name": served_org_name(org.get("name")),  # 3C-38
         "plan": org.get("plan"),
         "tier": "live" if is_live else "base",
         "next": [
@@ -58,18 +139,15 @@ def _login_summary(info: dict) -> dict:
     if info.get("pending_claim"):
         summary["pending_claim"] = info["pending_claim"]
         summary["pending_claim_instruction"] = (
-            "This account already has strategies. Ask the user whether to "
-            "attach the anonymous workspace's work to it, then call "
-            "keel_auth_login again with attach_anonymous_work=true or false "
-            "— that resolves the pending claim without re-opening the "
-            "browser."
+            "This account already has strategies. keel_auth_login with "
+            "attach_anonymous_work=true moves the anonymous workspace's work "
+            "into it; false keeps that work aside, claimable for 7 days. "
+            "Either resolves the pending claim without re-opening the browser."
         )
     return summary
 
 
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
-    from keel.auth import browser_login
-
     scope = args.get("scope", "base")
     api_url = args.get("api_url")
     attach = args.get("attach_anonymous_work")
@@ -91,17 +169,33 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                 extra={"pending_claim_resolved": True, **result},
             )
 
-    info = browser_login(
-        api_url=api_url,
-        include_live=(scope == "live"),
-        auth_surface="mcp",
-        attach_decision=attach,
-    )
+    # Q-9818: the flow runs in the background and this call answers with the page's URL; a call while it is open waits
+    # a short while for it, then answers with the page again; the first call after it ends returns its summary (or
+    # raises its error, the timeout's included).
+    global _OPEN
+    key = (api_url, scope == "live", attach)
+    with _LOCK:
+        sign_in = _OPEN
+        fresh = sign_in is None or sign_in.key != key
+        if fresh:
+            sign_in = _start(key, api_url=api_url, include_live=(scope == "live"), attach=attach)
+            _OPEN = sign_in
+    if fresh:
+        sign_in.url_ready.wait(URL_WAIT_SECONDS)
+    else:
+        sign_in.done.wait(FINISH_WAIT_SECONDS)
+    if not sign_in.done.is_set():
+        return OutcomeResult(run_id=None, hero_url=None, share_url=None, extra=_waiting(sign_in))
+    with _LOCK:
+        if _OPEN is sign_in:
+            _OPEN = None
+    if sign_in.error is not None:
+        raise sign_in.error
     return OutcomeResult(
         run_id=None,
         hero_url=f"{ctx.app_url}/settings",
         share_url=None,
-        extra=_login_summary(info),
+        extra=_login_summary(sign_in.info or {}),
     )
 
 
@@ -120,25 +214,30 @@ AUTH_LOGIN = register(
         description=(
             "Run the OAuth 2.1 + PKCE browser-loopback login flow against Keel "
             "and persist tokens to ~/.keel/config.yaml so subsequent tool "
-            "calls are authenticated. Opens the user's browser and waits up "
-            "to 5 minutes for sign-in. Call this when `keel_account_status` returns "
+            "calls are authenticated. Opens the sign-in page in the user's "
+            "browser and answers at once with the page's URL (`sign_in_url`); "
+            "the login finishes in the background when that sign-in completes, "
+            "within 5 minutes, and a call while it is open answers with the "
+            "same page, or with the signed-in summary once it has finished. "
+            "Call this when `keel_account_status` returns "
             "`authenticated: false`, or whenever another tool's error "
             "envelope points here as the next action. If the current session "
             "was an anonymous grant, its workspace is auto-claimed into the "
             "signed-in account (best-effort — a failed claim degrades to a "
             "notice, never a failed login). Optional `scope='live'` pre-checks "
             "the live-trading consent box; optional `api_url=...` targets a "
-            "non-default Keel deployment such as staging. Returns the same "
-            "concise summary as the CLI's `keel auth login`. "
+            "non-default Keel deployment such as staging. The signed-in "
+            "summary is the same as the CLI's `keel auth login`. "
             "Do NOT use to refresh an existing session (the client refreshes "
-            "transparently). Do NOT use for headless environments (CI, SSH "
-            "without browser forwarding) — there the user should run "
-            "`keel auth login --key <token>` from their terminal instead. "
+            "transparently). Headless environments (CI, SSH without browser "
+            "forwarding) cannot open the browser; there `keel auth login --key "
+            "<token>` in a terminal signs in instead. "
             "If the result carries `pending_claim`, the signed-in account "
-            "already has strategies: ask the user whether to attach the "
-            "anonymous workspace, then call this tool again with "
-            "`attach_anonymous_work` true/false — that resolves the pending "
-            "claim without re-opening the browser."
+            "already has strategies and the anonymous workspace's work is "
+            "not in it yet: this tool called again with "
+            "`attach_anonymous_work` true moves that work into the account, "
+            "false keeps it aside, and either resolves the pending claim "
+            "without re-opening the browser."
         ),
         input_schema={
             "type": "object",
@@ -163,12 +262,12 @@ AUTH_LOGIN = register(
                 "attach_anonymous_work": {
                     "type": "boolean",
                     "description": (
-                        "Spec 09 CL-8: the user's decision on attaching the "
-                        "anonymous workspace to an account that already has "
-                        "strategies. Pass true/false ONLY after asking the "
-                        "user; with a pending claim stored, this resolves it "
-                        "without re-running the browser flow. Omit on a "
-                        "first login — fresh accounts claim automatically."
+                        "Spec 09 CL-8: attaching the anonymous workspace to "
+                        "an account that already has strategies. true moves "
+                        "its work in; false keeps it aside, claimable for 7 "
+                        "days; with a pending claim stored, either resolves it "
+                        "without re-running the browser flow. Omit on a first "
+                        "login: fresh accounts claim themselves."
                     ),
                 },
             },

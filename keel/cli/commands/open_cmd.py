@@ -35,6 +35,12 @@ def open_cmd(ctx: click.Context, kind: str, target_id: str) -> None:
     Examples: `keel open backtest btr_01ABC`, `keel open strategy
     str_01ABC`, `keel open live dep_01ABC`. Prints the URL either way,
     so the link works even when no browser can be launched.
+
+    Signing in where no browser opens (SSH, CI), with a key from the Keel
+    app's Settings, API keys tab:
+
+    \b
+        keel auth login --key <your-api-key>
     """
     import os
     import sys

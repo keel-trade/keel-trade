@@ -85,23 +85,43 @@
   }
 
   /**
-   * The day each point's readout names (Q-1883). The curve's last mark is
-   * stamped at the window's EXCLUSIVE end — the close of the last covered
-   * day — so it read "Sep 23" under a range that ends "Sep 22". A point
-   * past the last covered day is labelled by that day, the same rule the
-   * range line applies (`H.lastCoveredDay`, spec 03 §2.5); positions on
-   * the chart are untouched.
+   * How each point's readout is named — the point-naming rule (Q-10403).
+   * Curve points are stamped at their bar's CLOSE (CS-16). On a daily or
+   * coarser clock a point is named by the UTC day its bar COVERS, the date
+   * of close − 1 ms: the rule the range line names its last day by (spec 03
+   * §2.5), so a 1d point closing Sep 23 00:00 reads "Sep 22" and a 1d@12h
+   * point closing Sep 22 12:00 reads "Sep 22". On an intraday clock the
+   * readout names the close itself, in UTC ("Sep 22, 2026 16:00 UTC").
+   * With no clock served, a point is named by the day it covers.
+   *
+   * This replaces Q-1883's clamp, which relabelled only a point at or past
+   * the window's exclusive end and left every earlier 1d point a day late
+   * (a 1d card read "Sep 21 | Sep 22 | Sep 22"). Positions on the chart are
+   * untouched.
    */
-  function coverDays(pts, period) {
-    var last = H.parseDate(
-      H.lastCoveredDay({ end: period.end_date, last_bar: period.last_bar }),
-    );
-    if (!last) return;
-    var cap = last.getTime();
-    var nextDay = cap + 86400000;
+  function intradayClock(code) {
+    var m = /^\s*(\d+)\s*(min|h|d|w)\b/.exec(String(code || ""));
+    if (!m) return false;
+    var minutes = +m[1] * { min: 1, h: 60, d: 1440, w: 10080 }[m[2]];
+    return minutes < 1440;
+  }
+
+  function nameDays(pts, clock) {
+    var intraday = intradayClock(clock);
     pts.forEach(function (p) {
-      p.day = p.t >= nextDay ? cap : p.t;
+      p.day = Math.floor((p.t - 1) / 86400000) * 86400000;
+      p.intraday = intraday;
     });
+  }
+
+  function pointName(p) {
+    if (p.intraday) {
+      var d = new Date(p.t);
+      var hh = String(d.getUTCHours()).padStart(2, "0");
+      var mm = String(d.getUTCMinutes()).padStart(2, "0");
+      return H.fmtDate(d, true) + " " + hh + ":" + mm + " UTC";
+    }
+    return H.fmtDate(new Date(p.day != null ? p.day : p.t), true);
   }
 
   // "Nice" tick values for an axis: 3–4 round steps across [lo, hi].
@@ -135,8 +155,10 @@
     var padL = 44;
     var padR = 10;
     var padT = 10;
-    var eqH = tall ? 280 : W < 420 ? 130 : 170;
-    var ddH = tall ? 96 : W < 420 ? 48 : 60;
+    // A phone's inline card must fit the display area (F1, Q-9790): the
+    // narrow panes are shorter, and Expand draws the tall ones.
+    var eqH = tall ? 280 : W < 420 ? 110 : 170;
+    var ddH = tall ? 96 : W < 420 ? 40 : 60;
     var gap = 14;
     var padB = 18;
     var Hgt = padT + eqH + gap + ddH + padB;
@@ -310,11 +332,7 @@
     readout.setAttribute("aria-live", "polite");
     function setReadout(p) {
       readout.textContent = "";
-      readout.appendChild(
-        document.createTextNode(
-          H.fmtDate(new Date(p.day != null ? p.day : p.t), true) + "  ",
-        ),
-      );
+      readout.appendChild(document.createTextNode(pointName(p) + "  "));
       var b = H.el("b", null, H.fmtCompact(p.equity));
       readout.appendChild(b);
       // The percentage is the DRAWDOWN at that point, not a return — beside
@@ -547,6 +565,9 @@
     // A message that was NOTHING but an id falls back to the code
     // read as words: still the envelope's own information.
     {
+      // F4 (Q-9793): a level 1 refusal's served person line, with no lead.
+      var person = H.cardWords && H.cardWords(env);
+      if (person) return { lead: null, message: person };
       var said = H.prose(env.message) || env.code.replace(/_/g, " ");
       // A server failure preamble ("Cannot backtest — …") is the server
       // saying a SUBMISSION was refused, so the card's lead is supportable
@@ -582,6 +603,45 @@
   function firstLine(text) {
     var s = String(text == null ? "" : text).split("\n")[0];
     return s.length > 120 ? s.slice(0, 119) + "…" : s;
+  }
+
+  /**
+   * The run's assumptions as lines (F-C1): "99 coins · Top 100 by volume ·
+   * Crypto", the cost model's own line, and the tried sentence. Read from the
+   * answer only (`conditions.coins.count`, `view.config.universe`,
+   * `cost_model.line`, `tried.sentence`); nothing is composed beyond joining
+   * them. A field the answer lacks draws no line.
+   */
+  function assumptionLines(env, v) {
+    var out = [];
+    // Level 1 only (QD-86): an answer without the fields level 1 adds draws
+    // today's card, byte for byte in what it shows.
+    if (!level1Answer(env)) return out;
+    var coins =
+      env.conditions &&
+      env.conditions.coins &&
+      typeof env.conditions.coins.count === "number"
+        ? env.conditions.coins.count
+        : null;
+    var universe =
+      v && v.config && typeof v.config.universe === "string"
+        ? v.config.universe
+        : null;
+    var coinParts = [];
+    if (coins != null)
+      coinParts.push(F.count(coins).text + (coins === 1 ? " coin" : " coins"));
+    if (universe) coinParts.push(universe);
+    if (coinParts.length) out.push("Coins: " + coinParts.join(" · "));
+    var cost = env.cost_model && env.cost_model.line;
+    if (typeof cost === "string" && cost) out.push("Costs: " + H.prose(cost));
+    var tried = env.tried && env.tried.sentence;
+    if (typeof tried === "string" && tried) out.push(H.prose(tried));
+    return out;
+  }
+
+  /** Whether the answer carries what level 1 adds to a run (`tried`, `conditions`). */
+  function level1Answer(env) {
+    return !!(env && (env.tried || env.conditions));
   }
 
   // ── Render ────────────────────────────────────────────────────────
@@ -698,6 +758,14 @@
         : "net of fees, slippage and carry";
     var receipt = H.receipt([span, completed ? netOf : null]);
     if (receipt) body.appendChild(receipt);
+    // What the numbers assume, in the words the model reads (spec 03 §7.8
+    // item 5, F-C1): the coins, the costs and how many versions were tried.
+    // Each line is drawn only when its field is in the answer; every number
+    // in them is in the text block too (`conditions:`, `config:`, `costs:`,
+    // `tried:`).
+    assumptionLines(env, v).forEach(function (line) {
+      body.appendChild(H.el("p", "note bt-assume", line));
+    });
     // The platform moved the requested window (Q-1842): said beside the
     // range it changed, in the server's words — "Start moved from Jan 1,
     // 2024 to Jul 27, 2024 — …". Before this the card showed the range
@@ -707,12 +775,16 @@
     // How much of the window held positions (spec 07 §5): the app's line,
     // "Held positions on 6 of 25 bars · first position Sep 20, 2026".
     // Absent on runs before the worker stamped it — nothing is drawn.
-    if (v && typeof v.exposure_line === "string" && v.exposure_line)
+    // Fullscreen only (F1, Q-9790): both hosts cap an inline card at the
+    // phone's display area and clip the rest; this line and the sides line
+    // below are the agent's grade of detail (the text block carries them as
+    // `exposure:` and `sides:`), so the inline card leaves them to Expand.
+    if (full && v && typeof v.exposure_line === "string" && v.exposure_line)
       body.appendChild(H.el("p", "note", v.exposure_line));
     // Which way the positions went (R-003): the app's line, "12 positions:
     // 0 long, 12 short · 0 flips · long P&L $0.00, short P&L +$412.10".
     // Absent on runs recorded before the counts were stored.
-    if (v && typeof v.sides_line === "string" && v.sides_line)
+    if (full && v && typeof v.sides_line === "string" && v.sides_line)
       body.appendChild(H.el("p", "note", v.sides_line));
     // What the counts are when the run's era left one unrecorded — the
     // server's sentence (Q-2122, spec 01 §6.2); a count it did not record
@@ -726,7 +798,7 @@
 
     // Chart
     chartPts = readCurve(env.curve);
-    if (chartPts) coverDays(chartPts, period);
+    if (chartPts) nameDays(chartPts, v && v.config ? v.config.clock : null);
     if (chartPts) {
       chartEl = H.el("div", "chart");
       body.appendChild(chartEl);
@@ -763,7 +835,10 @@
       if (notes.non_result && notes.non_result.message) {
         body.appendChild(H.el("p", "note", H.prose(notes.non_result.message)));
       }
-      var assets = Array.isArray(notes.assets) ? notes.assets : [];
+      // The basket's notes (markets that left the venue, the most held at
+      // once): fullscreen only, for the same reason (F1); the text block
+      // carries them as `basket:`.
+      var assets = full && Array.isArray(notes.assets) ? notes.assets : [];
       if (assets.length) {
         body.appendChild(
           H.list(
@@ -834,6 +909,8 @@
       chips: [],
     };
     spec.superseded = supersededText();
+    // F8 (Q-9796): a level 1 receipt's link names where it opens.
+    if (level1Answer(env)) spec.openLabel = "Open run in Keel ↗";
     // A moved start is part of what the numbers mean (Q-1842), so even the
     // one-line receipt says it: "Start moved Jan 1, 2024 → Jul 27, 2024".
     // The full sentence (and its reason) is the opened result's note.
@@ -860,6 +937,9 @@
         ret: m.total_return_pct,
         dd: m.max_drawdown_pct,
       };
+      // Each number under its name (F-C5), where the answer is a level 1
+      // one; otherwise today's three bare numbers (QD-86).
+      spec.numLabels = level1Answer(env);
       // A sub-window run says which window (Q-1880): two half-period
       // receipts of one version read identically otherwise.
       if (isSubWindow(env)) spec.window = windowText(v.window);

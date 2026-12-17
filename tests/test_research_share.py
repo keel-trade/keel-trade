@@ -268,6 +268,9 @@ def test_the_listed_profile_does_not_share_a_study(monkeypatch) -> None:
     err, posts, text = _mcp(monkeypatch, "listed", {"target_id": "stu_a", "views": [0]})
     assert err and not posts
     assert "unsupported_target" in text and "keel_app_link" in text
+    # SHARE-FLOW (Q-8361): the refusal hands over the study's own page, so the agent relays one link, no prices
+    assert "/research/stu_a" in text and "Share sits beside its Done line" in text
+    assert "$" not in text and "upgrade" not in text.lower() and "plan" not in text.lower()
 
 
 @pytest.mark.parametrize("profile", ["full", "listed"])
@@ -277,3 +280,64 @@ def test_control_a_strategy_share_is_mains_on_both_profiles(monkeypatch, profile
     assert posts == [
         ("/v1/strategies/str_a/share-links", {"include_source": False, "pin_latest_backtest": True})
     ]
+
+
+# ── SHARE-FLOW (Q-8361): the study share's result carries the card and one sentence to relay ──────────────────
+
+
+def _study_answer(url: str) -> dict:
+    return {
+        "share_id": "S" * 23,
+        "study_id": "stu_a",
+        "version": 2,
+        "url": url,
+        "views": [0, 2],
+        "show_author": False,
+    }
+
+
+@pytest.mark.parametrize(
+    ("url", "card"),
+    [
+        (
+            "https://usekeel.io/share/" + "S" * 23 + "?ref=9ZV2CB&ch=study-x",
+            "https://usekeel.io/share/" + "S" * 23 + "/card/1",
+        ),
+        (
+            "https://staging-app.example/share/" + "S" * 23,
+            "https://staging-app.example/share/" + "S" * 23 + "/card/1",
+        ),
+    ],
+)
+def test_a_study_share_returns_its_card_and_a_relay_sentence(url, card) -> None:
+    from keel.tools.outcomes import OUTCOMES
+    from keel.tools.outcomes._base import ToolContext
+
+    class _Client:
+        def post(self, path, json=None, **_):
+            return _study_answer(url)
+
+    env = (
+        OUTCOMES["keel_share_create"]
+        .handler({"target_id": "stu_a"}, ToolContext(api_client=_Client()))
+        .to_envelope()
+    )
+    assert env["share_url"] == url
+    assert env["card_url"] == card
+    assert env["relay"].startswith("Anyone with this link can open the snapshot, no login needed")
+    assert env["relay"].endswith(url)
+    assert "Anyone with the link can open it, no login needed." in env["view"]["markdown"]
+    # additive only: the fields the envelope always carried are unchanged
+    assert (
+        env["share_id"],
+        env["share_type"],
+        env["version"],
+        env["views"],
+        env["show_author"],
+    ) == (
+        "S" * 23,
+        "study",
+        2,
+        [0, 2],
+        False,
+    )

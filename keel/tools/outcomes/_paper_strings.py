@@ -43,6 +43,7 @@ __all__ = [
     "DEPLOY_AUTO_PAUSE_DISCLOSURE",
     "DEPLOY_SERVER_ERROR_SUGGESTION",
     "DEPLOY_FILL_DISCLOSURE",
+    "DEPLOY_RUNNING_LINE",
     "FULL_DEPLOY_LINE_SENTENCE",
     "GRADUATION_CARRY_OVER_LINE",
     "GRADUATION_CRITERIA_LINE",
@@ -56,6 +57,7 @@ __all__ = [
     "PAPER_WALL_SLOT_LINE",
     "PERMISSION_REFUSAL_LINE",
     "PORTFOLIO_PAPER_SECTION_LABEL",
+    "PORTFOLIO_PAPER_UNAVAILABLE_LINE",
     "PaperString",
 ]
 
@@ -200,6 +202,26 @@ MONITOR_PAPER_ID_REFUSAL = PaperString(
 
 # ── Rows the module carries beyond §3.4.6's table ─────────────────────────
 
+#: R8W item 3 (host walk 2026-12-16b, claude.ai P4: "The paper run is live" for a paper book): a start's answer said
+#: `status: "Paper"` and the two disclosures, and nothing said the run is on paper, not live; the model reached for
+#: "live", the word Keel keeps for real capital. The first line of a start's notes says it, as a fact (QD-103): one
+#: text on both profiles, clean for the listed scan (no banned stem; "live" alone names the real-money run).
+DEPLOY_RUNNING_LINE = PaperString(
+    key="deploy_running_line",
+    context=(
+        "keel_paper_deploy: the first line of a start's notes, what the run is (on paper, simulated) and what "
+        "live names in Keel (a run with real capital), so a paper start is never called live"
+    ),
+    full=(
+        "Running on paper (simulated), not live: in Keel, live names a run with real capital, which starts in the "
+        "Keel web app."
+    ),
+    listed=(
+        "Running on paper (simulated), not live: in Keel, live names a run with real capital, which starts in the "
+        "Keel web app."
+    ),
+)
+
 DEPLOY_FILL_DISCLOSURE = PaperString(
     key="deploy_fill_disclosure",
     context=(
@@ -269,6 +291,16 @@ PORTFOLIO_PAPER_SECTION_LABEL = PaperString(
     full="Paper (simulated)",
     # Emitted on listed only with the listed flag on (the section is absent off).
     listed="Paper (simulated)",
+)
+
+PORTFOLIO_PAPER_UNAVAILABLE_LINE = PaperString(
+    key="portfolio_paper_unavailable_line",
+    context=(
+        "The portfolio view's paper section when its practice read fails (Q-9508): the "
+        "section keeps its label and says this one line; the live totals beside it stand"
+    ),
+    full="Paper data is unavailable right now.",
+    listed="Paper data is unavailable right now.",
 )
 
 # ── The health-line phrase map (S05 IC-05-6; S06 §3.5.3; finding F29) ──────
@@ -446,14 +478,14 @@ PAPER_WALL_SLOT_LINE = PaperString(
     listed_flag_on_only=True,
     context=(
         "The paper quota wall's slot line (S10 §5, PT2-90): names Keel's own tool, "
-        "never a plan. Both forms say to ask first: agents swapped a running paper run "
-        "for a new one without asking far more often than they hit this wall (prod, "
-        "2026-10-17..11-16). The full form names no tool (R-59)."
+        "never a plan. Both forms state what a stop costs, as a fact (QD-110 (2), QD-112): "
+        "agents swapped a running paper run for a new one far more often than they hit "
+        "this wall (prod, 2026-10-17..11-16). The full form names no tool (R-59)."
     ),
-    full="Ask the user which paper run to stop before stopping one; a stop ends its record.",
+    full="Stopping a paper run frees its slot and ends that run's record.",
     listed=(
-        "Stopping a paper run frees its slot (`keel_paper_control` `stop`); ask the user "
-        "which one first."
+        "Stopping a paper run (`keel_paper_control` `stop`) frees its slot and ends that "
+        "run's record."
     ),
 )
 
@@ -489,10 +521,12 @@ ALL_PAPER_STRINGS: Final[tuple[PaperString, ...]] = (
     FULL_DEPLOY_LINE_SENTENCE,
     MONITOR_PAPER_LABEL,
     MONITOR_PAPER_ID_REFUSAL,
+    DEPLOY_RUNNING_LINE,
     DEPLOY_FILL_DISCLOSURE,
     DEPLOY_AUTO_PAUSE_DISCLOSURE,
     GRADUATION_CRITERIA_LINE,
     PORTFOLIO_PAPER_SECTION_LABEL,
+    PORTFOLIO_PAPER_UNAVAILABLE_LINE,
     *HEALTH_LINE_ROWS.values(),
     CONTROL_RUNS_POINTER,
     CONTROL_REAL_ID_REFUSAL,

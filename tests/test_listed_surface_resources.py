@@ -51,6 +51,9 @@ _TEMPLATE_ARGS = {
 
 def _set_env(monkeypatch, env: dict[str, str]) -> None:
     monkeypatch.delenv("KEEL_TOOLSETS", raising=False)
+    # L2-45: the user context file follows KEEL_CONFIG_DIR, read at call time; a shell that sets it would route the
+    # probe's home-directory read around Path.home (the round L2 integrator's run had it set).
+    monkeypatch.delenv("KEEL_CONFIG_DIR", raising=False)
     for k, v in env.items():
         monkeypatch.setenv(k, v)
 

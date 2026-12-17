@@ -60,6 +60,23 @@ def _practice_status(row: Any) -> Any:
     return {**row, "status": word}
 
 
+#: The level 1 capability a book's new facts ride (lane C2's ``books_events``).
+_BOOKS_CAPABILITY = "books_events"
+
+
+def _level1_row(row: Any) -> Any:
+    """A row for a level 1 caller (3C-12, 3C-13): no storage key, org, content hash, config id or cron string
+    (``next_run_at`` says when it runs; a live book keeps its ``account_id``), and the book's age in words: a paper
+    book's (3C-12) and, since F40 (open list L1-26), a live book's too."""
+    from ._paper_book import row_age, row_without_internals
+
+    out = row_without_internals(row)
+    age = row_age(row) if isinstance(row, dict) else None
+    if age and isinstance(out, dict):
+        out = {**out, "age": age}
+    return out
+
+
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     params: dict[str, Any] = {}
     limit = args.get("limit")
@@ -104,6 +121,8 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     items, next_cursor = extract_paginated(result)
     if _toolsets.PAPER_SDK_RELEASED:
         items = [_practice_status(row) for row in items]
+    if items and _toolsets.level1_on(_BOOKS_CAPABILITY):
+        items = [_level1_row(row) for row in items]
     if _toolsets.PAPER_SDK_RELEASED and capital_class == "all":
         # A mixed result labels each row Live or Paper; a one-class request
         # already names its class, so its rows are relayed unlabelled.
@@ -205,9 +224,20 @@ _PAPER_DESCRIPTION = (
 )
 
 
+#: Q-9642 (level 1, the CLI and the local server): the paper form above, with the state pointer naming where live
+#: deployments are changed instead of `keel_live_control`, which the default local server does not list.
+_LEVEL1_DESCRIPTION = _PAPER_DESCRIPTION.replace(
+    "Do NOT use to change a deployment's state — call "
+    "`keel_live_control` for a Live row, or `keel_paper_control` for a "
+    "Paper row.",
+    "It does not change a deployment's state: a Paper row's is changed with `keel_paper_control`; "
+    "live deployments are started and changed in the Keel web app or by the opt-in live tools.",
+)
+
 DEPLOYMENTS_LIST = register(
     OutcomeTool(
         name="keel_deployments_list",
+        level1_description=_LEVEL1_DESCRIPTION,
         required_action="runner.read",
         cli_path=("deployments", "list"),
         toolset="live-read",

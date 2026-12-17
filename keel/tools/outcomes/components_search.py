@@ -18,6 +18,7 @@ component — call `keel_components_get` instead.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from keel.errors import KeelError
@@ -81,25 +82,52 @@ def _format_entry(comp: dict) -> dict:
     direction = clock_direction_of(comp)
     if direction != "keep":
         entry["clock_direction"] = direction
-    return entry
+    return _with_branches(entry, comp)
+
+
+def _with_branches(entry: dict, comp: dict | None = None) -> dict:
+    """K2 (L2-71): a composer's entry says what each branch carries (level 1 only; about 60 bytes a composer). Read
+    from the record the entry came from when it carries ``composer_inputs`` (the API's row), else from the bundled
+    record (the bundled search's rows are a projection that leaves it out). Off: the entry as it is."""
+    from ._toolsets import level1_on
+
+    if "branches" in entry or not level1_on():
+        return entry
+    from .components_help import branch_types_line
+
+    source = comp if isinstance(comp, dict) and "composer_inputs" in comp else None
+    if source is None and entry.get("name"):
+        from keel.data.registry import get_component_detail
+
+        try:
+            source = get_component_detail(str(entry["name"]))
+        except KeyError:
+            source = None
+    line = branch_types_line(source) if source is not None else None
+    return {**entry, "branches": line} if line else entry
 
 
 def _search_bundled(args: dict) -> list[dict]:
     """Fallback path: read from the bundled registry.
 
-    The bundled `search_components` already handles keyword / category /
-    type filters. `after` / `before` are layered on top here because
-    they require traversing the type graph.
+    The bundled `search_components` handles the category / type filters of a
+    search with no words. `after` / `before` are layered on top here because
+    they require traversing the type graph. A `keyword` narrows by
+    :func:`keel.search.score.keyword_matches` (the name with its capitals split
+    as well as the name, R32) and the one index orders what it kept, for every
+    account; with level 1 on, a `query` is ranked by the index too (spec
+    08-search §5.2). Off, a `query` is ranked by today's scorer.
     """
     from keel.data.registry import (
         CLOCK_DIRECTIONS,
-        clock_direction_of,
         get_components_after,
         get_components_before,
-        keyword_matches,
+        get_components_dump,
         rank_components,
         search_components,
     )
+
+    from ._toolsets import level1_on
 
     limit = int(args.get("limit") or 20)
 
@@ -151,63 +179,98 @@ def _search_bundled(args: dict) -> list[dict]:
             ) from None
 
     include_deprecated = bool(args.get("include_deprecated", False))
+    keyword = args.get("keyword")
+    query = args.get("query")
+    indexed = bool(keyword) or (bool(query) and level1_on())
 
-    if candidates is not None:
-        # Apply the remaining filters in-place; `search_components` only
-        # operates over the full bundled list so we filter manually here.
-        # Deprecation visibility first (spec 04-R28): the type-flow
-        # neighbours of a component are search results like any other.
-        from pipeline_engine.component_ranking import visible
+    if candidates is None and not indexed:
+        # No after/before and no index ordering — today's bundled helper.
+        kwargs: dict[str, Any] = {"top_k": limit, "include_deprecated": include_deprecated}
+        for key in (
+            "category",
+            "sub_category",
+            "input_type",
+            "output_type",
+            "clock_direction",
+            "query",
+        ):
+            if args.get(key):
+                kwargs[key] = args[key]
+        # `search_components` already returns the compact format we need.
+        return search_components(**kwargs)
 
-        results = [c for c in candidates if visible(c, include_deprecated)]
-        keyword = args.get("keyword")
-        category = args.get("category")
-        sub_category = args.get("sub_category")
-        input_type = args.get("input_type")
-        output_type = args.get("output_type")
-        direction = args.get("clock_direction")
-        query = args.get("query")
+    pool = _filtered(get_components_dump() if candidates is None else candidates, args)
+    results = pool
+    if keyword:
+        from keel.search.score import keyword_matches
 
-        if category:
-            cat = category.lower()
-            results = [c for c in results if (c.get("category") or "").lower() == cat]
-        if sub_category:
-            # spec 03-R63: case-insensitive exact match, as the bundled helper.
-            sc = sub_category.lower()
-            results = [c for c in results if (c.get("sub_category") or "").lower() == sc]
-        if input_type:
-            results = [c for c in results if c.get("input_type") == input_type]
-        if output_type:
-            results = [c for c in results if c.get("output_type") == output_type]
-        if direction:
-            results = [c for c in results if clock_direction_of(c) == direction]
-        if keyword:
-            results = keyword_matches(results, keyword)
-        if query:
-            # THE one scorer (spec 02 §9.2 item 3) — this overlay used to
-            # carry a verbatim copy of the scoring block, which is exactly
-            # how two ranking paths drift.
-            results = rank_components(results, query)
+        results = keyword_matches(pool, keyword)
+        if not results and level1_on():
+            # Level 1: a keyword no name or description contains answers with what its words rank highest, and
+            # the answer says so (KEYWORD_WIDENED); off, an empty answer with its hint and next call, as today
+            return [
+                _format_entry(c) for c in _index_order(pool, keyword, keep_unranked=False)[:limit]
+            ]
+    if query and not level1_on():
+        # THE one scorer (spec 02 §9.2 item 3) — this overlay used to
+        # carry a verbatim copy of the scoring block, which is exactly
+        # how two ranking paths drift.
+        results = rank_components(results, query)
+    elif indexed:
+        results = _index_order(results, query or keyword, keep_unranked=not query)
+    return [_format_entry(c) for c in results[:limit]]
 
-        return [_format_entry(c) for c in results[:limit]]
 
-    # No after/before — delegate the heavy lifting to the bundled helper.
-    kwargs: dict[str, Any] = {"top_k": limit, "include_deprecated": include_deprecated}
-    for key in (
-        "keyword",
-        "category",
-        "sub_category",
-        "input_type",
-        "output_type",
-        "clock_direction",
-        "query",
-    ):
-        if args.get(key):
-            kwargs[key] = args[key]
+def _filtered(pool: list[dict], args: dict) -> list[dict]:
+    """``pool`` with deprecation visibility (spec 04-R28) and every narrowing filter but ``keyword`` applied."""
+    from keel.data.registry import clock_direction_of
+    from pipeline_engine.component_ranking import visible
 
-    results = search_components(**kwargs)
-    # `search_components` already returns the compact format we need.
+    results = [c for c in pool if visible(c, bool(args.get("include_deprecated", False)))]
+    if args.get("category"):
+        cat = args["category"].lower()
+        results = [c for c in results if (c.get("category") or "").lower() == cat]
+    if args.get("sub_category"):
+        # spec 03-R63: case-insensitive exact match, as the bundled helper.
+        sc = args["sub_category"].lower()
+        results = [c for c in results if (c.get("sub_category") or "").lower() == sc]
+    if args.get("input_type"):
+        results = [c for c in results if c.get("input_type") == args["input_type"]]
+    if args.get("output_type"):
+        results = [c for c in results if c.get("output_type") == args["output_type"]]
+    if args.get("clock_direction"):
+        results = [c for c in results if clock_direction_of(c) == args["clock_direction"]]
     return results
+
+
+#: A ranked answer keeps the components scoring at least this share of the best one (or pinned by name). Measured on
+#: the gate's query set (tests/test_search_gate.py), development half: no rank lost at any floor up to 0.5, and the
+#: answer 17% smaller in total at 0.4 against today's; 0.5 would drop plausible alternatives (``MOM`` for momentum,
+#: ``EWMA`` and ``TEMA`` for a moving average), so 0.4 (QD-94: quality first).
+RELATIVE_FLOOR = 0.4
+
+
+def _index_order(components: list[dict], text: str, *, keep_unranked: bool) -> list[dict]:
+    """``components`` in the index's order for ``text`` (spec 08-search §5.1): a name the words say in full first,
+    then by score. ``keep_unranked`` (a ``keyword``, which narrows) keeps the ones sharing no word with ``text`` after
+    the ranked ones, in their narrowed order; a ``query`` serves only what it ranks, as today's scorer does."""
+    from keel.search import rank
+
+    by_name = {c.get("name"): c for c in components}
+    hits = [
+        h
+        for h in rank(text, components=by_name, include_deprecated=True)
+        if h.kind == "component" and h.id in by_name
+    ]
+    if not keep_unranked and hits:
+        # the loose tail: a component scoring under this share of the best shares a word or two by chance
+        best = max(h.score for h in hits)
+        hits = [h for h in hits if h.why or h.score >= RELATIVE_FLOOR * best]
+    ranked = [by_name[h.id] for h in hits]
+    if keep_unranked:
+        seen = {id(c) for c in ranked}
+        ranked += [c for c in components if id(c) not in seen]
+    return ranked
 
 
 def _search_via_api(ctx: ToolContext, args: dict) -> list[dict] | None:
@@ -299,24 +362,347 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         results = _search_bundled(args)
     # ONE place applies `limit`, whichever source answered: the bundled
     # search already stops at it, the API returns its whole list (Q-2270).
-    results = results[:limit]
+    results = [_with_branches(r) if isinstance(r, dict) else r for r in results[:limit]]
 
+    # Level 1 (K4, L2-73, widened by spec 08-search §5.2): the composition or section that answers leads, before the
+    # components; what cannot be built says why; a filter that hid a better component says so
+    answer = search_answer(args, results)
+    more = answer.pop("more", None)
+    extra: dict[str, Any] = {**answer, "results": results, "total": len(results), "limit": limit}
+    if more:
+        extra["more"] = more
+    if not results:
+        extra.update(_empty_guidance(args))
+    elif _keyword_widened(args, results):
+        extra["note"] = KEYWORD_WIDENED.format(keyword=str(args["keyword"]).strip())
+    elif args.get("query") and _weak_match(args, results):
+        extra["note"] = NEAREST_NOTE
     return OutcomeResult(
         run_id=None,
         hero_url=f"{ctx.app_url}/components",
         share_url=None,
         resource_uri="keel://components/catalog",
-        extra={
-            "results": results,
-            "total": len(results),
-            "limit": limit,
-        },
+        extra=extra,
     )
 
+
+# ── What a search answers beyond its components (K4, L2-73, widened by spec 08-search §5.2; level 1 only) ───────
+#
+# J01 Opus spent 11 and 13 searches, and W38 never reached a dry run on any tier, hunting single components for what
+# is a composition (a running low, a square root, a value area); "buffer" needed a risk_management section and
+# "forward return" a research recipe, neither of which a component search could see. The one index (keel.search)
+# ranks components and knowledge sections together, so the answer leads with the section that answers, each a call.
+
+#: The composition patterns topic (``build_data.py`` copies ``REF/patterns``).
+COMPOSITION_TOPIC = "composition_patterns"
+#: At most this many compositions, and this many other sections, are named (the answer stays under 1 KB more).
+MAX_COMPOSITIONS = 2
+MAX_READS = 2
+#: A composition section ranked this high answers the search (``compose``); another section this high is a read.
+COMPOSE_DEPTH = 3
+READ_DEPTH = 5
+#: A section leads (before the components) when its concept phrase is named or it outscores the best served
+#: component by this factor; otherwise it is named after them (``more``). At 1.0 a section a hair above the right
+#: component took single-component searches' first place (top 1 below today's: 53 against 55); 1.2 was chosen on the
+#: development half and holds on the held-out half (single-component searches 66 / 88 / 95 against today's 52 / 80 /
+#: 89).
+LEAD_MARGIN = 1.2
+_WORDS = re.compile(r"[a-z0-9]+")
+
+
+def _served_topics() -> set[str]:
+    """The doc topics this caller is served (``keel_help``'s own index), so no answer points at a withheld doc."""
+    from .help import _bundled_index
+
+    return set(_bundled_index())
+
+
+#: Q-9756: a query word at least this long that begins a phrase's LAST word names it, the stem an agent types as a
+#: keyword (``liquidat`` for ``liquidation``); a shorter word (``liquid``) and every word before the last stay whole.
+STEM_MIN = 7
+
+
+def _names(phrase: str, words: list[str]) -> bool:
+    """``phrase`` is named by the query: its words appear in it, in order and side by side, the last one whole or as
+    a stem of at least :data:`STEM_MIN` letters (Q-9756)."""
+    want = _WORDS.findall(phrase)
+    if not want:
+        return False
+    head, last = want[:-1], want[-1]
+    for i in range(len(words) - len(want) + 1):
+        got = words[i : i + len(want)]
+        if got[:-1] == head and (
+            got[-1] == last or (len(got[-1]) >= STEM_MIN and last.startswith(got[-1]))
+        ):
+            return True
+    return False
+
+
+def _cannot_entry(gap: dict, topics: set[str]) -> dict[str, Any]:
+    """One ``cannot`` answer: why, the nearest, and (Q-9755) the read of the section whose strategy builds the
+    nearest, in a ``compose`` entry's shape, when the line names one this caller is served.
+
+    FR4-S (BATCH-11): on the CLI the read also says what it ``carries``, the sentence the MCP text line renders
+    (``_reading_markdown.CANNOT_READ_WORDS``), and ``next`` is the dry run that takes the section's source (a
+    whole-strategy section's own next, ``help.next_reads``): the CLI answers in JSON and renders no text line, so its
+    ``cannot[]`` had only why, nearest and the read's command. The CLI writes each call as its command. An MCP answer
+    is today's: its text line carries the sentence, and a structured copy put c137 over the search gate's 1 KB
+    added-lines limit. The compose takes ``source`` or ``source_file`` only, so the dry run cannot name the section's
+    strategy by reference; ``fill`` says the source is the one to supply."""
+    entry: dict[str, Any] = {"why": gap["why"], "nearest": gap["nearest"]}
+    read = gap.get("read")
+    if isinstance(read, str) and read.partition("#")[0] in topics:
+        entry.update(standin_read(read))
+    return entry
+
+
+def standin_read(section: str) -> dict[str, Any]:
+    """``{read}`` for a section whose strategy builds a ``cannot:`` line's nearest, in a ``compose`` entry's shape; on
+    the CLI also ``read.carries`` (the sentence the MCP text line renders, ``_reading_markdown.CANNOT_READ_WORDS``)
+    and ``next``, the dry run that takes the section's source (FR4-S). One writer for the components search's
+    ``cannot[]`` and, FR6-S6, the CLI ``keel help "<words>"`` matches that are such sections."""
+    from keel.surface import current_surface
+
+    from ._reading_markdown import CANNOT_READ_WORDS
+
+    out: dict[str, Any] = {"read": {"tool": "keel_help", "args": {"topic": section}}}
+    if current_surface() == "cli":
+        out["read"]["carries"] = CANNOT_READ_WORDS.removeprefix("carries ").rstrip(".")
+        out["next"] = {
+            "tool": "keel_strategy_compose",
+            "args": {"dry_run": True},
+            "fill": ["source"],
+        }
+    return out
+
+
+def search_answer(args: dict, results: list[dict] | None = None) -> dict[str, Any]:
+    """Level 1 on only, for a search with words (spec 08-search §5.2):
+
+    * ``compose``: up to two compositions that answer it (the query names a concept phrase, or the index ranks the
+      section in its top 3), each with its parts and the read of that SECTION of ``composition_patterns``;
+    * ``cannot``: a concept no part builds (the query names it), with why and the nearest, and ``read``, the section
+      whose strategy builds the nearest, when the topic names one (Q-9755);
+    * ``read``: up to two other knowledge sections the index ranks in its top 5 AND above every served component, as
+      the ``keel_help`` topics that read them (``risk_management#buffered-execution-turnover`` for "buffer");
+    * ``outside``: the component the words rank first when the ``keyword`` or a filter left it out, and what it takes;
+    * ``more`` (served after the components): up to two more sections of the top 5 that rank below the best component,
+      an optional read (QD-91: optional reads never ride ``next_call``).
+
+    Empty when off, with no ``query`` or ``keyword``, or when the index ranks no section near the top ("rate of
+    change" is a component)."""
+    from ._toolsets import level1_on
+
+    asked = " ".join(str(args.get(k) or "") for k in ("query", "keyword")).strip()
+    if not asked or not level1_on():
+        return {}
+    from keel.search import load_index, rank
+    from keel.search.build import CANNOT_SECTION
+
+    index = load_index()
+    topics = _served_topics()
+    served = {r.get("name") for r in results or () if isinstance(r, dict)}
+    hits = rank(asked, index=index, topics=topics, components=served, include_deprecated=True)
+    out: dict[str, Any] = {}
+    # What leads: a pinned composition, or a section the index ranks above every served component
+    first = next((n for n, h in enumerate(hits) if h.kind == "component"), len(hits))
+    bar = hits[first].score * LEAD_MARGIN if first < len(hits) else 0.0
+    leads = {
+        h.id
+        for n, h in enumerate(hits)
+        if h.kind == "section" and (h.why == "concept" or (n < first and h.score >= bar))
+    }
+    compose = [
+        h.id
+        for n, h in enumerate(hits)
+        if h.id in index.builds and h.id in leads and n < max(COMPOSE_DEPTH, first)
+    ][:MAX_COMPOSITIONS]
+    if compose:
+        out["compose"] = [
+            {
+                "builds": index.document(sid)["title"],
+                "parts": index.builds[sid]["parts"],
+                "read": {"tool": "keel_help", "args": {"topic": sid}},
+            }
+            for sid in compose
+        ]
+    words = _WORDS.findall(asked.lower())
+    gaps = [c for c in index.cannot if any(_names(p, words) for p in c["phrases"])]
+    if gaps and COMPOSITION_TOPIC in topics:
+        out["cannot"] = [_cannot_entry(c, topics) for c in gaps[:1]]
+    others = [
+        h.id
+        for h in hits[:READ_DEPTH]
+        if h.kind == "section"
+        and h.id not in compose
+        and not (h.id == CANNOT_SECTION and "cannot" in out)
+    ]
+    reads = [sid for sid in others if sid in leads][:MAX_READS]
+    if reads:
+        out["read"] = {"tool": "keel_help", "topics": reads}
+    outside = _outside(args, asked, served)
+    if outside:
+        out["outside"] = outside
+    more = [sid for sid in others if sid not in reads][:MAX_READS]
+    if more:
+        # after the components: sections the index ranks below the best component (an optional read, QD-91)
+        out["more"] = {"tool": "keel_help", "topics": more}
+    return out
+
+
+def _outside(args: dict, asked: str, served: set) -> str | None:
+    """One line when the ``keyword`` or a narrowing filter left out the component the index ranks first for the
+    search's words (spec 08-search §3.2: agents pick the wrong category or type more often than the filter helps, and
+    "momentum" as a keyword shut out what its words name): the component, what it takes and gives, and what left it
+    out. Absent when the best component is served."""
+    given = [k for k in ("keyword", *_NARROWING_ARGS) if args.get(k)]
+    if not given:
+        return None
+    from keel.data.registry import get_component_detail, get_components_dump
+    from keel.search import rank
+    from pipeline_engine.component_ranking import visible
+
+    pool = [c for c in get_components_dump() if visible(c, bool(args.get("include_deprecated")))]
+    hits = [
+        h
+        for h in rank(asked, components={c["name"] for c in pool}, topics=())
+        if h.kind == "component"
+    ]
+    if not hits or hits[0].id in served:
+        return None
+    comp = get_component_detail(hits[0].id)
+    if _passes(comp, args):
+        return None  # the narrowing kept it; the page's limit is what left it out
+    filters = ", ".join(f"{k}={args[k]!r}" for k in given)
+    return (
+        f"{comp['name']} ({comp.get('category')}: {comp.get('input_type')} → {comp.get('output_type')}) ranks above "
+        f"every result; {filters} left it out."
+    )
+
+
+def _passes(comp: dict, args: dict) -> bool:
+    """Whether ``comp`` survives the search's ``keyword`` and narrowing filters (the type-flow ``after`` / ``before``
+    included)."""
+    from keel.data.registry import get_components_after, get_components_before
+    from keel.search.score import keyword_matches
+
+    if not _filtered([comp], args):
+        return False
+    if args.get("keyword") and not keyword_matches([comp], args["keyword"]):
+        return False
+    for key, neighbours in (("after", get_components_after), ("before", get_components_before)):
+        if args.get(key):
+            try:
+                if comp["name"] not in {c["name"] for c in neighbours(args[key])}:
+                    return False
+            except KeyError:
+                return False
+    return True
+
+
+#: Level 1: a ``keyword`` no component's name or description contains is answered by its words' ranking, saying so.
+KEYWORD_WIDENED = (
+    "No component's name or description contains {keyword!r}; these rank highest for its words."
+)
+
+
+def _keyword_widened(args: dict, results: list[dict]) -> bool:
+    """Whether the served components are the widened answer to a ``keyword`` that matched none (level 1 only)."""
+    keyword = str(args.get("keyword") or "").strip()
+    if not keyword or not results:
+        return False
+    from keel.data.registry import get_component_detail
+    from keel.search.score import keyword_matches
+
+    from ._toolsets import level1_on
+
+    if not level1_on():
+        return False
+    full = []
+    for r in results:
+        try:
+            full.append(get_component_detail(str(r.get("name"))))
+        except KeyError:
+            return False  # an API row the bundle does not hold: no claim either way
+    return not keyword_matches(full, keyword)
+
+
+#: 3C-37: a ranked search whose best result is a loose match says so first (J01: absence took four to five searches).
+NEAREST_NOTE = "Nothing matches closely; these are the nearest."
+
+#: The floor of a close match, in points of :func:`pipeline_engine.component_ranking.score_component` per word of the
+#: query: one point is one description mention, so a best result under it shares fewer than one description word per
+#: query word. Measured 2026-12-15 on the bundled catalogue: every query naming a component Keel has scored 1.0 or more
+#: ("rsi" 4.0, "risk parity" 3.6, "funding rate" 2.2, "price above 50 day moving average bullish filter" 1.0); the
+#: searches for parts Keel lacks scored under it ("volume profile" 0.95, "order book imbalance" 0.93, the J01 value
+#: area query 0.49).
+CLOSE_MATCH_FLOOR = 1.0
+
+_TEXT_ARGS = ("keyword", "query")
+_NARROWING_ARGS = (
+    "category",
+    "sub_category",
+    "input_type",
+    "output_type",
+    "clock_direction",
+    "after",
+    "before",
+)
+
+
+def _weak_match(args: dict, results: list[dict]) -> bool:
+    """Whether the best served result scores under :data:`CLOSE_MATCH_FLOOR` per query word, scored against the
+    whole visible catalogue (the bundle every ranked search reads), so one measure holds whatever filters narrowed
+    the page."""
+    from keel.data.registry import get_components_dump
+    from pipeline_engine.component_ranking import rank_components_scored, tokenize_text, visible
+
+    words = tokenize_text(args["query"])
+    if not words:
+        return False
+    include_deprecated = bool(args.get("include_deprecated", False))
+    catalogue = [c for c in get_components_dump() if visible(c, include_deprecated)]
+    scores = {c.get("name"): s for c, s in rank_components_scored(catalogue, args["query"])}
+    best = max((scores.get(r.get("name"), 0.0) for r in results), default=0.0)
+    return best / len(words) < CLOSE_MATCH_FLOOR
+
+
+def _empty_guidance(args: dict) -> dict[str, Any]:
+    """``hint`` and ``next_call`` for a search that found nothing (3C-37): what each input does, the categories, and
+    the same words as a ranked search with the narrowing filters dropped. No next call when that is the call made."""
+    given = [k for k in (*_TEXT_ARGS, *_NARROWING_ARGS) if args.get(k)]
+    searched = ", ".join(f"{k}={args[k]!r}" for k in given) if given else "this search"
+    hint = (
+        f"No component matched {searched}. `keyword` keeps a component whose name contains it or whose description "
+        "has a word starting with it; `query` ranks every component by the words it shares with its name, category "
+        "and description, leaving out only those that share none; `category`, `sub_category`, `input_type`, "
+        "`output_type`, `clock_direction`, `after` and `before` each narrow. Categories: "
+        + ", ".join(_CATEGORIES)
+        + "."
+    )
+    out: dict[str, Any] = {"hint": hint}
+    words = " ".join(str(args[k]).strip() for k in _TEXT_ARGS if args.get(k))
+    if words and {k: args[k] for k in given} != {"query": words}:
+        out["next_call"] = {"tool": "keel_components_search", "args": {"query": words}}
+    return out
+
+
+#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
+#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_COMPONENTS_SEARCH = (
+    "Searches Keel's pipeline components by keyword, question, category, type or "
+    "pipeline position; full contracts, types and slots verified, are `keel_components_get_many` "
+    "(several). `keyword` narrows, a natural-language `query` ranks; `category`, "
+    "`input_type` / `output_type`, `after` / `before`; "
+    "`clock_direction` filters to one re-clocking direction (resample raw data fine → coarse, project"
+    " signals coarse → fine). Domain concepts (beta hedge, regime) are components. Returns compact "
+    "entries (name, category, description, input/output type); for one, `keel_components_get`."
+)
 
 COMPONENTS_SEARCH = register(
     OutcomeTool(
         name="keel_components_search",
+        listed_level1_description=_LISTED_LEVEL1_COMPONENTS_SEARCH,
         required_action="component.list",
         cli_path=("components", "search"),
         toolset="read-only",
@@ -326,10 +712,12 @@ COMPONENTS_SEARCH = register(
         # named domain concept BEFORE selecting; a manual ConstantForecast
         # is not a beta hedge).
         description=(
-            "Search the Keel pipeline component catalog — the chosen candidates go to "
+            "Search Keel's pipeline components by keyword, question, "
+            "category, type or pipeline position; the chosen candidates go to "
             "`keel_components_get_many`, which verifies their types and slots. It "
-            "matches `keyword` (narrows), a natural-language `query` (ranks), `category`, "
-            "`input_type` / `output_type`, or pipeline position (`after` / `before`); "
+            "matches `keyword` (narrows), a "
+            "natural-language `query` (ranks), `category`, `input_type` / `output_type`, "
+            "or `after` / `before`; "
             "`clock_direction` "
             "filters to one re-clocking direction (resample raw data fine → coarse, "
             "project signals coarse → fine). Domain concepts (beta hedge, regime) are "
@@ -431,7 +819,7 @@ COMPONENTS_SEARCH = register(
             "required": [],
         },
         annotations={
-            "title": "Search Components",
+            "title": "Search Strategy Components",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,

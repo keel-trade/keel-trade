@@ -143,6 +143,10 @@ OUTCOME_DOC_REF_RE = re.compile(
     r"^(\(index\)|skill:[a-z0-9_-]{1,64}|rule:[A-Z0-9_]{1,64}|[a-z0-9_-]{1,64})$"
 )
 
+#: Where the call handed over Keel's plans link (QD-102, ``keel.plans_link.TRIGGERS``): a closed Keel vocabulary
+#: like the two above. keel-api's ingest asserts the same pattern (`routers/audit.py` `PLANS_LINK_PATTERN`).
+OUTCOME_PLANS_LINK_RE = re.compile(r"^(wall|near|plan_usage|account_status)$")
+
 _REQUEST_OUTCOME: ContextVar[dict | None] = ContextVar("keel_request_outcome", default=None)
 
 
@@ -179,6 +183,7 @@ def record_outcome(
     issue_codes: list[str] | tuple[str, ...] | None = None,
     doc_ref: str | None = None,
     plan_limit: bool | None = None,
+    plans_link: str | None = None,
 ) -> None:
     """Record the object(s) this tool call produced or touched.
 
@@ -220,6 +225,13 @@ def record_outcome(
     dispatcher leaves MCP ``isError`` off exactly as the local server does.
     The MCP adapter is its one writer (``_mcp_adapter.error_outcome``, the
     same ``is_plan_limit_envelope`` verdict that decides the wire bit).
+
+    ``plans_link`` says the result that left handed the person Keel's plans
+    link, and where (QD-102; :data:`OUTCOME_PLANS_LINK_RE`: ``wall``,
+    ``near``, ``plan_usage``, ``account_status``). keel-api's ingest turns a
+    newly inserted row carrying it into one ``upgrade_link_emitted``. Its one
+    writer is ``keel.plans_link.at_boundary``, which reads it off the result
+    as it leaves.
     """
     slot = _REQUEST_OUTCOME.get()
     if slot is None:
@@ -256,6 +268,11 @@ def record_outcome(
             slot["doc_ref"] = doc_ref
         else:
             logger.warning("record_outcome dropped doc_ref: not a served document name")
+    if plans_link is not None:
+        if isinstance(plans_link, str) and OUTCOME_PLANS_LINK_RE.match(plans_link):
+            slot["plans_link"] = plans_link
+        else:
+            logger.warning("record_outcome dropped plans_link: not a plans-link trigger")
 
 
 def _conforming_issue_codes(issue_codes) -> list[str]:
@@ -303,6 +320,23 @@ def hosted_auth_error() -> HostedAuthError:
     )
 
 
+def validate_universe_picks_switch() -> bool:
+    """Read ``KEEL_UNIVERSE_PICKS`` once for the hosted process (services/mcp-server's
+    lifespan): on or off, a misspelt value raises ``UniversePicksSwitchError``.
+
+    The switch lives in ``pipeline_engine.universe_picks_switch`` (stdlib-only,
+    vendored into this distribution). The hosted image carries no
+    ``libs/pipeline_engine``, so the vendored copy is what resolves there, and
+    this function is the hosting process's one import of it, the way the rest
+    of its SDK reads go through ``keel.*``.
+    """
+    from pipeline_engine.universe_picks_switch import (
+        validate_universe_picks_switch as _validate,
+    )
+
+    return _validate()
+
+
 __all__ = [
     "EXECUTION_MODE_ENV",
     "OUTCOME_DOC_REF_RE",
@@ -316,6 +350,7 @@ __all__ = [
     "close_request_outcome",
     "current_request_credentials",
     "current_request_outcome",
+    "validate_universe_picks_switch",
     "execution_mode",
     "hosted_auth_error",
     "is_hosted",

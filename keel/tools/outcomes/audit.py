@@ -127,7 +127,9 @@ def _list_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
 
     return OutcomeResult(
         run_id=None,
-        hero_url=f"{ctx.app_url}/audit",
+        # F-A1 (level 3 walk, 2026-12-15): no app page lists audit events (`/audit` was a 404), so the answer
+        # carries no page link rather than a dead one; the events are in the answer itself.
+        hero_url=None,
         share_url=None,
         extra=extra,
     )

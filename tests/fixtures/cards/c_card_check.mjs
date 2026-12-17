@@ -366,7 +366,11 @@ const backtestProse = Object.assign({}, backtest, {
     note: poisoned("is ready to deploy."),
   }),
 });
-out.backtestProse = await measure("backtest", backtestProse, {});
+// Fullscreen (L3E, F1, Q-9790): the basket notes are Expand's since the
+// inline card fits a phone's display area; the arm reads every prose slot.
+out.backtestProse = await measure("backtest", backtestProse, {
+  displayMode: "fullscreen",
+});
 // The redaction itself, read straight off the live `KeelHost.prose` in a
 // rendered frame. The DOM probe alone cannot see the whitespace tidy —
 // `innerText` collapses runs of spaces — so a tidy that stopped working

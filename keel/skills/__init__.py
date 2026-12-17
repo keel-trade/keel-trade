@@ -40,7 +40,7 @@ GUIDANCE-ARCHITECTURE-SPEC.md` §3 L3 for the method-plus-index shape.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 import yaml
@@ -85,6 +85,25 @@ class Skill:
     references: tuple[Reference, ...]
     tools: tuple[str, ...]
     body: str
+    level1_description: str | None = None
+    level1_references: tuple[Reference, ...] | None = None
+
+    def for_reader(self, level1: bool) -> Skill:
+        """The skill as a reader with this level 1 state sees its frontmatter: with level 1 on, the source's
+        ``level1:`` block (when it has one) stands in for ``description`` and ``references``; off, itself.
+
+        The body is not touched here: its ``<!-- level1 -->`` fences are resolved by
+        :func:`render_body_for_profile`. Lane E1 (round L2b) put the four edited skills' level 1 descriptions in
+        that block; with level 1 off every rendering stays today's (``tests/test_skills_level1_fence.py``)."""
+        if not level1:
+            return self
+        return replace(
+            self,
+            description=self.level1_description or self.description,
+            references=self.level1_references or self.references,
+            level1_description=None,
+            level1_references=None,
+        )
 
     @property
     def trigger(self) -> str:
@@ -166,6 +185,39 @@ def _parse(raw: str, name: str) -> Skill:
             f"method plus an index of what it left out; an empty index means the "
             f"dropped sections are unreachable."
         )
+    level1 = fm.get("level1")
+    level1_description: str | None = None
+    level1_references: tuple[Reference, ...] | None = None
+    if level1 is not None:
+        if (
+            not isinstance(level1, dict)
+            or not level1
+            or set(level1) - {"description", "references"}
+        ):
+            raise ValueError(
+                f"Skill '{name}': 'level1:' is a mapping of 'description' and/or 'references', got {level1!r}"
+            )
+        if "description" in level1:
+            level1_description = str(level1["description"] or "").strip()
+            if not level1_description:
+                raise ValueError(f"Skill '{name}': 'level1: description:' is empty")
+        if "references" in level1:
+            if not level1["references"]:
+                raise ValueError(f"Skill '{name}': 'level1: references:' is empty")
+            level1_references = _references(level1["references"], name)
+    return Skill(
+        name=fm.get("name", name),
+        description=(fm.get("description") or "").strip(),
+        references=_references(raw_refs, name),
+        tools=tuple(fm.get("tools") or ()),
+        body=body,
+        level1_description=level1_description,
+        level1_references=level1_references,
+    )
+
+
+def _references(raw_refs, name: str) -> tuple[Reference, ...]:
+    """A reference index from its frontmatter list: each entry a ``{step, topic, why}`` mapping."""
     references = []
     for entry in raw_refs:
         if not isinstance(entry, dict) or "topic" not in entry:
@@ -179,13 +231,7 @@ def _parse(raw: str, name: str) -> Skill:
                 why=str(entry.get("why", "")).strip(),
             )
         )
-    return Skill(
-        name=fm.get("name", name),
-        description=(fm.get("description") or "").strip(),
-        references=tuple(references),
-        tools=tuple(fm.get("tools") or ()),
-        body=body,
-    )
+    return tuple(references)
 
 
 @lru_cache(maxsize=None)
@@ -222,18 +268,62 @@ def list_skills() -> dict[str, Skill]:
 # one coherent document. Fences do not nest, a tag must be a real
 # profile name, and an unclosed fence is a parse error — never a silent
 # fallback (`.claude/rules/lessons.md`, "Never Add Silent Fallbacks").
+#
+# ── Level 1 fences (quant-direction-and-plans L2-64, QD-77) ─────────────
+#
+# The same file also carries the level 1 text beside today's:
+#
+#     <!-- level1: on -->
+#     Served only while level 1 is on for the reader.
+#     <!-- /level1 -->
+#     <!-- level1: off -->
+#     Today's line, served while level 1 is off.
+#     <!-- /level1 -->
+#
+# Level 1 off renders exactly today's text, byte for byte
+# (`tests/test_skills_level1_fence.py` holds every off rendering of the
+# bundled skills to a golden of today's). A fence of one kind may sit
+# inside a fence of the other kind (a line then needs both to match); a
+# fence never opens inside one of its own kind, a close must close the
+# innermost open fence, and every malformed fence raises.
 _PROFILE_OPEN_RE = re.compile(r"^\s*<!--\s*profile:\s*([a-z]+)\s*-->\s*$")
 _PROFILE_CLOSE_RE = re.compile(r"^\s*<!--\s*/profile\s*-->\s*$")
+_LEVEL1_OPEN_RE = re.compile(r"^\s*<!--\s*level1:\s*([a-z]+)\s*-->\s*$")
+_LEVEL1_CLOSE_RE = re.compile(r"^\s*<!--\s*/level1\s*-->\s*$")
+_LEVEL1_TAGS = ("on", "off")
 
 
-def render_body_for_profile(body: str, profile: str, *, name: str = "<skill>") -> str:
-    """Return `body` with every fence resolved for `profile`.
+def _fence_open(line: str) -> tuple[str, str] | None:
+    """``(kind, tag)`` when ``line`` opens a profile or level 1 fence."""
+    for kind, pattern in (("profile", _PROFILE_OPEN_RE), ("level1", _LEVEL1_OPEN_RE)):
+        opened = pattern.match(line)
+        if opened:
+            return kind, opened.group(1)
+    return None
 
-    Lines inside a fence tagged with another profile are dropped; the
-    fence lines themselves are always dropped; everything else is kept
-    verbatim. Runs of three or more newlines left by a dropped block
-    collapse to one blank line. Raises ``ValueError`` on an unknown
-    profile or tag, a nested fence, a stray close, or an unclosed open.
+
+def _fence_close(line: str) -> str | None:
+    """The kind ``line`` closes, when it is a fence close."""
+    for kind, pattern in (("profile", _PROFILE_CLOSE_RE), ("level1", _LEVEL1_CLOSE_RE)):
+        if pattern.match(line):
+            return kind
+    return None
+
+
+def render_body_for_profile(
+    body: str, profile: str, *, name: str = "<skill>", level1: bool = False
+) -> str:
+    """Return `body` with every fence resolved for `profile` and `level1`.
+
+    Lines inside a fence tagged with another profile, or with the other
+    level 1 state, are dropped; the fence lines themselves are always
+    dropped; everything else is kept verbatim. Runs of three or more
+    newlines left by a dropped block collapse to one blank line. Raises
+    ``ValueError`` on an unknown profile or tag, a fence opened inside one
+    of its own kind, a stray or crossed close, or an unclosed open.
+
+    ``level1`` defaults to off, which is today's text: a caller that names
+    no level 1 state renders what it rendered before level 1 fences existed.
     """
     from keel.tools.outcomes._toolsets import _VALID_PROFILES
 
@@ -242,35 +332,47 @@ def render_body_for_profile(body: str, profile: str, *, name: str = "<skill>") -
             f"Unknown server profile {profile!r} for skill '{name}'. "
             f"Valid: {', '.join(_VALID_PROFILES)}."
         )
+    if not isinstance(level1, bool):
+        raise TypeError(f"level1 must be a bool for skill '{name}', got {level1!r}")
+    wanted = {"profile": profile, "level1": "on" if level1 else "off"}
+    valid = {"profile": _VALID_PROFILES, "level1": _LEVEL1_TAGS}
     kept: list[str] = []
-    active: str | None = None
+    stack: list[tuple[str, str]] = []
     for line_no, line in enumerate(body.splitlines(), 1):
-        opened = _PROFILE_OPEN_RE.match(line)
+        opened = _fence_open(line)
         if opened:
-            if active is not None:
+            kind, tag = opened
+            for open_kind, open_tag in stack:
+                if open_kind == kind:
+                    raise ValueError(
+                        f"Skill '{name}' line {line_no}: {kind} fence opened inside "
+                        f"an open '{open_tag}' fence (fences do not nest)"
+                    )
+            if tag not in valid[kind]:
                 raise ValueError(
-                    f"Skill '{name}' line {line_no}: profile fence opened inside "
-                    f"an open '{active}' fence (fences do not nest)"
+                    f"Skill '{name}' line {line_no}: unknown {kind} tag {tag!r}. "
+                    f"Valid: {', '.join(valid[kind])}."
                 )
-            tag = opened.group(1)
-            if tag not in _VALID_PROFILES:
-                raise ValueError(
-                    f"Skill '{name}' line {line_no}: unknown profile tag {tag!r}. "
-                    f"Valid: {', '.join(_VALID_PROFILES)}."
-                )
-            active = tag
+            stack.append(opened)
             continue
-        if _PROFILE_CLOSE_RE.match(line):
-            if active is None:
+        closed = _fence_close(line)
+        if closed:
+            if not stack or all(open_kind != closed for open_kind, _ in stack):
                 raise ValueError(
-                    f"Skill '{name}' line {line_no}: profile fence closed without an open"
+                    f"Skill '{name}' line {line_no}: {closed} fence closed without an open"
                 )
-            active = None
+            if stack[-1][0] != closed:
+                raise ValueError(
+                    f"Skill '{name}' line {line_no}: {closed} fence closed while the "
+                    f"'{stack[-1][1]}' {stack[-1][0]} fence inside it is still open"
+                )
+            stack.pop()
             continue
-        if active is None or active == profile:
+        if all(wanted[open_kind] == open_tag for open_kind, open_tag in stack):
             kept.append(line)
-    if active is not None:
-        raise ValueError(f"Skill '{name}': '{active}' profile fence opened and never closed")
+    if stack:
+        kind, tag = stack[-1]
+        raise ValueError(f"Skill '{name}': '{tag}' {kind} fence opened and never closed")
     text = "\n".join(kept)
     if body.endswith("\n"):
         text += "\n"
@@ -299,7 +401,7 @@ def render_reference_index(skill: Skill) -> str:
     return "\n".join(lines) + "\n"
 
 
-def compose_skill(name: str, *, profile: str | None = None) -> str:
+def compose_skill(name: str, *, profile: str | None = None, level1: bool = False) -> str:
     """Return the fully-composed skill content for activation.
 
     Format:
@@ -322,10 +424,15 @@ def compose_skill(name: str, *, profile: str | None = None) -> str:
     restricted to ``LISTED_PROFILE_TOOLS`` — the same allow-list that
     decides registration, so the served text and the served tool
     surface cannot disagree (AS-19 / Q-1452).
+
+    ``level1`` resolves the ``<!-- level1: on|off -->`` fences. It defaults
+    to off, today's text; no caller passes it yet (L2-64 builds the
+    mechanism; which surface serves the "on" text is decided with the
+    skill test, spec 02 §11.3).
     """
     from keel.tools.outcomes._toolsets import LISTED_PROFILE_TOOLS, server_profile
 
-    skill = load_skill(name)
+    skill = load_skill(name).for_reader(level1)
     active_profile = profile if profile is not None else server_profile()
     tools = skill.tools
     if active_profile == "listed":
@@ -345,8 +452,70 @@ def compose_skill(name: str, *, profile: str | None = None) -> str:
     fm_lines.append("---")
     frontmatter = "\n".join(fm_lines)
 
-    body = render_body_for_profile(skill.body, active_profile, name=name)
+    body = render_body_for_profile(skill.body, active_profile, name=name, level1=level1)
     return frontmatter + "\n\n" + render_reference_index(skill) + "\n" + body
+
+
+def level1_withheld(name: str) -> bool:
+    """Whether ``name``'s level 1 text is withheld: its level 1 body carries headings only (F167).
+
+    Lane E1 (round L2b) removed five skills' text for level 1 readers and left each body its heading
+    (``component-discovery``, ``overfit-check``, ``portfolio-review``, ``recover-from-error``,
+    ``strategy-fork-and-iterate``). Such a skill is never served over MCP: ``keel.mcp.skills_over_mcp``
+    refuses a served list that names one. Read off the rendering, never a list, so a skill withheld later is caught
+    too. Raises on an unknown skill."""
+    skill = load_skill(name).for_reader(True)
+    body = render_body_for_profile(skill.body, "full", name=name, level1=True)
+    return not [
+        line for line in body.splitlines() if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
+def served_level1(name: str, level1: bool) -> bool:
+    """The level 1 state ``name``'s body is rendered with for a reader in ``level1`` (F171, open list L4-22): level 1's
+    text where the skill has one, today's where level 1 withholds it (:func:`level1_withheld`: its body is its heading
+    only). The one rule the MCP prompts and ``keel_help skill:<name>`` share, so both serve one body."""
+    return level1 and not level1_withheld(name)
+
+
+#: The frontmatter keys the Agent Skills specification defines that the store
+#: rendering emits. Keel's own keys (``references``, ``tools``) stay in the
+#: source: the index goes in the body and the tools are the server's to list.
+STORE_FRONTMATTER_KEYS = ("name", "description")
+
+
+def render_store(name: str, *, profile: str, level1: bool) -> str:
+    """The skill as an Agent Skills store serves it (spec 02 §7.4; L2-64).
+
+    One function, used by every channel that hands a skill to a host as a
+    file: skills served over MCP (``keel.mcp.skills_over_mcp``) and the
+    ChatGPT plugin package. Its shape:
+
+    * frontmatter with only :data:`STORE_FRONTMATTER_KEYS`: ``name`` and a
+      one-line ``description`` (the source's text, its line breaks folded
+      into spaces);
+    * the body, every profile and level 1 fence resolved for ``profile`` and
+      ``level1`` (:func:`render_body_for_profile`);
+    * the reference index last, as the body's "References" section
+      (:func:`render_reference_index`).
+
+    Both ``profile`` and ``level1`` are required: a store rendering is always
+    for a named reader. A pure function of its three arguments and the
+    bundled file, so a host's digest of it is stable until one of them
+    changes. Raises on an unknown skill, profile or malformed fence.
+    """
+    skill = load_skill(name).for_reader(level1)
+    body = render_body_for_profile(skill.body, profile, name=name, level1=level1)
+    description = " ".join(skill.description.split())
+    frontmatter = "\n".join(
+        (
+            "---",
+            f"name: {skill.name}",
+            f"description: {_yaml_scalar(description)}",
+            "---",
+        )
+    )
+    return frontmatter + "\n\n" + body.strip("\n") + "\n\n" + render_reference_index(skill)
 
 
 def _yaml_scalar(text: str) -> str:
@@ -362,11 +531,15 @@ def _indent(text: str, prefix: str) -> str:
 
 __all__ = [
     "BUNDLED_SKILLS",
+    "STORE_FRONTMATTER_KEYS",
     "Reference",
     "Skill",
     "compose_skill",
+    "level1_withheld",
     "list_skills",
     "load_skill",
     "render_body_for_profile",
     "render_reference_index",
+    "render_store",
+    "served_level1",
 ]

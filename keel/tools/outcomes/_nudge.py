@@ -95,7 +95,9 @@ def good_result_nudge(
         good = {}
 
     numbers = _numbers_fragment(metrics, good)
-    qualifier = f" ({numbers})" if numbers else ""
+    # W3 (QD-112): a pass or fail set by Keel is a goal non-goal (E12, Q5), so the words state the numbers and the
+    # human step only; "clears Keel's good-result bar" is gone. The trigger (``good_result``) is unchanged.
+    lead = f"This backtest: {numbers}. " if numbers else ""
     overview_url = app_url_for("strategy", strategy_id, ctx)
 
     if is_listed_profile():
@@ -112,7 +114,7 @@ def good_result_nudge(
 
     if _is_anon_session():
         return (
-            f"This backtest clears Keel's good-result bar{qualifier}. "
+            f"{lead}"
             "Taking it live starts with signing in — run `keel auth login`; "
             "your strategies and backtests come with you automatically — "
             "or do nothing: nothing goes live without your explicit approval."
@@ -125,7 +127,7 @@ def good_result_nudge(
     intent = mint_deploy_intent(ctx, strategy_id)
     url = intent["handoff_url"] if intent else overview_url
     return (
-        f"This backtest clears Keel's good-result bar{qualifier}. "
+        f"{lead}"
         f"Taking it live is a human step — review and deploy at {url} "
         f"{_paper_clause()}"
         f"— or do nothing: nothing goes live without your explicit approval."

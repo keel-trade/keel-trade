@@ -1,0 +1,3096 @@
+{
+  "STUDY_ADDRESS_CHANGED": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "On a newer subject version, an address the alignment maps to itself whose stamp's version or value moved.",
+    "message_template": "{message}",
+    "template_params": [
+      "message",
+      "fix"
+    ],
+    "explain": "On a newer subject version, an address the alignment maps to itself whose stamp's version or value moved.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the list builder, the edit layer or a recompile, which keel-app does not have (RL-78; spec 01 \u00a77.4).",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_ADDRESS_DEAD": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A row with instances: 0, a spot the strategy never uses.",
+    "message_template": "{message}",
+    "template_params": [
+      "message",
+      "fix"
+    ],
+    "explain": "A row with instances: 0, a spot the strategy never uses.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_ADDRESS_INERT": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "An Execution field outside the subject's mode, unless the same setting or grid activates it.",
+    "message_template": "{message}",
+    "template_params": [
+      "message",
+      "fix"
+    ],
+    "explain": "An Execution field outside the subject's mode, unless the same setting or grid activates it.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_ADDRESS_MOVED": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "On a newer subject version, an address neither carried nor changed; the aligned address is proposed when there is exactly one.",
+    "message_template": "{message}",
+    "template_params": [
+      "message",
+      "fix"
+    ],
+    "explain": "On a newer subject version, an address neither carried nor changed; the aligned address is proposed when there is exactly one.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the list builder, the edit layer or a recompile, which keel-app does not have (RL-78; spec 01 \u00a77.4).",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_ADDRESS_NOT_FOUND": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "An address in the grammar with no row in the pinned version's address list; near misses from the list.",
+    "message_template": "{message}",
+    "template_params": [
+      "message",
+      "fix"
+    ],
+    "explain": "An address in the grammar with no row in the pinned version's address list; near misses from the list.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_ADDRESS_NOT_SETTABLE": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A row that is not a setting (bound, wiring, infra, follows_declaration, unsupported); bound_to in the fix.",
+    "message_template": "{message}",
+    "template_params": [
+      "message",
+      "fix"
+    ],
+    "explain": "A row that is not a setting (bound, wiring, infra, follows_declaration, unsupported); bound_to in the fix.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_ADDRESS_SYNTAX": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "An address outside the grammar, the retired Component#n.param form, a universe. or outputs. string, or a path in the grammar's shape to a spot RL-87 \u00a75 makes non-addressable.",
+    "message_template": "{message}",
+    "template_params": [
+      "message",
+      "fix"
+    ],
+    "explain": "An address outside the grammar, the retired Component#n.param form, a universe. or outputs. string, or a path in the grammar's shape to a spot RL-87 \u00a75 makes non-addressable.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_AXES_SAME_NAME": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Two setting axes of one map called by one name= (or a setting axis named as an overlay beside it).",
+    "message_template": "Two settings are both called {name}. Give each its own name.",
+    "template_params": [
+      "name"
+    ],
+    "explain": "Two setting axes of one map called by one name= (or a setting axis named as an overlay beside it).",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Read by the server's validator and the Map template; keel-app's map form names every axis apart, so the editor never writes two axes under one name.",
+    "suggestion_template": "Give each setting a name of its own, such as \"fast {name}\" and \"slow {name}\".",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_AXES_SAME_TARGET": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Two axes naming one address, or a key written twice in one set= (string equality; one form).",
+    "message_template": "{address} is set twice in this {where}; keep one value.",
+    "template_params": [
+      "address",
+      "where"
+    ],
+    "explain": "Two axes naming one address, or a key written twice in one set= (string equality; one form).",
+    "passes": [
+      "1",
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Remove one of the two values for {address}.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_BAR_AT_INVALID": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "at= with an axis or value the output lacks, or leaving more than one cell per result.",
+    "message_template": "{detail}",
+    "template_params": [
+      "detail",
+      "fix"
+    ],
+    "explain": "at= with an axis or value the output lacks, or leaving more than one cell per result.",
+    "passes": [
+      "5"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_BAR_ON_DETAIL": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A bar on a detail output, which expires (spec 02 \u00a77a; 08 R01-1).",
+    "message_template": "{output} isn't kept, so a bar can't be set on it.",
+    "template_params": [
+      "output"
+    ],
+    "explain": "A bar on a detail output, which expires (spec 02 \u00a77a; 08 R01-1).",
+    "passes": [
+      "5"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Put the bar on an evidence output.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_BAR_OP": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "An operator outside >=, <= and between, or between without two values.",
+    "message_template": "{op} is not a bar's comparison; use >=, <=, or between with two values.",
+    "template_params": [
+      "op"
+    ],
+    "explain": "An operator outside >=, <= and between, or between without two values.",
+    "passes": [
+      "5"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Write \">=\", \"<=\", or \"between\" with [low, high].",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_BAR_UNKNOWN": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A bar's output ref or measure that does not exist, with the near miss.",
+    "message_template": "{detail}",
+    "template_params": [
+      "detail",
+      "fix"
+    ],
+    "explain": "A bar's output ref or measure that does not exist, with the near miss.",
+    "passes": [
+      "5"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_BASELINE_UNKNOWN": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "PairedDifference(baseline=) is not a subject id of the step.",
+    "message_template": "The baseline is not a subject of this step.",
+    "template_params": [
+      "valid"
+    ],
+    "explain": "PairedDifference(baseline=) is not a subject id of the step.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Use one of: {valid}.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_CLOCK_MISMATCH": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A step over scores, masks or events across subjects on different clocks.",
+    "message_template": "{step} compares {value} across subjects on different clocks ({clocks}).",
+    "template_params": [
+      "step",
+      "value",
+      "clocks"
+    ],
+    "explain": "A step over scores, masks or events across subjects on different clocks.",
+    "passes": [
+      "3",
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the server's facts about pinned references (kinds, outputs, roles, clocks, the library manifest, the store, other studies); the editor shows this issue from the save or dry-run response.",
+    "suggestion_template": "Study subjects on one clock in this step, or compare their daily returns.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_COINS_HOW_MISSING": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Coin names with no chosen= rule.",
+    "message_template": "The coins do not say how they were chosen.",
+    "template_params": [],
+    "explain": "Coin names with no chosen= rule.",
+    "passes": [
+      "3"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Add chosen=ByHand(), or the rule that picked them.",
+    "applicability": "has_placeholders",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_COINS_UNKNOWN": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A coin name the data store does not carry.",
+    "message_template": "Keel has no data for {coin}.{near}",
+    "template_params": [
+      "coin",
+      "near"
+    ],
+    "explain": "A coin name the data store does not carry.",
+    "passes": [
+      "3"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the server's facts about pinned references (kinds, outputs, roles, clocks, the library manifest, the store, other studies); the editor shows this issue from the save or dry-run response.",
+    "suggestion_template": "Remove {coin}, or pick a coin the store carries.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_COINS_UNORDERED": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A step that needs the coins in an order (TopCoins) on a set chosen ByHand() (not ByHand(ordered=True)).",
+    "message_template": "{step} takes the first coins in the study's order, and coins chosen by hand have no order.",
+    "template_params": [
+      "step"
+    ],
+    "explain": "A step that needs the coins in an order (TopCoins) on a set chosen ByHand() (not ByHand(ordered=True)).",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Choose the coins by trading volume, or vary them another way.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_COINS_UNRESOLVED": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A stored document whose Coins has no names: its coin rule resolved to none at save or plan.",
+    "message_template": "The coins could not be worked out from how they are chosen.{why}",
+    "template_params": [
+      "why",
+      "fix"
+    ],
+    "explain": "A stored document whose Coins has no names: its coin rule resolved to none at save or plan.",
+    "passes": [
+      "3"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_COSTS_INVALID": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A cost outside BacktestConfig's range.",
+    "message_template": "{name} must be between {low} and {high}; {value} was given.",
+    "template_params": [
+      "name",
+      "low",
+      "high",
+      "value"
+    ],
+    "explain": "A cost outside BacktestConfig's range.",
+    "passes": [
+      "3"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Set {name} inside that range.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_COSTS_NOT_USED": {
+    "category": "hygiene",
+    "severity": "warning",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Costs on a study none of whose steps hold positions.",
+    "message_template": "No step in this study holds positions, so the costs are never used.",
+    "template_params": [],
+    "explain": "Costs on a study none of whose steps hold positions.",
+    "passes": [
+      "3"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Set the costs to none.",
+    "applicability": "machine_applicable",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_DATA_MANUAL": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "data= written or changed by hand (it is filled at save; a new snapshot is a linked study).",
+    "message_template": "Keel fills the data line when you save, and this one is not the data this study reads.",
+    "template_params": [],
+    "explain": "data= written or changed by hand (it is filled at save; a new snapshot is a linked study).",
+    "passes": [
+      "3"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the server's facts about pinned references (kinds, outputs, roles, clocks, the library manifest, the store, other studies); the editor shows this issue from the save or dry-run response.",
+    "suggestion_template": "Leave the data snapshot out and save; reading other data is a linked study.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_DATA_MISSING": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A stored document with no data=.",
+    "message_template": "This study is missing its data record.",
+    "template_params": [],
+    "explain": "A stored document with no data=.",
+    "passes": [
+      "3"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Save the study again so its data snapshot is written.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_DAYS_INVALID": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Days whose start is not before the end, or a malformed date.",
+    "message_template": "{detail}",
+    "template_params": [
+      "detail"
+    ],
+    "explain": "Days whose start is not before the end, or a malformed date.",
+    "passes": [
+      "3"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Write each date as YYYY-MM-DD, with the start before the end.",
+    "applicability": "has_placeholders",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_DAYS_START_MOVED": {
+    "category": "suspicious",
+    "severity": "warning",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A subject's data starts after the days' start; names the effective start.",
+    "message_template": "The data for {subject} starts on {start}, so the study starts there.",
+    "template_params": [
+      "subject",
+      "start"
+    ],
+    "explain": "A subject's data starts after the days' start; names the effective start.",
+    "passes": [
+      "3"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the server's facts about pinned references (kinds, outputs, roles, clocks, the library manifest, the store, other studies); the editor shows this issue from the save or dry-run response.",
+    "suggestion_template": "The days can start on or after {start}.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_DAYS_UNSEALED": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Days ending after the data's sealed day; the fix names the last sealed day (never clamped silently).",
+    "message_template": "The days end on {end}; Keel's data runs to {sealed}.",
+    "template_params": [
+      "end",
+      "sealed"
+    ],
+    "explain": "Days ending after the data's sealed day; the fix names the last sealed day (never clamped silently).",
+    "passes": [
+      "3"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "End the days on {sealed} or earlier.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_DECLARATION_DUPLICATE": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A section is written twice.",
+    "message_template": "{section}(...) is written twice; a study holds each section once.",
+    "template_params": [
+      "section"
+    ],
+    "explain": "A section is written twice.",
+    "passes": [
+      "1"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Merge the two {section}(...) calls into one.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_DECLARATION_MISSING": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Study, Subjects, Run or Steps is absent.",
+    "message_template": "This study has no {section}(...); a study needs Study, Subjects, Run and Steps.",
+    "template_params": [
+      "section"
+    ],
+    "explain": "Study, Subjects, Run or Steps is absent.",
+    "passes": [
+      "1"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Add {section}(...).",
+    "applicability": "has_placeholders",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_DOMAIN_OUT_OF_RANGE": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A value outside the parameter's hard domain at the pinned version (PARAM_OUT_OF_RANGE's bounds).",
+    "message_template": "{message}",
+    "template_params": [
+      "message",
+      "fix"
+    ],
+    "explain": "A value outside the parameter's hard domain at the pinned version (PARAM_OUT_OF_RANGE's bounds).",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_EVIDENCE_CHANGED": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A presentation-revision write whose evidence part differs.",
+    "message_template": "This revision also changes {sections}, which a revision cannot change.",
+    "template_params": [
+      "sections"
+    ],
+    "explain": "A presentation-revision write whose evidence part differs.",
+    "passes": [
+      "1"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "A write-path check: the server compares the evidence part with the stored version's (spec 01 \u00a76.2).",
+    "suggestion_template": "Save it as a new version.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_ID_PRIVATE_KIND": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A subject or step id that starts with a private Keel id kind (str_, res_, stu_ and the rest of 08 \u00a73.5's kinds, research.shares.PRIVATE_ID_KINDS): a share's leak scan reads it as an id and refuses (D-118).",
+    "message_template": "A name here starts like a Keel id (str_, stu_ and the like), which a share would refuse.",
+    "template_params": [],
+    "explain": "A subject or step id that starts with a private Keel id kind (str_, res_, stu_ and the rest of 08 \u00a73.5's kinds, research.shares.PRIVATE_ID_KINDS): a share's leak scan reads it as an id and refuses (D-118).",
+    "passes": [
+      "2",
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Rename it so it does not begin like a Keel id.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_INPUT_AMBIGUOUS": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Two producers of one value for one subject.",
+    "message_template": "{label} could read {value} for {subject} from {producers}.",
+    "template_params": [
+      "label",
+      "value",
+      "subject",
+      "producers"
+    ],
+    "explain": "Two producers of one value for one subject.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Remove one of them, or set one of them to read only the subjects it needs.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_INPUT_UNPRODUCED": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A value no step produces; the machine-applicable fix adds the materialising step.",
+    "message_template": "{label} reads {value}, and no step in this study makes them.",
+    "template_params": [
+      "label",
+      "value",
+      "fix_step"
+    ],
+    "explain": "A value no step produces; the machine-applicable fix adds the materialising step.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Add {fix_step} before it.",
+    "applicability": "machine_applicable",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_LIBRARY_REF_UNKNOWN": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A keel/<slug>@n reference the library manifest does not hold, or Keel's library is not available yet.",
+    "message_template": "{message}{near}",
+    "template_params": [
+      "message",
+      "near",
+      "fix"
+    ],
+    "explain": "A keel/<slug>@n reference the library manifest does not hold, or Keel's library is not available yet.",
+    "passes": [
+      "2",
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the server's facts about pinned references (kinds, outputs, roles, clocks, the library manifest, the store, other studies); the editor shows this issue from the save or dry-run response.",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_LIMIT": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A shape over one of spec 01 \u00a72.9's ceilings (subjects, steps, coins, references, bars, text lengths).",
+    "message_template": "{limit} This study has {count}.",
+    "template_params": [
+      "limit",
+      "count",
+      "fix"
+    ],
+    "explain": "Every ceiling is a configured value with a plain refusal, checked at parse or validate before anything is expanded (RL-80, RL-81).",
+    "passes": [
+      "1",
+      "3",
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_NEWER_VERSION": {
+    "category": "suspicious",
+    "severity": "info",
+    "severity_override": "info",
+    "severity_context_overrides": {},
+    "summary": "A newer readable version of a subject or reference exists (info; the twin of USE_NEWER_VERSION).",
+    "message_template": "{label} has a newer version, v{version}.",
+    "template_params": [
+      "label",
+      "version"
+    ],
+    "explain": "Info, never a refusal: the page offers the newer version, and accepting it is the edit in spec 01 \u00a76.1's table (a new version, or a linked study for the only subject). Severity override: info, as USE_NEWER_VERSION's.",
+    "passes": [
+      "2",
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Accept v{version} to study the newer version.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PAPER_COMMIT_MOVED": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A Paper subject or reference whose deployment changed commit inside Run.days; the fix moves since.",
+    "message_template": "This paper run moved to {version} on {day}, inside the days; a paper record is read at one version.",
+    "template_params": [
+      "version",
+      "day"
+    ],
+    "explain": "A Paper subject or reference whose deployment changed commit inside Run.days; the fix moves since.",
+    "passes": [
+      "2",
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Read it from {day}, at {version}.",
+    "applicability": "machine_applicable",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PIPELINE_TOO_LARGE": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A subject, variant or derived pipeline expanding past 5,000 steps, depth 64 or 256 branches per block.",
+    "message_template": "{subject} is too large for Research (more than {limit} parts once it is built out).",
+    "template_params": [
+      "subject",
+      "limit"
+    ],
+    "explain": "A subject, variant or derived pipeline expanding past 5,000 steps, depth 64 or 256 branches per block.",
+    "passes": [
+      "2",
+      "7"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Study a smaller strategy.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PLAN_CELL_TOO_LARGE": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A child over the data-cell ceiling (bars \u00d7 coins), or a backtest the worker's memory model refuses.",
+    "message_template": "{subject} is too large to run over these days and coins: {cells} data points, over the {limit} one run can take.",
+    "template_params": [
+      "subject",
+      "cells",
+      "limit"
+    ],
+    "explain": "A child over the data-cell ceiling (bars \u00d7 coins), or a backtest the worker's memory model refuses.",
+    "passes": [
+      "7"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Use fewer coins or days, or a coarser clock.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PLAN_CHILD_TOO_LARGE": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "One child whose high time estimate exceeds the child bound where its step declares no split.",
+    "message_template": "{step} would take about {seconds} seconds in one run; one run may take up to {limit} seconds.",
+    "template_params": [
+      "step",
+      "seconds",
+      "limit"
+    ],
+    "explain": "One child whose high time estimate exceeds the child bound where its step declares no split.",
+    "passes": [
+      "7"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Use fewer coins or days, or a coarser clock.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PLAN_CLOCK_UNSUPPORTED": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A subject on a clock the platform backtest cannot serve.",
+    "message_template": "Research can't run {subject} on its {clock} bars yet.",
+    "template_params": [
+      "subject",
+      "clock"
+    ],
+    "explain": "A subject on a clock the platform backtest cannot serve.",
+    "passes": [
+      "7"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Study a version on a clock the platform serves.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PLAN_HISTORY": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Days starting before the store's first day for the subject's clock.",
+    "message_template": "Keel's {clock} data starts on {first}; the days start on {start}.",
+    "template_params": [
+      "clock",
+      "first",
+      "start"
+    ],
+    "explain": "Days starting before the store's first day for the subject's clock.",
+    "passes": [
+      "7"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Start the days on {first} or later.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PLAN_HISTORY_LIMIT": {
+    "category": "suspicious",
+    "severity": "warning",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Days longer than the account's research_history_days; Run is refused, the plan is served.",
+    "message_template": "The days span {days} days; this account studies up to {limit} days.",
+    "template_params": [
+      "days",
+      "limit"
+    ],
+    "explain": "Days longer than the account's research_history_days; Run is refused, the plan is served.",
+    "passes": [
+      "7"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Shorten the days to {limit} or fewer.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PLAN_NO_COMMON_COINS": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A subject whose own coins (its pinned version's resolved universe) include none of the study's coins, so no evaluation on the study's coins can trade it (D-97: study coins on every evaluation).",
+    "message_template": "{subject} trades only {own}, and none of them is among the study's coins.",
+    "template_params": [
+      "subject",
+      "own"
+    ],
+    "explain": "A subject whose own coins (its pinned version's resolved universe) include none of the study's coins, so no evaluation on the study's coins can trade it (D-97: study coins on every evaluation).",
+    "passes": [
+      "7"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Add one of them to the study's coins, or study another subject.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PLAN_STEP_NOT_INCLUDED": {
+    "category": "suspicious",
+    "severity": "warning",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A step whose feature the account lacks; the plan runs without it, so Run is not refused for it, and the app shows it as a locked row (D-198).",
+    "message_template": "{step}: not included in this account's plan.",
+    "template_params": [
+      "step"
+    ],
+    "explain": "A step whose feature the account lacks; the plan runs without it, so Run is not refused for it, and the app shows it as a locked row (D-198).",
+    "passes": [
+      "7"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Plans are changed in the Keel web app.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PLAN_STEP_UNAVAILABLE": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A step whose engine output is not deployed yet (random books before the exactness gate, trade outputs).",
+    "message_template": "{step} needs {what}, which is not available yet.",
+    "template_params": [
+      "step",
+      "what"
+    ],
+    "explain": "A step whose engine output is not deployed yet (random books before the exactness gate, trade outputs).",
+    "passes": [
+      "7"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Remove {step} for now.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "libs/research/study/plan_checks_test.py::test_step_unavailable_follows_the_deployed_outputs \u2014 the deployed-output set is the planner's state, flipped by that test (spec 01 \u00a77.4)",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PLAN_STORED_EXPIRED": {
+    "category": "suspicious",
+    "severity": "warning",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A step reading detail that has expired; the plan reruns it in a new version and says so (a warning).",
+    "message_template": "{step} reads {what}, which has been cleared; this plan runs that backtest again.",
+    "template_params": [
+      "step",
+      "what"
+    ],
+    "explain": "A step reading detail that has expired; the plan reruns it in a new version and says so (a warning).",
+    "passes": [
+      "7"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Nothing to do: the plan includes the rerun.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PLAN_STORED_EXPIRING": {
+    "category": "suspicious",
+    "severity": "warning",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A step reading detail that is still kept but for less than the reader's reuse floor (min 30 days, half the account's detail tier; D-228); the plan reruns it in a new version and says how long it is kept, never that it expired (a warning).",
+    "message_template": "{step} reads {what}, which is kept for {left}; this plan runs that backtest again.",
+    "template_params": [
+      "step",
+      "what",
+      "left"
+    ],
+    "explain": "A step reading detail that is still kept but for less than the reader's reuse floor (min 30 days, half the account's detail tier; D-228); the plan reruns it in a new version and says how long it is kept, never that it expired (a warning).",
+    "passes": [
+      "7"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Nothing to do: the plan includes the rerun.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PLAN_STUDIES_LIMIT": {
+    "category": "suspicious",
+    "severity": "warning",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Running this version would exceed the account's research_studies for its 30 days.",
+    "message_template": "This study can't run yet, and nothing was charged. You have used {used} of {limit} studies; they reset {reset}.",
+    "template_params": [
+      "used",
+      "limit",
+      "reset"
+    ],
+    "explain": "Running this version would exceed the account's research_studies for its 30 days.",
+    "passes": [
+      "7"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Runs that reuse every result are free.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PLAN_TEMPLATE_NOT_INCLUDED": {
+    "category": "suspicious",
+    "severity": "warning",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "The run gate finds no feature:research_template_<kind> grant for a template whose defining steps the run includes; Run is refused, the plan is served.",
+    "message_template": "{template}: not included in this account's plan.",
+    "template_params": [
+      "template"
+    ],
+    "explain": "The run gate finds no feature:research_template_<kind> grant for a template whose defining steps the run includes; Run is refused, the plan is served.",
+    "passes": [
+      "7"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Plans are changed in the Keel web app.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PLAN_TOO_COSTLY": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A plan whose working-out exceeds 5 s of wall time.",
+    "message_template": "This plan is too large to work out within {limit} s.",
+    "template_params": [
+      "limit"
+    ],
+    "explain": "A plan whose working-out exceeds 5 s of wall time.",
+    "passes": [
+      "7"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Cut the map or the subjects.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PLAN_TOO_LARGE": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "More children to run, or more central compute, than one version may plan (spec 04 \u00a72).",
+    "message_template": "This study would need {n} runs; one version runs up to {limit}.",
+    "template_params": [
+      "n",
+      "limit"
+    ],
+    "explain": "More children to run, or more central compute, than one version may plan (spec 04 \u00a72).",
+    "passes": [
+      "4",
+      "7"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Cut the map or the subjects.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_PLAN_TOO_MANY_BACKTESTS": {
+    "category": "suspicious",
+    "severity": "warning",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "More settings cells in one version than the account's research_backtests_max; the plan is served and only Run is refused (RL-38).",
+    "message_template": "This map has {n} settings; this account runs up to {limit} in one study.",
+    "template_params": [
+      "n",
+      "limit"
+    ],
+    "explain": "More settings cells in one version than the account's research_backtests_max; the plan is served and only Run is refused (RL-38).",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Pass 7 (plan) has no TypeScript twin: it runs when a plan is formed, on the server (spec 01 \u00a77.4).",
+    "suggestion_template": "Cut the map to {limit} settings or fewer.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_REF_CYCLE": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A cycle among references (step inputs, Final, derived members, StudyOut), or a StudyOut naming its own study.",
+    "message_template": "These references form a loop: {cycle}.",
+    "template_params": [
+      "cycle"
+    ],
+    "explain": "A cycle among references (step inputs, Final, derived members, StudyOut), or a StudyOut naming its own study.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Replace one reference in the loop with a number or another output.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_REF_FINAL_UNDEFINED": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A Final(...) whose source has no value at the named point.",
+    "message_template": "{source} has no {measure} at the point named.",
+    "template_params": [
+      "source",
+      "measure"
+    ],
+    "explain": "A Final(...) whose source has no value at the named point.",
+    "passes": [
+      "4",
+      "5",
+      "6"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the server's facts about pinned references (kinds, outputs, roles, clocks, the library manifest, the store, other studies); the editor shows this issue from the save or dry-run response.",
+    "suggestion_template": "Read a measure the step serves, at a point its output has.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_REF_FOOTING": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Another study's evidence on a different subject version, days, coins, costs, data or engine identity.",
+    "message_template": "{detail}",
+    "template_params": [
+      "detail",
+      "fix"
+    ],
+    "explain": "Another study's evidence on a different subject version, days, coins, costs, data or engine identity.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the server's facts about pinned references (kinds, outputs, roles, clocks, the library manifest, the store, other studies); the editor shows this issue from the save or dry-run response.",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_REF_TYPE": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A reference whose type does not fit its slot; Final(...) in of= (a number is never a binding).",
+    "message_template": "{where} needs {expected}; {given} was given.",
+    "template_params": [
+      "where",
+      "expected",
+      "given",
+      "fix"
+    ],
+    "explain": "A reference whose type does not fit its slot; Final(...) in of= (a number is never a binding).",
+    "passes": [
+      "4",
+      "5",
+      "6"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_RUN_SETTING_INVALID": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A study's own Run delay, leverage or vol_cap other than its neutral value (0, 1, None), or a map Overlay: those belong to the strategy (RL-96).",
+    "message_template": "Delay, leverage and risk caps belong to the strategy, not the study: change them in the strategy, or see the Check's late rows.",
+    "template_params": [
+      "setting",
+      "allowed"
+    ],
+    "explain": "A study sets only its test conditions: its days, split, coins and costs. Delay, leverage and the volatility cap belong to the strategy, so a study's Run takes each only at the value that changes nothing (delay 0, leverage 1, vol_cap None) and a settings map varies only the strategy's own settings (SettingAxis, never Overlay). What-if rows still measure against the strategy as written: the Check's cost multiples and its late rows. A stored study that set one still reads; it is refused when planned, run or edited. Was RL-74's domain check.",
+    "passes": [
+      "3",
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Set {setting} to {allowed}.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_SPLIT_OUTSIDE_DAYS": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A split not strictly inside the days.",
+    "message_template": "The split, {split}, is not strictly inside the days ({start} to {end}).",
+    "template_params": [
+      "split",
+      "start",
+      "end"
+    ],
+    "explain": "A split not strictly inside the days.",
+    "passes": [
+      "3"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Pick a split day after {start} and before {end}.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STEP_ARITY": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A step that needs two or more subjects in a study (or on= list) with fewer.",
+    "message_template": "{label} compares two or more subjects, and this step has {count}.",
+    "template_params": [
+      "label",
+      "count",
+      "step"
+    ],
+    "explain": "A step that needs two or more subjects in a study (or on= list) with fewer.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Add another subject, or remove {step}.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STEP_DUPLICATE_WORK": {
+    "category": "hygiene",
+    "severity": "warning",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Two steps with the same name, subjects and parameters.",
+    "message_template": "{label} is written twice, with the same subjects and parameters.",
+    "template_params": [
+      "label"
+    ],
+    "explain": "Two steps with the same name, subjects and parameters.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Remove one of them.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STEP_ID_DUPLICATE": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Two steps with one id, or a step id a subject also uses.",
+    "message_template": "Two subjects or steps in this study have one name; subjects and steps share one set of names.",
+    "template_params": [],
+    "explain": "Two steps with one id, or a step id a subject also uses.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Rename the second one.",
+    "applicability": "has_placeholders",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STEP_ID_RESERVED": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A step id from the reserved list (study, subjects, run, steps, bars, views).",
+    "message_template": "This step's name is reserved for a section of the study.",
+    "template_params": [],
+    "explain": "A step id from the reserved list (study, subjects, run, steps, bars, views).",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Name the step something else.",
+    "applicability": "has_placeholders",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STEP_NEEDS_SETTINGS": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "SettingsGrid or RepickSettings with nothing to sweep.",
+    "message_template": "{step} has no settings to sweep.",
+    "template_params": [
+      "step"
+    ],
+    "explain": "SettingsGrid or RepickSettings with nothing to sweep.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Add a setting to sweep, chosen from the strategy's settings.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STEP_NEEDS_SPLIT": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A step or a view that compares before and after the split in a study whose Run has no split.",
+    "message_template": "{what} compares before and after the split, and this study's run has no split.",
+    "template_params": [
+      "what"
+    ],
+    "explain": "A step or a view that compares before and after the split in a study whose Run has no split.",
+    "passes": [
+      "4",
+      "6"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Set a split day inside the study's days.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STEP_NEEDS_TRADES": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A trade step on a subject whose values carry no trades (a Stored result without them, a benchmark).",
+    "message_template": "{label} reads trades, and {subject} has none.",
+    "template_params": [
+      "label",
+      "subject"
+    ],
+    "explain": "A trade step on a subject whose values carry no trades (a Stored result without them, a benchmark).",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Run it on a strategy that trades.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STEP_NOT_AVAILABLE": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A step reserved for later; the message says it comes later.",
+    "message_template": "This step comes later; it is not available yet.",
+    "template_params": [],
+    "explain": "A step reserved for later; the message says it comes later.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Remove it.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "libs/research/study/validate_test.py::test_reserved_steps_are_not_available \u2014 a reserved step has no accepting form, so it has no accept fixture (spec 01 \u00a77.2)",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STEP_ON_UNKNOWN": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "on= names no subject.",
+    "message_template": "{what} names a subject this study does not have.",
+    "template_params": [
+      "what",
+      "valid"
+    ],
+    "explain": "on= names no subject.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Use one of: {valid}.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STEP_PARAM_INVALID": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A value outside the parameter's type or hard domain, or a missing required parameter.",
+    "message_template": "{detail} ({step})",
+    "template_params": [
+      "detail",
+      "step",
+      "fix"
+    ],
+    "explain": "A value outside the parameter's type or hard domain, or a missing required parameter.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STEP_PARAM_UNKNOWN": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A parameter the step does not declare, with the near miss.",
+    "message_template": "{step} takes no such setting.{near}",
+    "template_params": [
+      "step",
+      "near",
+      "valid"
+    ],
+    "explain": "A parameter the step does not declare, with the near miss.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Use one of: {valid}.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STEP_REF_INVALID": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A named input that is not an output of the right type, or an unreadable StudyOut.",
+    "message_template": "{param} names {name}, which is not {expected}.",
+    "template_params": [
+      "param",
+      "name",
+      "expected",
+      "fix"
+    ],
+    "explain": "A named input that is not an output of the right type, or an unreadable StudyOut.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STEP_SUBJECT_TYPE": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "The step accepts none of the subjects it is applied to.",
+    "message_template": "{label} needs {needs}, and {have}.",
+    "template_params": [
+      "label",
+      "needs",
+      "have",
+      "fix"
+    ],
+    "explain": "The step accepts none of the subjects it is applied to.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STEP_UNKNOWN": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Not a registered step, with the near miss.",
+    "message_template": "{name} is not a step.{near}",
+    "template_params": [
+      "name",
+      "near",
+      "fix"
+    ],
+    "explain": "Not a registered step, with the near miss.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STEP_UNRESOLVED": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A stored-form step or subject missing a save-resolved value (seed, trials, against, commit, a stamp).",
+    "message_template": "This study is missing {what}.",
+    "template_params": [
+      "what"
+    ],
+    "explain": "A stored-form step or subject missing a save-resolved value (seed, trials, against, commit, a stamp).",
+    "passes": [
+      "2",
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Save the study again so {what} is written.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_STUDYOUT_UNRUN": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A StudyOut naming a version whose run set has not submitted (a Draft).",
+    "message_template": "{study} version {version} has not run, so its outputs are not fixed.",
+    "template_params": [
+      "study",
+      "version"
+    ],
+    "explain": "A StudyOut naming a version whose run set has not submitted (a Draft).",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the server's facts about pinned references (kinds, outputs, roles, clocks, the library manifest, the store, other studies); the editor shows this issue from the save or dry-run response.",
+    "suggestion_template": "Name a version that has run.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_SUBJECT_AMBIGUOUS": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A subject version whose address list breaks U1 to U4 (a name defined twice), refused whole (RL-87 \u00a73).",
+    "message_template": "{message}",
+    "template_params": [
+      "message",
+      "fix"
+    ],
+    "explain": "A subject version whose address list breaks U1 to U4 (a name defined twice), refused whole (RL-87 \u00a73).",
+    "passes": [
+      "2"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the list builder, the edit layer or a recompile, which keel-app does not have (RL-78; spec 01 \u00a77.4).",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_SUBJECT_DUPLICATE": {
+    "category": "suspicious",
+    "severity": "warning",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "The same pinned subject twice under two ids.",
+    "message_template": "{subject} is in this study twice.",
+    "template_params": [
+      "subject"
+    ],
+    "explain": "The same pinned subject twice under two ids.",
+    "passes": [
+      "2"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Remove one of them, or pin another version.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_SUBJECT_ID_DUPLICATE": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Two subjects with one id, or a subject id a step also uses (one id space, \u00a72.11).",
+    "message_template": "Two subjects or steps in this study have one name; subjects and steps share one set of names.",
+    "template_params": [],
+    "explain": "Two subjects with one id, or a subject id a step also uses (one id space, \u00a72.11).",
+    "passes": [
+      "2"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Rename the second one.",
+    "applicability": "has_placeholders",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_SUBJECT_KIND_MISMATCH": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Strategy(...) on a screen, Output(...) on a universe output, Stored(...) on a failed run.",
+    "message_template": "{detail}",
+    "template_params": [
+      "detail",
+      "fix"
+    ],
+    "explain": "Strategy(...) on a screen, Output(...) on a universe output, Stored(...) on a failed run.",
+    "passes": [
+      "2"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the server's facts about pinned references (kinds, outputs, roles, clocks, the library manifest, the store, other studies); the editor shows this issue from the save or dry-run response.",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_SUBJECT_NOT_FOUND": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "No such version, or one the caller may not read (one message for both, as USE_SOURCE_NOT_SHOWN).",
+    "message_template": "{name} is not a version you can read.",
+    "template_params": [
+      "name"
+    ],
+    "explain": "No such version, or one the caller may not read (one message for both, as USE_SOURCE_NOT_SHOWN).",
+    "passes": [
+      "2",
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Pick a version from your own work or Keel's library.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_SUBJECT_OUTPUT_NOT_FOUND": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Output(..., output=) names no declared output of the pinned pipeline, with the near miss.",
+    "message_template": "{name} declares no output {output}.{near}",
+    "template_params": [
+      "name",
+      "output",
+      "near",
+      "valid"
+    ],
+    "explain": "Output(..., output=) names no declared output of the pinned pipeline, with the near miss.",
+    "passes": [
+      "2",
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the server's facts about pinned references (kinds, outputs, roles, clocks, the library manifest, the store, other studies); the editor shows this issue from the save or dry-run response.",
+    "suggestion_template": "Use one of its outputs: {valid}.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_SUBJECT_REF_MALFORMED": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A reference that does not match USE_REF_PATTERN or keel/<slug>@n.",
+    "message_template": "This is not a pinned reference: a reference names a strategy and its version, or an item in Keel's library and its version.",
+    "template_params": [],
+    "explain": "A reference that does not match USE_REF_PATTERN or keel/<slug>@n.",
+    "passes": [
+      "2",
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Copy the reference from the strategy's page or from keel_strategy_get.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_SUBJECT_ROLE_MISMATCH": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A role= restatement the four-key role check refuses (the study's twin of USE_AS_MISMATCH).",
+    "message_template": "{output} of {name} is a {actual}; it cannot be studied as a {role}.",
+    "template_params": [
+      "output",
+      "name",
+      "actual",
+      "role"
+    ],
+    "explain": "A role= restatement the four-key role check refuses (the study's twin of USE_AS_MISMATCH).",
+    "passes": [
+      "2",
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the server's facts about pinned references (kinds, outputs, roles, clocks, the library manifest, the store, other studies); the editor shows this issue from the save or dry-run response.",
+    "suggestion_template": "Remove the role given to it, or pick an output whose role is {role}.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_SUBJECT_UNPINNED": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A reference with no version; the fix pins the latest version the caller can read.",
+    "message_template": "This reference names no version; every reference in a study is pinned.",
+    "template_params": [
+      "pinned"
+    ],
+    "explain": "A reference with no version; the fix pins the latest version the caller can read.",
+    "passes": [
+      "2",
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Pin it: {pinned}.",
+    "applicability": "machine_applicable",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_SUBJECT_VARIATION": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A reference with settings written on it (str_\u2026@n{address=value,\u2026}, a variation, as a backtest names one): a study names a version; a Setting studies it with settings, and nothing is saved. L2-9 (W40 Opus).",
+    "message_template": "This reference has settings written on it, which makes it a variation; a study names a version.",
+    "template_params": [
+      "fix"
+    ],
+    "explain": "A reference with settings written on it (str_\u2026@n{address=value,\u2026}, a variation, as a backtest names one): a study names a version; a Setting studies it with settings, and nothing is saved. L2-9 (W40 Opus).",
+    "passes": [
+      "2",
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the reference grammar (strategy_registry.refs) to read a variation's settings into the Setting it is written as; the editor's twin writes the same words without it, and shows the Setting from the server's response.",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_SYNTAX": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "The text is not a study: unparseable, a construct the grammar does not have, or over the source limits.",
+    "message_template": "{detail}",
+    "template_params": [
+      "detail",
+      "fix"
+    ],
+    "explain": "Parse failures (no variables, arithmetic, attribute access or imports; 131,072 bytes, 16,384 AST nodes, depth 64) and a registered call written with the wrong arguments. The message names what is wrong and the fix the accepted form.",
+    "passes": [
+      "1"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_UNKNOWN_CALL": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A name outside its section's vocabulary, with the near miss; Pipeline(...) or another pipeline declaration.",
+    "message_template": "{name} is not part of a study's {section}.{near}",
+    "template_params": [
+      "name",
+      "section",
+      "near",
+      "fix"
+    ],
+    "explain": "Every name is resolved against its section's closed vocabulary (spec 01 \u00a72.10). A study names its subjects by pinned reference and never contains Pipeline, Globals, Universe, Execution or Outputs (\u00a71).",
+    "passes": [
+      "1"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_VARIANT_INVALID": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A pipeline edit whose edited pipeline does not re-parse, recompile or validate; wraps the pipeline issue.",
+    "message_template": "{where}: the edited strategy does not validate. {pipeline_code}: {message}",
+    "template_params": [
+      "where",
+      "pipeline_code",
+      "message",
+      "fix"
+    ],
+    "explain": "A pipeline edit whose edited pipeline does not re-parse, recompile or validate; wraps the pipeline issue.",
+    "passes": [
+      "4"
+    ],
+    "surfaces": [
+      "py_dsl"
+    ],
+    "ts_mirrored": false,
+    "ts_absent_reason": "Needs the list builder, the edit layer or a recompile, which keel-app does not have (RL-78; spec 01 \u00a77.4).",
+    "suggestion_template": "{fix}",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_VIEW_COLUMNS": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "Columns(...) in a study (labels and units are the steps').",
+    "message_template": "A study writes no Columns(...): labels and units come from the steps.",
+    "template_params": [],
+    "explain": "Columns(...) in a study (labels and units are the steps').",
+    "passes": [
+      "6"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Remove Columns(...).",
+    "applicability": "machine_applicable",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_VIEW_OF_MISSING": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A study view without of=.",
+    "message_template": "{view} plots nothing; a study chart plots one step output.",
+    "template_params": [
+      "view"
+    ],
+    "explain": "A study view without of=.",
+    "passes": [
+      "6"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Choose the step output it plots.",
+    "applicability": "has_placeholders",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_VIEW_OF_UNKNOWN": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "of= names no output of this study (or \"bars\" on a family other than Checks).",
+    "message_template": "This names no output of this study.{near}",
+    "template_params": [
+      "near",
+      "valid"
+    ],
+    "explain": "of= names no output of this study (or \"bars\" on a family other than Checks).",
+    "passes": [
+      "6"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Use one of: {valid}.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "STUDY_VIEW_ON_DETAIL": {
+    "category": "correctness",
+    "severity": "error",
+    "severity_override": "",
+    "severity_context_overrides": {},
+    "summary": "A view whose of= names a detail output, whose chart would die at expiry (RL-17).",
+    "message_template": "{output} isn't kept, so a chart of it would disappear.",
+    "template_params": [
+      "output"
+    ],
+    "explain": "A view whose of= names a detail output, whose chart would die at expiry (RL-17).",
+    "passes": [
+      "6"
+    ],
+    "surfaces": [
+      "py_dsl",
+      "ts_editor"
+    ],
+    "ts_mirrored": true,
+    "ts_absent_reason": "",
+    "suggestion_template": "Chart an evidence output instead.",
+    "applicability": "maybe_incorrect",
+    "promote_in_production": false,
+    "status": "active",
+    "fixture_waiver": "",
+    "staged_by": "",
+    "severity_ceiling": "",
+    "recoverable": true,
+    "applies_to": [
+      "study"
+    ],
+    "tier": ""
+  },
+  "staged_changes": {}
+}

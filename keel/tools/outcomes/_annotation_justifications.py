@@ -398,11 +398,36 @@ LISTED_RESEARCH_ANNOTATION_JUSTIFICATIONS: dict[str, AnnotationJustification] = 
     ),
 }
 
+#: Level 1 (QD-85): the hosted level 1 tools' rows, served while the caller is served the tool
+#: (`_toolsets.listed_level1_tools`).
+LISTED_LEVEL1_APPEND_ONLY: dict[str, str] = {
+    "keel_record": (
+        "Each call appends one record; no record is edited or removed, and a correction is a new record."
+    ),
+}
+LISTED_LEVEL1_ANNOTATION_JUSTIFICATIONS: dict[str, AnnotationJustification] = {
+    "keel_find": AnnotationJustification(
+        "Reads the caller's own strategies, runs, studies, books, records and the market list; changes nothing.",
+        _NO_WRITE,
+        _OWN_WORKSPACE,
+    ),
+    "keel_record": AnnotationJustification(
+        "Appends a record about one of the caller's own things, or a preference on the account.",
+        "Append-only: " + LISTED_LEVEL1_APPEND_ONLY["keel_record"],
+        _OWN_WORKSPACE,
+    ),
+}
+
 
 def served_justifications() -> dict[str, AnnotationJustification]:
     """The rows for the listed surface this caller is served: the 29, plus the
     paper, screen and research rows while each is served (read at call time)."""
-    from ._toolsets import listed_paper_enabled, listed_screens_enabled, research_served
+    from ._toolsets import (
+        listed_level1_tools,
+        listed_paper_enabled,
+        listed_screens_enabled,
+        research_served,
+    )
 
     rows = dict(LISTED_ANNOTATION_JUSTIFICATIONS)
     if listed_paper_enabled():
@@ -411,12 +436,20 @@ def served_justifications() -> dict[str, AnnotationJustification]:
         rows.update(LISTED_SCREEN_ANNOTATION_JUSTIFICATIONS)
     if research_served():
         rows.update(LISTED_RESEARCH_ANNOTATION_JUSTIFICATIONS)
+    for name in listed_level1_tools():
+        if name in LISTED_LEVEL1_ANNOTATION_JUSTIFICATIONS:
+            rows[name] = LISTED_LEVEL1_ANNOTATION_JUSTIFICATIONS[name]
     return rows
 
 
 def served_append_only() -> dict[str, str]:
     """:data:`APPEND_ONLY` for the served surface (each family's rows while served)."""
-    from ._toolsets import listed_paper_enabled, listed_screens_enabled, research_served
+    from ._toolsets import (
+        listed_level1_tools,
+        listed_paper_enabled,
+        listed_screens_enabled,
+        research_served,
+    )
 
     rows = dict(APPEND_ONLY)
     if listed_paper_enabled():
@@ -425,6 +458,9 @@ def served_append_only() -> dict[str, str]:
         rows.update(LISTED_SCREEN_APPEND_ONLY)
     if research_served():
         rows.update(LISTED_RESEARCH_APPEND_ONLY)
+    for name in listed_level1_tools():
+        if name in LISTED_LEVEL1_APPEND_ONLY:
+            rows[name] = LISTED_LEVEL1_APPEND_ONLY[name]
     return rows
 
 

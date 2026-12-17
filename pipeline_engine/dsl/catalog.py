@@ -1876,6 +1876,33 @@ _ALL_RULES: tuple[Rule, ...] = (
         applicability=Applicability.MAYBE_INCORRECT,
     ),
     Rule(
+        code="PARAM_NOT_USER_SETTABLE",
+        category=RuleCategory.CORRECTNESS,
+        summary="Component call sets a parameter the runtime injects.",
+        message_template=(
+            "Parameter '{param}' of '{component}' is set by the platform at run "
+            "time and cannot be set in a strategy."
+        ),
+        template_params=("param", "component"),
+        explain=(
+            "The parameter is one of the component's env_injected_params (a "
+            "cache path, cache backend or cache policy): the worker supplies "
+            "it, compile drops any authored value, and a strategy may not name "
+            "it at all (security review 2026-12 SR-33, Q-9596). The registry "
+            "flags it as env_injected."
+        ),
+        passes=("5",),
+        surfaces=_PY_ONLY,
+        ts_mirrored=False,
+        ts_absent_reason=(
+            "Enforced where strategies are saved and run (keel-api, the "
+            "workers, the SDK and klocal all run the Python validator); the "
+            "registry metadata carries env_injected for a later editor mirror."
+        ),
+        suggestion_template="Remove '{param}'.",
+        applicability=Applicability.MACHINE_APPLICABLE,
+    ),
+    Rule(
         code="PARAM_TYPE_MISMATCH",
         category=RuleCategory.CORRECTNESS,
         summary="Parameter value has the wrong type.",
@@ -2406,6 +2433,25 @@ _ALL_RULES: tuple[Rule, ...] = (
         surfaces=_PY_TS,
         ts_mirrored=True,
     ),
+    # The row's explain is pinned to its G13 bytes (catalog_additions_test, the
+    # S5-AC6 projection in catalog_test), so the shapes added after it are
+    # documented HERE, not there — as hip3-markets S01 §5.7 did for the three
+    # asset_classes shapes. Universe picks (rollie-xyz UNIVERSE-DESIGN §3.2,
+    # 2026-12-07) ride the same code, every shape judged by the ONE reading
+    # `spec.universe_picks` that the resolver also calls: `picks` beside a flat
+    # selection field (asset_classes, top_n, top_fraction, all, min_history);
+    # two sizes on one pick or at the Universe level (a pick has exactly one of
+    # top_n, top_fraction, all); a pick with no size; a class in two picks
+    # ("stocks appears in two picks; a class belongs to one pick");
+    # top_fraction outside (0, 1]; all other than True; min_history not a whole
+    # number of days ending in d ("6m" suggests "180d"); an unknown pick field
+    # or tag, each with the did-you-mean asset_classes uses; volume_quartiles
+    # beside top_fraction (two cuts of one ranking); and any of the five fields
+    # outside mode='top_volume'. The no-size arm now names every size word. A
+    # declaration using none of the fields validates exactly as before. The
+    # conformance corpus (INVALID_UNIVERSE/*pick*, *fraction*, *history*,
+    # *tag*, reject_all_false, reject_flat_two_sizes) pins each sentence in
+    # both engines.
     Rule(
         code="INVALID_UNIVERSE",
         category=RuleCategory.CORRECTNESS,
@@ -2423,7 +2469,10 @@ _ALL_RULES: tuple[Rule, ...] = (
             "port)."
         ),
         passes=("9",),
-        surfaces=_PY_TS,
+        # keel-api's backtest-submit and deploy gate mints it too, for a blob
+        # whose asset_classes is not a valid value (hip3-markets S01 §5.7,
+        # utils/universe_validation.py; Q-1698's gate-mint intake rule).
+        surfaces=(Surface.PY_DSL, Surface.TS_EDITOR, Surface.GATE),
         ts_mirrored=True,
     ),
     Rule(
@@ -2513,21 +2562,41 @@ _ALL_RULES: tuple[Rule, ...] = (
     Rule(
         code="UNIVERSE_TOO_LARGE",
         category=RuleCategory.CORRECTNESS,
-        summary="A Universe names more coins than the limit.",
-        message_template="Universe {field} names {count} coins; the limit is {limit}.",
-        template_params=("field", "count", "limit"),
+        summary="A Universe asks for more markets than the platform cap.",
+        message_template="A universe can hold at most {limit} markets; this one asks for {count}.",
+        template_params=("limit", "count", "options"),
         explain=(
-            "Q-7068 (RV-S §B-13). A Universe's `symbols`, `resolved` and "
-            "`top_n` each name at most 500 coins, Research's coin limit per "
-            "study and above every perp Hyperliquid lists. Before this rule a "
-            "basket of 5,000 unknown names and `top_n=100000` both validated, "
-            "and the real bound was the venue's listings, found only at data "
-            "load. The largest stored universe resolves 226 coins."
+            'Q-9494 (founder 2026-12-09: "just a simple 200 max symbol on '
+            'backtest screen all tools"; "we need 200 cap for when xyz goes '
+            'live"). One Universe holds at most 200 markets '
+            "(`pipeline_engine.dsl.spec.MAX_UNIVERSE_SYMBOLS`) on every surface: "
+            "backtests, screens, studies, paper and live, the app, chat, MCP and "
+            "the SDK. About 200 native perps bounded every universe by "
+            "themselves; universe picks and xyz stocks lift that ceiling "
+            '("top 200 crypto + all stocks" is about 300 markets, a memory '
+            "risk).\n\n"
+            "**Two places refuse it, with this code and this sentence.** The "
+            "validator counts every DECLARED size: a manual `symbols` list, "
+            "`top_n`, the sum of the picks' `top_n`, and the baked `resolved` "
+            "list (inclusions can grow a ranking past the cap). One issue per "
+            "Universe, for the first of those over the cap; its suggestion is "
+            "that field's options (`spec.UNIVERSE_TOO_LARGE_OPTIONS`). A size "
+            "known only after resolving (`all=True`, `top_fraction`, "
+            "categories) is refused by the shared resolver "
+            "(`db.queries.universe_resolver.UniverseTooLarge`, a 422 on "
+            "`/v1/universe/resolve` and on every save that bakes the list), "
+            "so a resolve, a save, a backtest, a screen and a study meet the "
+            "same limit.\n\n"
+            "History: Q-7068 (RV-S §B-13) minted this code at 500 coins per "
+            "field, Research's coin limit per study, to refuse absurd "
+            "declarations (`top_n=100000`). The prod read of 2026-12-09 found "
+            "no open deployment above 200 (largest 170) and 12 draft strategy "
+            "heads above it."
         ),
         passes=("9",),
-        surfaces=_PY_TS,
+        surfaces=(Surface.PY_DSL, Surface.TS_EDITOR, Surface.GATE),
         ts_mirrored=True,
-        suggestion_template="Use at most {limit} coins in {field}.",
+        suggestion_template="{options}",
         applicability=Applicability.HAS_PLACEHOLDERS,
     ),
     Rule(
@@ -2638,6 +2707,51 @@ _ALL_RULES: tuple[Rule, ...] = (
         promote_in_production=True,
     ),
     Rule(
+        code="UNIVERSE_CLASS_EXCLUDED",
+        category=RuleCategory.SUSPICIOUS,
+        summary="A market in the Universe's list is outside its asset classes and is not traded.",
+        message_template="{symbols} {verb} not traded: {reason}",
+        template_params=("symbols", "verb", "reason"),
+        explain=(
+            "S01 §5.7 and §5.9 (HM-11, HM-19). A Universe trades the members of "
+            "its list on its side of the crypto boundary: a `top_volume` or "
+            "`category` list with no `asset_classes` trades crypto (native "
+            "perps) only, one whose classes exclude crypto trades no native "
+            "perp, and a manual basket with no `resolved` list trades native "
+            "perps only until a save bakes it. A member outside that side is "
+            "named here: a builder-dex market such as `xyz:SP500` in a list "
+            "with no class, a native market in a stocks-only list, or a "
+            "builder-dex symbol in an unresolved manual basket. Members named "
+            "in `inclusions` are the author naming a market and are never "
+            "excluded; a symbol that does not parse as `<dex>:<name>` is not "
+            "builder-dex. A manual basket WITH `resolved` loads as written "
+            "and is never named (HM-19).\n\n"
+            "The warning never blocks a submit and is never promoted: a "
+            "stored list keeps running with today's members (I-1), and the "
+            "member rule removes the named markets at run time. The remedy is "
+            "to resolve the universe again, or to add the class. The "
+            "manual-basket arm is info in the pre-save context, because the "
+            "save it precedes bakes the basket (the UNRESOLVED_UNIVERSE "
+            "pattern). The members come from "
+            "`pipeline_engine.universe_symbols.universe_class_exclusions`, the "
+            "member rule's own reading, so the warning and the runtime agree.\n\n"
+            "An `asset_classes` value that is itself wrong is INVALID_UNIVERSE, "
+            "not this warning, in three shapes (S01 §7): not a non-empty list "
+            "of asset classes (not a list, empty, a non-string member, a "
+            "variable reference); an unknown class, whose detail names the "
+            "class a typed word hints at (`equities` → `stocks`; a hint is "
+            "never an alias); and classes other than crypto outside "
+            "`mode='top_volume'`. Such a value narrows nothing, so this "
+            "warning is not raised beside it."
+        ),
+        passes=("9",),
+        surfaces=_PY_TS,
+        ts_mirrored=True,
+        suggestion_template="Resolve the universe again, or add the class to asset_classes.",
+        applicability=Applicability.MAYBE_INCORRECT,
+        severity_context_overrides={"pre_save": "info"},
+    ),
+    Rule(
         code="INVALID_UNIVERSE_GROUP",
         category=RuleCategory.CORRECTNESS,
         summary="Universe group contains assets outside the resolved list.",
@@ -2689,6 +2803,47 @@ _ALL_RULES: tuple[Rule, ...] = (
             "Add them to the Universe (inclusions=[...] for a top_volume or category "
             "universe, symbols=[...] for a manual one), or remove them from AssetSelect."
         ),
+        applicability=Applicability.MAYBE_INCORRECT,
+    ),
+    Rule(
+        code="FIXED_MEMBER_NOT_IN_UNIVERSE",
+        category=RuleCategory.SUSPICIOUS,
+        summary="A component names markets that are not in the Universe.",
+        message_template=(
+            "{component} names {symbols} in {param}, which {verb} not in this universe, so {effect}"
+        ),
+        template_params=("component", "symbols", "param", "verb", "effect"),
+        explain=(
+            "hip3-markets S02 §5.11 (T-15). Some components name fixed markets in a "
+            "parameter: the benchmarks of `BenchmarkDemean` (BTC, ETH and SOL when "
+            "unset) and `ResidualMomentum` (BTC and ETH when unset), the `benchmark` of "
+            "`BetaEstimator` (BTC by default), the `benchmark_col` of `RollingBeta`, and "
+            "the keys of `ManualWeightAllocator`'s `weights`. A market the universe does "
+            "not hold has no data in the run, and the component then changes nothing on "
+            "bars without it (BenchmarkDemean), stops the run with an error "
+            "(ResidualMomentum, BetaEstimator, RollingBeta), or leaves that weight "
+            "unused (ManualWeightAllocator). `{effect}` is the component's own case.\n\n"
+            "The components declare this in the registry's `population_scope`: the "
+            "parameters (`params`, or `fixed_params` beside a pooled universe), "
+            "`absent` (`ignored`, `raises` or `unused`), `sentinels` (values that are "
+            "not markets: BetaEstimator's `\"universe\"`, RollingBeta's None), "
+            "`fallback` (the markets an unset parameter means) and `checked_by` (another "
+            "rule judges the parameter: AssetSelect's `symbols` is "
+            "ASSET_SELECT_OUTSIDE_UNIVERSE's). A parameter with a declaration "
+            "reference (GroupAssetFilter's `group`, a `universe.groups` key) is not a "
+            "market and is skipped, and so is a value that is not a literal.\n\n"
+            "The universe is the Universe's members (S01 §5.9: the resolved list less "
+            "what the member rule removes for the org). The rule speaks only for a "
+            "caller whose org has builder dexes active and whose members hold a "
+            "builder-dex market (ER-30, S00 §3.1): an unresolved universe, a "
+            "native-only one and every caller that names no org (stored heads, the "
+            "library issue gate, xyz-off orgs) see nothing new. A warning, never "
+            "promoted: the run behaves as it does today."
+        ),
+        passes=("9",),
+        surfaces=_PY_TS,
+        ts_mirrored=True,
+        suggestion_template="Name markets in this universe in {param}.",
         applicability=Applicability.MAYBE_INCORRECT,
     ),
     Rule(

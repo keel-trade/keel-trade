@@ -39,6 +39,7 @@ def _prompts(env):
     import asyncio
 
     from keel.mcp.server import create_server
+
     from tests._listed_head_fixtures import listed_hosted_env
 
     with listed_hosted_env(env):
@@ -48,6 +49,7 @@ def _prompts(env):
 def _help_topics(env):
     from keel.tools.outcomes import OUTCOMES
     from keel.tools.outcomes._base import ToolContext
+
     from tests._listed_head_fixtures import listed_hosted_env
 
     with listed_hosted_env(env):
@@ -83,15 +85,23 @@ def test_flag_on_adds_exactly_the_screen_surface(off, on):
     assert set(after) - set(before) == SCREEN_TOOLS
     assert set(before) <= set(after)
     changed = {n for n in before if before[n] != after[n]}
-    assert changed == {"keel_strategy_compose"}, changed
+    assert changed == {"keel_strategy_compose", "keel_strategy_fork"}, changed
+    # Q-8395: with screens on, the fork tool's `source` names a screen's share id (a host lists no other copy tool).
+    # Only that parameter's description moves: the tool's description is the base's bytes (the F4 budget is spent).
+    fork_off, fork_on = before["keel_strategy_fork"], after["keel_strategy_fork"]
+    assert "a screen's `share_id`" in fork_on["inputSchema"]["properties"]["source"]["description"]
+    assert "screen" not in fork_off["inputSchema"]["properties"]["source"]["description"]
+    moved = {k for k in fork_off if fork_off[k] != fork_on[k]}
+    assert moved == {"inputSchema"}, moved
+    props_off = fork_off["inputSchema"]["properties"]
+    props_on = fork_on["inputSchema"]["properties"]
+    assert {k for k in props_off if props_off[k] != props_on[k]} == {"source"}
     compose = after["keel_strategy_compose"]
     assert "`Outputs(slots=[...])`" in compose["description"]
     assert compose["annotations"]["title"] == "Save Strategy or Screen"
     assert "screen" in compose["inputSchema"]["properties"]["source"]["description"]
     # The screen card joins, both host templates; the base cards are unchanged.
-    new_cards = {c["uri"] for c in on["card_resources"]} - {
-        c["uri"] for c in off["card_resources"]
-    }
+    new_cards = {c["uri"] for c in on["card_resources"]} - {c["uri"] for c in off["card_resources"]}
     assert new_cards == {"ui://keel/cards/screener.html", "ui://keel/cards/screener.openai.html"}
     for uri in ("keel_screener_run", "keel_screener_view", "keel_screener_view_set"):
         assert after[uri]["_meta"]["ui"]["resourceUri"] == "ui://keel/cards/screener.html"
@@ -105,7 +115,7 @@ def test_screen_tools_annotations_and_titles(on):
     tools = _by_name(on)
     expected = {
         "keel_screener_run": ("Run Screen", False, False),
-        "keel_screener_view": ("View Screen", True, False),
+        "keel_screener_view": ("Show Screen Results", True, False),
         "keel_screener_view_set": ("Edit Screen View", False, False),
         "keel_screener_list": ("List Screens", True, False),
     }
@@ -134,12 +144,12 @@ def test_screen_tools_annotations_and_titles(on):
     ],
 )
 def test_flag_on_budgets(env, ceiling):
-    """F4: the flag-on description totals, and the 2 KB instruction cut."""
+    """F4: the flag-on description totals, and Claude Code's 4,096-character instruction cut (L2-59)."""
     snapshot = listed_surface_snapshot(env)
     total = sum(len(t.get("description", "")) for t in snapshot["tools"])
     print(f"AIM  listed flag-on total {env}: {total}")
     assert total <= ceiling, total
-    assert len(snapshot["instructions"].encode()) <= assemble.INSTRUCTIONS_MAX_BYTES
+    assert assemble.host_chars(snapshot["instructions"]) <= assemble.INSTRUCTIONS_MAX_CHARS
 
 
 def test_prompts_and_topics_follow_the_flag():
@@ -161,6 +171,7 @@ def test_per_host_switch():
         listed_host_context,
         listed_screens_enabled,
     )
+
     from tests._listed_head_fixtures import listed_hosted_env
 
     with listed_hosted_env({"KEEL_LISTED_SCREENS_HOSTS": "claude"}):
@@ -180,7 +191,6 @@ def test_an_invalid_host_key_fails_server_creation():
 
         with pytest.raises(ValueError, match="KEEL_LISTED_SCREENS_HOSTS"):
             create_server()
-
 
 
 # ── Research (07 §8.5, AT-13; 00 §H14, D-20) ─────────────────────────────────
@@ -204,8 +214,9 @@ _COMPOSE_PINNED = {False: 1206, True: 1516}
 def test_flag_on_budgets_with_research(env, ceiling):
     """F4 with Research served: the totals stay inside 15,000 / 17,000, each
     description is 200 to 1,000 characters and under 2,048 bytes (compose held
-    at its pinned length), and every Screens and Research description opens with
-    "Use when" and says "not for" in its first sentence."""
+    at its pinned length), and every Screens and Research description says what it does in plain words first and
+    carries its "Use when ...; not for ..." routing sentence after that (QD-112, the sheet's C2: the permission row
+    shows the first ~70 characters)."""
     base = listed_surface_snapshot(env or None)
     snapshot = listed_surface_snapshot(env or None, research=True)
     names = set(_by_name(snapshot))
@@ -223,10 +234,11 @@ def test_flag_on_budgets_with_research(env, ceiling):
             continue
         if tool["name"].startswith(("keel_screener_", "keel_research_")):
             assert 200 <= len(text) <= 1_000, (tool["name"], len(text))
-            first = text.split("; ", 1)[0] + text.split("; ", 1)[1].split(". ", 1)[0]
-            assert text.startswith("Use when") and "not for" in first, tool["name"]
+            assert not text.startswith("Use when"), tool["name"]
+            routing = text[text.index("Use when") :].split(". ", 1)[0]
+            assert "not for" in routing, tool["name"]
         assert len(text.encode()) < 2_048, tool["name"]
-    assert len(snapshot["instructions"].encode()) <= assemble.INSTRUCTIONS_MAX_BYTES
+    assert assemble.host_chars(snapshot["instructions"]) <= assemble.INSTRUCTIONS_MAX_CHARS
 
 
 def test_the_screens_trim_rides_research_only():
@@ -263,8 +275,13 @@ def test_every_listed_research_parameter_says_what_it_takes():
             assert 20 <= len(text) <= (400 if key == "present" else 320), (name, key, text)
             counted += 1
     assert counted >= 62, counted  # not vacuous: every listed research parameter
-    assert 'Strategy("str_…@3")' in snapshot["keel_research_plan"]["inputSchema"]["properties"]["subjects"]["description"]
-    assert snapshot["keel_research_run"]["inputSchema"]["properties"]["subjects"]["description"].startswith("Direct run: ")
+    assert (
+        'Strategy("str_…@3")'
+        in snapshot["keel_research_plan"]["inputSchema"]["properties"]["subjects"]["description"]
+    )
+    assert snapshot["keel_research_run"]["inputSchema"]["properties"]["subjects"][
+        "description"
+    ].startswith("Direct run: ")
 
 
 def test_d344_run_carries_the_allowance_clause_and_each_research_tool_holds_its_budget():
@@ -285,3 +302,59 @@ def test_d344_run_carries_the_allowance_clause_and_each_research_tool_holds_its_
     assert RESEARCH_ALLOWANCE_CLAUSE not in get and RESEARCH_ALLOWANCE_CLAUSE not in plan
     assert len(plan) <= 300 and len(get) <= 230 and len(run) <= 255, (len(plan), len(get), len(run))
     assert len(plan) + len(get) + len(run) <= 760
+
+
+def test_qbrun_the_run_tools_description_states_the_direct_runs_one_rule():
+    """Q-8389, Q-8430: a direct run (a plan form sent to keel_research_run, no plan_id) with no max_runs only plans.
+    Q-8389 put the then-rule ("needs max_runs") in the description after it was the first research run call,
+    refused, in both of one person's ChatGPT sessions (prod, 2026-11-23 and 2026-11-24); Q-8430 made that call
+    answer with the plan instead, so the description and the field say what it does now, inside the 255 characters
+    the D-344 test above holds.
+
+    SEED (reversed by reversing the edit): the Q-8389 sentence in research_run.LISTED_DESCRIPTION -> the first assert
+    reds. Controls: the field's own words, and the handler: the same call plans (one plans request, no run)."""
+    from keel.tools.outcomes import research_run
+
+    run = _by_name(listed_surface_snapshot(None, research=True))["keel_research_run"]
+    text = run["description"]
+    # Research spec 14 SC-12: a small study sent with no max_runs now runs (it read "with no max_runs it only plans")
+    assert (
+        "a plan_id from keel_research_plan" in text
+        and "with no max_runs a small study runs" in text
+    )
+    assert (
+        text == research_run.LISTED_DESCRIPTION
+    )  # not vacuous: the served description is this module's
+    props = run["inputSchema"]["properties"]
+    assert props["max_runs"]["description"].endswith(
+        "Without it a small study runs, and a larger one answers with its plan."
+    )
+    assert (
+        set(run["inputSchema"].get("required") or []) == set()
+    )  # neither form is required by the schema alone
+
+    class Plans:
+        calls: list = []
+
+        def post(self, path, json=None, *, headers=None, **params):
+            self.calls.append((path, json))
+            return {
+                "plan_id": "pln_x",
+                "run_allowed": True,
+                "words": {"work": "1 run"},
+                "study": {},
+            }
+
+    from keel.tools.outcomes._base import ToolContext
+
+    client = Plans()
+    research_run._handler(
+        {"template": "check", "subjects": ['Strategy("str_x@1")']},
+        ToolContext(api_client=client),
+    )
+    assert client.calls == [
+        (
+            "/v1/research/plans",
+            {"template": "check", "subjects": ['Strategy("str_x@1")']},
+        )
+    ]

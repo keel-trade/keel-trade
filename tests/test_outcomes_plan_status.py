@@ -61,8 +61,8 @@ def _opening(plan: str) -> str:
     """The opening line for `plan`, computed from the catalog (doc 07 §5)."""
     names = cat.names(cat.higher_plans(plan, "backtest_runs"))
     head = f"Plan: {cat.display_name(plan)}."
-    if not names:
-        return head
+    if not names:  # the server says no plan includes more: the top plan, said plainly (Q-10611)
+        return f"Plan: {cat.display_name(plan)}, the top plan; no plan includes more."
     verb = "includes" if len(names) == 1 else "include"
     return f"{head} {join_plan_names(names)} {verb} more; plans are changed in the Keel web app."
 
@@ -411,7 +411,37 @@ def test_a_paid_plan_reads_the_same_way(_api_env):
             _opening(plan),
             f"Backtests: 4 of 1,000 used on {cat.display_name(plan)}; resets Sep 29.",
         ], plan
-    assert _opening("pro") == "Plan: Pro.", "non-vacuity: the top plan has no clause"
+    assert _opening("pro") == "Plan: Pro, the top plan; no plan includes more.", "non-vacuity: the top plan"
+
+
+@respx.mock
+def test_the_top_plan_says_so_and_claude_reads_no_plans_link_there(_api_env):
+    """Q-10611: on the top plan the opening says no plan includes more, and in Claude the plan read ends with no
+    plans link (it invited "you can upgrade" where nothing more exists). CONTROL: Trader keeps its more clause and,
+    in Claude, its link; an older server that sends no `higher_plans` at all is never read as the top plan."""
+    from keel.plans_link import client_context
+
+    def points(plan: str, *, served_higher: bool = True) -> list[str]:
+        block = copy.deepcopy(PLAN_STATUS_BLOCK)
+        block["plan"] = plan
+        block.pop("plan_name")
+        for q in block["quotas"]:
+            q.pop("higher_plans", None)
+            if served_higher and q["unit"] in ("backtest_runs", "backtest_compute_seconds"):
+                q["higher_plans"] = _served_higher(plan, q["unit"])
+        respx.get(f"{API}/v1/me").mock(return_value=Response(200, json=_me_response(block)))
+        with client_context("Claude"):
+            return _call_mcp()["talking_points"]
+
+    pro = points("pro")
+    assert pro[0] == "Plan: Pro, the top plan; no plan includes more."
+    assert not any("usekeel.io/pricing" in p for p in pro), pro
+    trader = points("trader")
+    assert trader[0].startswith("Plan: Trader. ") and "include" in trader[0]
+    assert trader[-1].startswith("Keel's plans page: https://usekeel.io/pricing?"), trader
+    older = points("pro", served_higher=False)
+    assert older[0] == "Plan: Pro.", older  # nothing served about other plans: no claim either way
+    assert older[-1].startswith("Keel's plans page: "), older
 
 
 @respx.mock
@@ -853,9 +883,10 @@ def test_both_pots_on_the_30_day_cycle(_api_env, monkeypatch):
         env = _call_mcp()
         where = (profile, client_env)
         # The v3 rows' first-week sentence (R16): the bonus ends (Nov 6) before the reset (Nov 29), so only the
-        # period's own 25 come back.
+        # period's own 25 come back; the date the first-week part ends is said after the count (Q-10612).
         assert env["talking_points"][1:] == [
-            "Backtests: 10 of 75 used on Free (25 plus your first-week 50); resets to 25 on Nov 29.",
+            "Backtests: 10 of 75 used on Free (25 plus your first-week 50); resets to 25 on Nov 29. "
+            "The first-week 50 end on Nov 6, leaving 25 until the reset.",
         ], where
         assert env["quota"][0]["first_week"] == {
             "granted": 50,
@@ -882,7 +913,8 @@ def test_an_older_server_without_the_plan_pot_keeps_the_first_week_sentence(_api
     respx.get(f"{API}/v1/me").mock(return_value=Response(200, json=_me_response(block)))
     env = _call_mcp()
     assert env["talking_points"][1] == (
-        "Backtests: 10 of 75 used on Free (25 plus your first-week 50); resets to 25 on Nov 29."
+        "Backtests: 10 of 75 used on Free (25 plus your first-week 50); resets to 25 on Nov 29. "
+        "The first-week 50 end on Nov 6."  # no plan pot served: the end date alone (Q-10612)
     )
     assert set(env["quota"][0]["first_week"]) == {"granted", "remaining", "ends_at"}
 

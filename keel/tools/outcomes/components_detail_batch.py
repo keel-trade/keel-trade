@@ -32,7 +32,11 @@ MAX_NAMES = 10
 #: Contract text per call. The ten LARGEST contracts are ~108 KB, so the
 #: name cap alone does not bound the result: once the contracts returned
 #: reach this budget, the rest are named and left for a call of their own.
-TEXT_BUDGET = 60_000
+#: Q-9733: 60,000 let eight ordinary contracts through at 51,133 served
+#: characters (J08 Sonnet), which Claude Code moved out of the model's view
+#: (the same host cut that halved ``keel_series``'s page, Q-9711); half of it
+#: keeps the served answer, with its envelope and escaping, under that cut.
+TEXT_BUDGET = 30_000
 OMITTED_CODE = "omitted_for_size"
 
 
@@ -116,25 +120,60 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             continue
         used += size
 
+    extra: dict[str, Any] = {
+        "components": results,
+        "found": sum(1 for r in results.values() if "error" not in r),
+        "missing": sum(
+            1 for r in results.values() if "error" in r and r.get("error_code") != OMITTED_CODE
+        ),
+        "omitted": sum(1 for r in results.values() if r.get("error_code") == OMITTED_CODE),
+        "names_requested": names,
+    }
+    extra.update(left_out_page(results))
     return OutcomeResult(
         run_id=None,
         hero_url=f"{ctx.app_url}/components",
         share_url=None,
-        extra={
-            "components": results,
-            "found": sum(1 for r in results.values() if "error" not in r),
-            "missing": sum(
-                1 for r in results.values() if "error" in r and r.get("error_code") != OMITTED_CODE
-            ),
-            "omitted": sum(1 for r in results.values() if r.get("error_code") == OMITTED_CODE),
-            "names_requested": names,
-        },
+        extra=extra,
     )
 
+
+def left_out_page(results: dict[str, Any]) -> dict[str, Any]:
+    """L2-10 (T19), level 1 on only: the contracts left out for size, as ``left_out`` (their names) and the one call
+    that reads them all (``next_call``, a ``keel_components_get_many`` of exactly those): a page by size, never a cut
+    contract (QD-92: full contracts). J08 Opus asked for ten and the answer reached 114 KB with its text; the bound
+    left each omitted name to be read one ``keel_components_get`` at a time. Empty when off or when nothing was left
+    out."""
+    from ._toolsets import level1_on
+
+    rest = [
+        n for n, r in results.items() if isinstance(r, dict) and r.get("error_code") == OMITTED_CODE
+    ]
+    if not rest or not level1_on():
+        return {}
+    return {
+        "left_out": rest,
+        "next_call": {
+            "tool": "keel_components_get_many",
+            "args": {"names": rest},
+            "reason": "The contracts left out to keep this answer within what a host shows, in one call.",
+        },
+    }
+
+
+#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
+#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_COMPONENTS_GET_MANY = (
+    "Fetches the full contracts of several components in one call (one alone is "
+    "`keel_components_get`; finding them, `keel_components_search`). Each one's parameter list, type "
+    "signature, slot reads and writes and examples, what a pipeline's wiring is checked against, with"
+    " found / missing counts. An unknown name is reported as missing, not a failed call."
+)
 
 COMPONENTS_DETAIL_BATCH = register(
     OutcomeTool(
         name="keel_components_get_many",
+        listed_level1_description=_LISTED_LEVEL1_COMPONENTS_GET_MANY,
         required_action="component.read",
         cli_path=("components", "describe-batch"),
         toolset="read-only",
@@ -168,7 +207,7 @@ COMPONENTS_DETAIL_BATCH = register(
             },
         },
         annotations={
-            "title": "Get Components",
+            "title": "Read Strategy Components",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,

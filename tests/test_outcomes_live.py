@@ -86,7 +86,15 @@ def test_live_deploy_preview_returns_preview_data(tmp_path, monkeypatch):
     assert record["preview"]["derived_schedule"] == "0 */4 * * *"
 
 
-def test_live_deploy_actual_returns_deployment_id(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("first_run", "start_now"),
+    [(None, True), ("now", True), ("next_scheduled_run", False)],
+    ids=["omitted-now", "now", "next-run"],
+)
+def test_live_deploy_actual_returns_deployment_id(tmp_path, monkeypatch, first_run, start_now):
+    """D-09 (founder 2026-12-16): the direct deploy sends the first trade the app's confirm sends (`start_now`),
+    default now; `first_run: next_scheduled_run` waits. Seed (reversed by edit): the body's `start_now` line removed
+    -> every arm red on the body."""
     # Live deploy is gated by the local arming layer (spec §7); arm
     # the test account before calling preview=False.
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
@@ -139,6 +147,7 @@ def test_live_deploy_actual_returns_deployment_id(tmp_path, monkeypatch):
             "direct": True,
             "schedule": "0 0 * * *",
             "confirmation_token": token,
+            **({} if first_run is None else {"first_run": first_run}),
         },
         _ctx(client),
     )
@@ -152,6 +161,7 @@ def test_live_deploy_actual_returns_deployment_id(tmp_path, monkeypatch):
                 "strategy_id": "strat_abc",
                 "account_id": "acct_1",
                 "schedule": "0 0 * * *",
+                "start_now": start_now,
             },
         ),
     ]

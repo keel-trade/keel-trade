@@ -113,6 +113,40 @@ class TestStrategyTools:
         assert "stage" in result
         assert result["backtest_ready"] is True
 
+    def test_pipeline_stage_of_an_invalid_strategy_keeps_its_stage_and_is_not_ready(self):
+        """L4-39 (Q-1699): the SDK twin of ``mcp/tools.pipeline_stage`` on the seed the two owners disagreed on (a
+        weight carrier with a SLOT_REF_NOT_FOUND): the stage is reported and readiness refused, as the chat's owner
+        says (``libs/pipeline_engine/mcp/pipeline_stage_test.py``, the same source)."""
+        from keel.tools.local import pipeline_stage
+
+        result = pipeline_stage(
+            source="""Globals(target_timeframe="1d")
+Pipeline([
+    PriceDataLoader(timeframe='1d'),
+    EWMA(window=20),
+    RiskParityAllocator(volatility_slot='never_stored'),
+], name='test')"""
+        )
+        assert result["valid"] is False and result.get("errors")  # not vacuous: the seed is invalid
+        assert result["final_output_type"] == "WeightSeries"
+        assert result["stage"] == "portfolio"
+        assert result["backtest_ready"] is False
+
+    def test_pipeline_stage_of_a_terminal_parallel_is_not_a_signal(self):
+        """L4-39 (Q-1699): a pipeline ending at a Parallel emits a dict, never read as its last branch's signal."""
+        from keel.tools.local import pipeline_stage
+
+        result = pipeline_stage(
+            source="""Globals(target_timeframe="1d")
+Pipeline([
+    PriceDataLoader(timeframe='1d'),
+    {"fast": [EWMA(window=8)], "slow": [EWMA(window=32)]},
+], name='test')"""
+        )
+        assert result["final_output_type"] == "dict"
+        assert result["stage"] == "parallel"
+        assert result["backtest_ready"] is False
+
     def test_examples(self):
         from keel.tools.local import strategy_examples
 

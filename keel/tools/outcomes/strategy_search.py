@@ -22,6 +22,7 @@ from . import register
 from ._base import OutcomeResult, OutcomeTool, ToolContext
 from ._surface_hints import tool_ref
 from .open_in_app import app_url_for
+from .strategy_get import study_ref
 
 
 def _local_workspaces() -> list[dict[str, Any]]:
@@ -45,6 +46,110 @@ def _local_workspaces() -> list[dict[str, Any]]:
             }
         )
     return out
+
+
+#: L2-51 (T22): how many signals the second read asks for. keel-api's list answers no total, so a full page reads
+#: "at least".
+SIGNALS_ASKED = 20
+
+
+def signals_held(client: Any, query: str | None) -> dict[str, Any] | None:
+    """L2-51 (T22), level 1 on: this account's signals the search leaves out. ``keel_strategy_search`` lists
+    ``kind=strategy`` (keel-api's default) and the screen list ``kind=screener``, so a signal the account made was
+    listed nowhere outside Research (W11 Sonnet). One more read, ``GET /v1/strategies?kind=signal`` with the same
+    words: ``{"words", "more"}`` naming the read that lists them, or None when it finds none or fails."""
+    from ._pagination import extract_paginated
+
+    params: dict[str, Any] = {"kind": "signal", "limit": SIGNALS_ASKED}
+    if query:
+        params["search"] = query
+    try:
+        items, next_cursor = extract_paginated(client.get("/v1/strategies", **params))
+    except Exception:  # noqa: BLE001 - an optional line: the search stands without it
+        return None
+    if not items:
+        return None
+    count = f"at least {len(items)}" if next_cursor else str(len(items))
+    matching = f" matching {query!r}" if query else ""
+    noun = "signal" if len(items) == 1 and not next_cursor else "signals"
+    return {
+        "words": (
+            f"This account also holds {count} {noun}{matching}, which this list leaves out: "
+            'keel_research_get(library="mine") lists them.'
+        ),
+        "more": [
+            {
+                "tool": "keel_research_get",
+                "args": {"library": "mine"},
+                "adds": "this account's signals",
+            }
+        ],
+    }
+
+
+def latest_run_of(item: dict[str, Any]) -> dict[str, Any] | None:
+    """Q-10636: a strategy's newest full-window backtest from the list's own fields (keel-api's ``headline_runs``,
+    already computed for every row): its run id, version, window and three headline numbers. None with no run."""
+    run_id = item.get("latest_backtest_id")
+    if not run_id:
+        return None
+    raw = item.get("latest_backtest_metrics")
+    metrics = raw if isinstance(raw, dict) else {}
+    drawdown = metrics.get("max_drawdown")
+    if isinstance(drawdown, (int, float)) and not isinstance(drawdown, bool) and drawdown > 0:
+        drawdown = -drawdown  # one sign for a fall, as every view states it
+    out = {
+        "run_id": run_id,
+        "version": item.get("latest_backtest_sequence"),
+        "start": str(item.get("latest_backtest_start_date") or "")[:10] or None,
+        "end": str(item.get("latest_backtest_end_date") or "")[:10] or None,
+        "sharpe": metrics.get("sharpe_ratio"),
+        "total_return_pct": metrics.get("total_return"),
+        "max_drawdown_pct": drawdown,
+    }
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def _paper_books_by_strategy(client: Any) -> dict[str, list[dict[str, Any]]]:
+    """Q-10636: the org's running paper books by strategy, from ONE read (``strategy_get.paper_books``'s), so a list
+    of strategies says which run on paper. ``{}`` where paper is not served or the read fails (the list stands)."""
+    from .strategy_get import paper_books
+
+    books, _error = paper_books(client, None)
+    by: dict[str, list[dict[str, Any]]] = {}
+    for book in books:
+        sid = book.pop("strategy_id", None)
+        if sid:
+            by.setdefault(sid, []).append(book)
+    return by
+
+
+def empty_search_next(query: str | None) -> dict[str, Any]:
+    """Q-10943: what an empty first page says and the call it names (level 1 on; nothing off, today's answer).
+
+    An empty ``results`` list read as "no such strategy" or as nothing at all (L4-C4: a new account's first search
+    answered ``results: []`` and no next step). A search with ``query`` matches names only, so the next call is the
+    same search without it; a search without one found an account that holds no strategy yet, so the next call is the
+    library, whose entries fork into the account ready to backtest."""
+    from ._handoff import answer_next_call
+
+    if query:
+        hint = (
+            f"No strategy name on this account contains {query!r}: the search matches names only, and without "
+            "`query` it lists every strategy."
+        )
+        nxt = answer_next_call("keel_strategy_search", {}, "Lists every strategy on this account.")
+    else:
+        hint = (
+            f"This account holds no strategy yet. {tool_ref('keel_library_list')} lists Keel's library, and "
+            f"{tool_ref('keel_library_fork')} copies an entry into the account, ready to backtest."
+        )
+        nxt = answer_next_call(
+            "keel_library_list", {}, "Keel's library entries, each one fork from a backtest."
+        )
+    if nxt is None:
+        return {}
+    return {"hint": hint, "next_call": nxt}
 
 
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
@@ -81,6 +186,9 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # so on the LISTED profile it is an internal identifier that says
     # nothing (Q-2268); the CLI keeps it.
     with_owner = not is_listed_profile()
+    # Q-10636 (L4-11q: ranking ten paper books took ten strategy reads): each row's newest backtest and its paper
+    # books, so one search answers "which of my running strategies tested weakest".
+    on_paper = _paper_books_by_strategy(client) if items_raw else {}
     results: list[dict[str, Any]] = []
     for it in items_raw:
         sid = it.get("strategy_id") or it.get("id")
@@ -89,6 +197,15 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             row["owner"] = it.get("owner") or it.get("org_id")
         row["hero_url"] = app_url_for("strategy", sid, ctx) if sid else None
         row["updated_at"] = it.get("updated_at")
+        # Q-8741: its current version as a study names it (a strategy only; absent for a screen or signal)
+        ref = study_ref(sid, it.get("current_sequence"), it.get("kind"))
+        if ref is not None:
+            row["study_ref"] = ref
+        latest = latest_run_of(it)
+        if latest is not None:
+            row["latest_run"] = latest
+        if on_paper.get(sid):
+            row["paper_books"] = on_paper[sid]
         results.append(row)
 
     # Merge local workspaces only on CLI when no remote filters specified.
@@ -105,6 +222,29 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     extra: dict[str, Any] = {"results": results}
     if next_cursor:
         extra["next_cursor"] = next_cursor
+    if not results and not cursor:
+        extra.update(empty_search_next(query))
+    if not cursor:
+        # Q-10634: the search is how a return visit often opens (10 of 40 day-2 sessions); the first page names the
+        # overview, which also carries the records kept with their reasons.
+        from ._handoff import left_off_call
+
+        left_off = left_off_call()
+        if left_off is not None:
+            extra["left_off"] = left_off
+    from ._toolsets import level1_on, research_served
+
+    if (
+        not next_cursor
+        and not cursor
+        and len(items_raw) < limit
+        and level1_on()
+        and research_served()
+    ):
+        # L2-51, level 1 on: a search that found fewer than it asked for says what signals it left out.
+        held = signals_held(client, query)
+        if held is not None:
+            extra.update(held)
 
     return OutcomeResult(
         run_id=None,
@@ -114,9 +254,19 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     )
 
 
+#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
+#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_STRATEGY_SEARCH = (
+    "Lists this account's strategies whose names contain a search, a page at a time; one in full is "
+    "`keel_strategy_get`. By `query`, `limit` and `cursor` (the prior result's `next_cursor`; none on "
+    "the last page). Rows: id, name, updated, newest run, paper books. Library entries are "
+    "`keel_library_list`; components are `keel_components_search`."
+)
+
 STRATEGY_SEARCH = register(
     OutcomeTool(
         name="keel_strategy_search",
+        listed_level1_description=_LISTED_LEVEL1_STRATEGY_SEARCH,
         required_action="strategy.read",
         cli_path=("strategy", "search"),
         toolset="read-only",
@@ -125,10 +275,11 @@ STRATEGY_SEARCH = register(
         # (iterate on an existing strategy, don't rewrite); system/chat/tool_usage.md:8
         # (state analysis — inspect the current pipeline before changing it).
         description=(
-            "Lists the org's strategies, the entry point for an existing one before "
+            "Lists this account's strategies, the entry point for an existing one before "
             "`keel_strategy_get`. It matches `query` (name substring) and pages with "
             "`limit` and `cursor` (the prior result's `next_cursor`; none on the "
-            "last page). Each result carries id, name and last-updated time. On "
+            "last page). Each result carries id, name, last-updated time, its newest "
+            "backtest (`latest_run`) and its paper books. On "
             "CLI (TTY) calls with no query, locally checked-out workspaces are "
             "included. Library entries are `keel_library_list`; components are "
             "`keel_components_search`."
@@ -138,7 +289,7 @@ STRATEGY_SEARCH = register(
         # The `next_cursor` clause (a user request, R-010) fits the 2026-09-23 listed
         # ceiling only because this description was tightened by as much as it added.
         listed_description=(
-            "Lists the org's strategies, the entry point for an existing one before "
+            "Lists this account's strategies, the entry point for an existing one before "
             "`keel_strategy_get`. It matches `query` (name substring) and pages with "
             "`limit` and `cursor` (the prior result's `next_cursor`; none on the "
             "last page). Each result carries id, name and last-updated time. "

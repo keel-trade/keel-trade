@@ -46,9 +46,9 @@ _OPERATOR_ONLY_MESSAGE = (
     "else — org role, plan tier and OAuth scope grant no access to it."
 )
 _OPERATOR_ONLY_SUGGESTION = (
-    "Do NOT retry and do NOT re-authenticate: no login scope adds operator "
-    "authority. Tell the user the account's halt state is visible to Keel "
-    "operators only, and ask a Keel operator if a deployment looks halted. "
+    "A retry or a new login returns the same refusal: no login scope adds "
+    "operator authority. The account's halt state is visible to Keel "
+    "operators only, who can say whether a deployment is halted. "
     "Bar-level outcomes that do not need this gate are on "
     "`keel_live_monitor` with view='executions'."
 )
@@ -91,7 +91,8 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
 
     return OutcomeResult(
         run_id=None,
-        hero_url=f"{ctx.app_url}/accounts/{account_id}",
+        # F-A1: the app has no per-account page (`/accounts/{id}` was a 404); the accounts page lists it.
+        hero_url=f"{ctx.app_url}/accounts",
         share_url=None,
         extra={"account_id": account_id, "execution_safety": safety},
     )

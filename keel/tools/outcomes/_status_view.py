@@ -18,6 +18,7 @@ is omitted, never invented (Q-1590).
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from ._base import election_key
@@ -31,8 +32,25 @@ __all__ = [
     "capabilities_for",
     "capability_line",
     "capability_phrase",
+    "served_org_name",
     "status_next",
 ]
+
+#: 3C-38: the name keel-api gives an org it provisions for a sign-up with no email: ``f"{name}'s Org"`` with
+#: ``name = f"User ({clerk_user_id})"`` (``libs/platform_auth/provisioning.py``, ``services/keel-api/src/routers/
+#: webhooks.py``, ``auth/providers/clerk.py``). It carries the auth provider's user id, which an agent relayed.
+_PROVISIONED_ORG_NAME = re.compile(r"User \(user_[A-Za-z0-9]+\)'s Org")
+#: What such an org is called in an answer.
+DEFAULT_ORG_LABEL = "your account"
+
+
+def served_org_name(name: Any) -> Any:
+    """The org name an answer serves: a provisioned default (:data:`_PROVISIONED_ORG_NAME`) reads
+    :data:`DEFAULT_ORG_LABEL`; a name the person chose, or none, is served as it is (3C-38)."""
+    if isinstance(name, str) and _PROVISIONED_ORG_NAME.fullmatch(name.strip()):
+        return DEFAULT_ORG_LABEL
+    return name
+
 
 #: Tools whose presence means live WRITES happen on this server.
 LIVE_WRITE_TOOLS = frozenset({"keel_live_deploy", "keel_live_control", "keel_live_update"})
@@ -105,6 +123,14 @@ def _line_3() -> dict[tuple[str, str, str], str]:
     }
 
 
+#: Line 3 of the CLI's status with level 1 on (3C-39): the CLI serves every command (`keel --help` lists them);
+#: the live ones act only as `keel live deploy` states (a confirmation, a live scope, arming on this machine).
+CLI_CAPABILITY_LINE = (
+    "This CLI: research, backtests, paper runs and live status; its live commands start, stop and update "
+    "strategies only with explicit confirmation, a live scope and this machine armed (keel arm)."
+)
+
+
 def capabilities_for(loaded: Any) -> dict[str, Any]:
     """`capabilities` from the loaded tool names — ONE source (spec 02 §2.5)."""
     names = set(loaded or [])
@@ -141,6 +167,13 @@ def _unit_block(entry: dict) -> dict[str, Any] | None:
         "used": entry.get("spent"),
         "remaining": remaining,
     }
+    current = entry.get("cap_current")
+    if isinstance(current, int) and not isinstance(current, bool):
+        # L2-50's check: a cap unit's `available` is the cap itself (platform_auth.entitlements' cap branch), so
+        # what is left is the cap less what runs, as keel_plan_usage reads it (`plan_status._cap_block`). It read
+        # "1 of 1 live strategies max left" with the one live strategy running.
+        block["used"] = current
+        block["remaining"] = max(0, limit - current)
     for key in ("period", "resets_at", "seconds_to_reset", "reserved", "first_week"):
         if entry.get(key) is not None:
             block[key] = entry[key]
@@ -166,6 +199,37 @@ def _fraction(block: dict) -> str:
     if isinstance(reserved, int) and not isinstance(reserved, bool) and reserved > 0:
         text += f" ({reserved:,} reserved by runs in flight)"
     return text
+
+
+def first_week_end_sentence(block: Any) -> str | None:
+    """``The first-week 20 end on Dec 24, leaving 20 until the reset.``: when the first-week backtests inside a count
+    end, said after that count (Q-10612). The v3 words "(20 plus your first-week 20); resets to 20 on Jan 16" name
+    the reset but not the earlier date the first-week part ends, so "40 until Jan 16" was read where it is 40 until
+    Dec 24, then 20.
+
+    ``None`` unless the block counts backtests with a first-week bonus inside it that ends by the reset
+    (``errors.first_week_bonus``: a bonus that runs past the reset keeps the pre-v3 clause, which names its date),
+    some of that bonus is left (a spent first week ends without changing the count), and ``ends_at`` parses.
+    ``leaving N until the reset`` only from the served ``then_remaining``; a fact, never an urgency word."""
+    from keel.errors import first_week_bonus, format_reset_date, quota_reset_instant
+
+    if not isinstance(block, dict) or block.get("unit") != "backtest_runs":
+        return None
+    granted = first_week_bonus(block)
+    first_week = block.get("first_week")
+    if granted is None or not isinstance(first_week, dict):
+        return None
+    left = first_week.get("remaining")
+    if not isinstance(left, int) or isinstance(left, bool) or left <= 0:
+        return None
+    ends = quota_reset_instant(first_week.get("ends_at"))
+    if ends is None:
+        return None
+    sentence = f"The first-week {granted:,} end on {format_reset_date(ends)}"
+    then = first_week.get("then_remaining")
+    if isinstance(then, int) and not isinstance(then, bool) and then >= 0:
+        sentence += f", leaving {then:,} until the reset"
+    return sentence + "."
 
 
 def quota_sentences(summary: Any) -> str | None:
@@ -214,6 +278,7 @@ def quota_sentences(summary: Any) -> str | None:
         when = key[1]
         reset = f"; they reset {format_reset_instant(when)}" if when else ""
         sentences.append(f"{head} left{quota_period_phrase(group[0])}{reset}.")
+        sentences += [t for t in (first_week_end_sentence(b) for b in group) if t]
     return " ".join(sentences) if sentences else None
 
 
@@ -281,8 +346,11 @@ def _anon_quota(anonymous: dict) -> str | None:
     return quota_sentences(summary)
 
 
-def build_status_view(body: dict, *, profile: str, url: str | None) -> dict[str, Any]:
-    """The status `view`: `{kind, size, markdown, object, at, seq}`."""
+def build_status_view(
+    body: dict, *, profile: str, url: str | None, cli: bool = False
+) -> dict[str, Any]:
+    """The status `view`: `{kind, size, markdown, object, at, seq}`. ``cli`` (3C-39, level 1 on the CLI): line 3
+    is :data:`CLI_CAPABILITY_LINE`, what the CLI does, never a server's line."""
     lines = [_header(body)]
     # claude.ai reads ONLY the text block, so a failed probe is a line, not
     # just a `structuredContent` field: without it a network blip read as a
@@ -305,9 +373,17 @@ def build_status_view(body: dict, *, profile: str, url: str | None) -> dict[str,
         entitlements_error = body.get("entitlements_error")
         if isinstance(entitlements_error, str) and entitlements_error.strip():
             lines.append(f"Quota could not be read: {entitlements_error.strip()}")
-    line_3 = capability_line(profile, body.get("capabilities") or {})
+    line_3 = (
+        CLI_CAPABILITY_LINE if cli else capability_line(profile, body.get("capabilities") or {})
+    )
     if line_3:
         lines.append(line_3)
+    # QD-102 step 2: on Claude only, Keel's plans page (`keel.plans_link`); every other client: no line.
+    from keel.plans_link import plan_read_line
+
+    plans = plan_read_line("keel_account_status")
+    if plans:
+        lines.append(plans)
     if url:
         lines.append(f"View in Keel: {url}")
     view: dict[str, Any] = {"kind": KIND_STATUS, "size": "receipt"}

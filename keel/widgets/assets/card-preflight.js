@@ -43,6 +43,24 @@
         : null;
   }
 
+  // The rule the server sized from, in words (Q-10061). keel-api serves
+  // `sizing_basis` as an object; `String(obj)` printed "[object Object]".
+  // Named by its rule, never its ids (Q-1630). A string basis (an older
+  // payload) keeps its old reading; an unknown rule says nothing.
+  var BASIS_WORDS = {
+    capital_guide_suggested_v1:
+      "Suggested minimum, from this version's backtest",
+    drawdown_conservative_v1: "Worst tested drawdown",
+  };
+
+  function basisWords(basis) {
+    if (!basis) return null;
+    if (typeof basis === "string") return basis.replace(/_/g, " ");
+    return typeof basis.rule === "string"
+      ? BASIS_WORDS[basis.rule] || null
+      : null;
+  }
+
   var lastEnv = null;
   var lastMode = null;
 
@@ -72,7 +90,17 @@
     var fees = asPct(preview.est_fees);
     var entries = [
       ["Sizing", F.price(sizing.sizing_usd, { dp: 0 })],
-      ["Expected DD", F.drawdownMoney(sizing.expected_drawdown_usd, { dp: 0 })],
+      // The worst tested drawdown at the suggested size: keel-api serves it
+      // as `sizing_basis.worst_case_loss_usd` (Q-10061: the tile was empty).
+      [
+        "Expected DD",
+        F.drawdownMoney(
+          sizing.expected_drawdown_usd != null
+            ? sizing.expected_drawdown_usd
+            : sizing.sizing_basis && sizing.sizing_basis.worst_case_loss_usd,
+          { dp: 0 },
+        ),
+      ],
       ["Est. cost", F.rate(sum(slip, fees), { dp: 2 })],
       ["Assets", F.count(raw.universe_size)],
       ["Est. slippage", F.rate(slip, { dp: 2 })],
@@ -99,11 +127,8 @@
     if (receipt) body.appendChild(receipt);
 
     var facts = [];
-    if (sizing.sizing_basis)
-      facts.push([
-        "Sizing basis",
-        String(sizing.sizing_basis).replace(/_/g, " "),
-      ]);
+    var basis = basisWords(sizing.sizing_basis);
+    if (basis) facts.push(["Sizing basis", basis]);
     if (raw.tranche_schedule_description)
       facts.push(["Tranches", raw.tranche_schedule_description]);
     if (facts.length) body.appendChild(H.kvTable(facts));

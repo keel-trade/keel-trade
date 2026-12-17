@@ -322,7 +322,9 @@ def test_the_card_states_both_pots_on_the_30_day_cycle(monkeypatch) -> None:
         "then_remaining": 25,
         "then_limit": 25,
     }
-    assert line.count("first-week") == 1
+    # Q-10612: the count names the first-week part once, and one fact says when it ends.
+    assert line.count("first-week") == 2
+    assert "The first-week 50 end on Nov 6, leaving 25 until the reset." in line, line
 
 
 def test_no_first_week_sentence_without_the_allowance(monkeypatch) -> None:

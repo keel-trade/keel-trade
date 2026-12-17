@@ -1,10 +1,10 @@
 ---
 name: overfit-check
 description: >
-  Probe whether a backtest result is robust or curve-fit: re-run the strategy
-  on disjoint windows and regimes the user agrees to, optionally perturb the
-  sensitive parameters, compare the runs once, and give one verdict (ROBUST /
-  MIXED / OVERFIT). Use when the user asks "is this real?", "is this
+  Probe whether a backtest result holds outside the window it was fitted on:
+  re-run the strategy on disjoint windows and regimes, optionally perturb the
+  sensitive parameters, compare the runs once, and report what held and what
+  moved against the person's own bar, with no grade. Use when the user asks "is this real?", "is this
   overfit?", "out-of-sample", "walk-forward", or asks for a robustness check;
   the check is most informative on an unusually strong in-sample result
   (Sharpe above 3.0, return above 500%). Not a substitute for the first
@@ -27,31 +27,32 @@ references:
 
 # Method
 
+<!-- level1: off -->
+
 ## Step 1 — Confirm the baseline
 
 The `strategy_id`, the baseline `run_id` (or run one on the default window),
 and its window. State the baseline Sharpe / return / max DD before probing.
 
-## Step 2 — Agree the out-of-sample windows
+## Step 2 — The out-of-sample windows
 
 The probe takes several runs — one backtest of the plan's backtest allowance
 each, plus wall-clock time. Before starting, say how many runs it needs and
-which windows, and start once the user agrees; they may drop or pick
-windows. Windows the user named are used as given. When the user asks for a
-default split, this one is relative to the baseline window:
+which windows. Windows the user named are used as given. Otherwise the
+default split is relative to the baseline window:
 
 - W1 in-sample — its first half;
 - W2 out-of-sample — its second half;
 - W3 held-out tail — the most recent 3 months;
 - W4 / W5 regimes — one high-vol stretch, one low-vol / chop stretch.
 
-Every window must cover the strategy's warm-up. For each agreed window:
+Every window must cover the strategy's warm-up. For each window:
 `keel_backtest_run(strategy_id=<id>, start_date=<start>, end_date=<end>)`; if still active,
 `keel_backtest_watch(backtest_id=<run_id>)`. When all are terminal,
 `keel_backtest_compare` once with every window's id — the table is the
 comparison view.
 
-## Step 3 — Parameter perturbation (only when the user asks for depth)
+## Step 3 — Parameter perturbation (depth: four more runs per parameter)
 
 Pick the 1–2 parameters that matter (a lookback, a threshold, a leverage
 cap — not a seed). Perturb ±20% and ±50% — four runs per parameter, stated
@@ -60,27 +61,27 @@ to a fitted parameter rather than an edge.
 
 ## Step 4 — Read stability
 
-- Sharpe spread across windows: max − min > 2.0 with any window negative is
-  fragile. Real edges degrade smoothly.
-- Sign of returns: one negative disjoint window is a yellow flag; two are red.
-- Parameter sensitivity: robust to ±20% or it is not an edge.
+- Sharpe spread across windows: max − min, and how many windows are
+  negative. A real edge tends to degrade smoothly; a wide spread with a
+  negative window is the shape a fit to one period leaves.
+- Sign of returns: how many disjoint windows lost money.
+- Parameter sensitivity: the Sharpe at ±20% and ±50% beside the base.
 
-## Step 5 — Verdict
+## Step 5 — The read
 
-- **ROBUST** — stable Sharpe, positive across regimes, parameters not
-  razor-thin.
-- **MIXED** — some windows weak, thesis holds in most; a candidate for
-  further out-of-sample testing.
-- **OVERFIT** — variance too high, negative OOS, or razor-thin parameters.
-
-One sentence, then the windows / perturbations that drove it.
+Keel measures and the person sets the bar: each number is read against the
+bar they stated (for example "a Sharpe above 1 in every window"), and without
+one the numbers stand alone. No grade is given. One sentence names what held
+and what moved (for example "Sharpe 1.4 to 2.1 across four windows, none
+negative; ±20% on the lookback keeps it above 1.2"), then the windows and
+perturbations behind it.
 
 # Decision points
 
 - Disjoint is not cherry-picked: never place the OOS window on a known good
   period.
 - An average across windows hides a −3.0 window; read every row.
-- A ROBUST verdict is necessary, not sufficient — it describes historical
+- A stable read is necessary, not sufficient — it describes historical
   windows only.
 - A fragile result is answered with robustness, not with less exposure: a
   trend filter, sizing, or a regime gate, rather than removing exposure to
@@ -88,13 +89,13 @@ One sentence, then the windows / perturbations that drove it.
 
 # Output shape
 
-1. The verdict sentence.
+1. The read: what held and what moved, in one sentence.
 2. The comparison `view` (all windows) — explained, not repeated, where the
    host draws it.
 3. The perturbation comparison, if run.
 4. Two bullets of interpretation.
-5. What the verdict implies: further out-of-sample testing / iterate further
-   / discard.
+5. What the numbers leave open: more out-of-sample windows, an iteration on
+   the parameter that moved, or a different idea; the choice is the person's.
 
 # When NOT to use
 
@@ -107,3 +108,4 @@ One sentence, then the windows / perturbations that drove it.
 1. "Is this 3.5 Sharpe real, or am I overfitting?"
 2. "Run an out-of-sample check on str_K9p2Lz."
 3. "Walk-forward this strategy across the last year."
+<!-- /level1 -->

@@ -12,13 +12,20 @@ Per `projects/agent-v2/03-ideal-experience-spec.md` §4 + §12 + §13:
 
 from __future__ import annotations
 
+import functools
 import itertools
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Callable, Literal
 
-from ._toolsets import with_paper_toolset
+from ._toolsets import (
+    LEVEL1_INPUT_KEY,
+    Level1,
+    declare_level1,
+    known_level1_capability,
+    with_paper_toolset,
+)
 
 
 Toolset = Literal[
@@ -40,6 +47,18 @@ RateTierName = Literal["read", "mutation", "backtest", "live"]
 RATE_TIERS: frozenset[str] = frozenset({"read", "mutation", "backtest", "live"})
 
 
+def _default_app_url() -> str:
+    """The context's app origin when none is named (3C-34). Local surfaces (the CLI, ``keel mcp serve``): the
+    configured API's app twin, ``KEEL_APP_URL`` first (``keel.config.configured_app_origin``), so a CLI or local
+    server pointed at staging links staging, where this default linked production; the production API, or no
+    configuration, reads today's host. A hosted server keeps today's default: its adapter names ``KEEL_APP_URL``,
+    which its settings require, on every context it makes."""
+    from keel.config import DEFAULT_APP_URL, configured_app_origin
+    from keel.hosting import is_hosted
+
+    return DEFAULT_APP_URL if is_hosted() else configured_app_origin()
+
+
 @dataclass
 class ToolContext:
     """Per-call context passed to every outcome handler.
@@ -54,7 +73,7 @@ class ToolContext:
     is_tty: bool = False
     toolsets: frozenset[str] = field(default_factory=frozenset)
     dry_run: bool = False
-    app_url: str = "https://app.usekeel.io"
+    app_url: str = field(default_factory=_default_app_url)
     share_url_root: str = "https://usekeel.io/share"
 
     def get_client(self):
@@ -205,24 +224,24 @@ LISTED_SCHEMA_OMISSIONS: dict[str, frozenset[str]] = {
 #: research tools fit inside 15,000 / 17,000 characters.
 LISTED_RESEARCH_COPY: dict[str, str] = {
     "keel_screener_run": (
-        "Use when the user asks which coins rank highest or lowest now; not for a strategy "
-        "backtest (keel_backtest_run). Runs a screen by strategy_id or unsaved source and "
-        "returns its ranked outputs at the last closed bar."
+        "Ranks coins now: runs a screen by id or unsaved source and returns its ranked outputs "
+        "at the last closed bar. Use when the user asks which coins rank highest or lowest "
+        "now; not for a strategy backtest (keel_backtest_run)."
     ),
     "keel_screener_view": (
-        "Use when the user asks to see a screen's latest results; not for running it "
-        "(keel_screener_run). Reads the newest completed run, or one in flight; "
-        "include_view_source returns the view for keel_screener_view_set."
+        "Reads a screen's latest results, from its newest completed run or one in flight; "
+        "include_view_source returns the view for keel_screener_view_set. Use when the user "
+        "asks to see them; not for running it (keel_screener_run)."
     ),
     "keel_screener_view_set": (
-        "Use when the user asks to change how a screen shows its outputs (a filter, sort, "
-        "title or top-N); not for what it computes (keel_strategy_compose). Saves the whole "
-        "view as a new revision; needs expected_revision."
+        "Changes how a screen shows its outputs (a filter, sort, title or top-N) and saves the "
+        "whole view as a new revision; needs expected_revision. Use when the user asks for "
+        "that; not for what it computes (keel_strategy_compose)."
     ),
     "keel_screener_list": (
-        "Use when the user asks which screens they have, follow, or Keel offers; not for "
-        "running one (keel_screener_run). Lists the user's screens with the strategy_id the "
-        "other screen tools take, and the total count."
+        "Lists the user's screens, those they follow and Keel's, with the strategy_id the other "
+        "screen tools take and the total count. Use when the user asks which screens there are; "
+        "not for running one (keel_screener_run)."
     ),
     # WL-AG-06: every research answer's fallback call is keel_app_link, so with Research served it names studies.
     "keel_app_link": (
@@ -249,6 +268,51 @@ LISTED_RESEARCH_COPY: dict[str, str] = {
 LISTED_REQUIRED_ADDITIONS: dict[str, dict[str, str]] = {
     "keel_strategy_compose": {"source": "source_file"},
 }
+
+#: Level 1 (round 3b item 9, RW-20): a :data:`LISTED_REQUIRED_ADDITIONS`
+#: parameter that level 1 inputs stand in for, for a caller served the hosted
+#: connector's NEW definitions. A save of settings (`settings`, `settings_from`,
+#: `base`, `addresses_from`, `built_from`: `strategy_compose.VARIATION_INPUTS`)
+#: resends no source, and the handler refuses `source` beside them, so a
+#: required `source` refused every such save on hosted. For that caller the
+#: listed schema does not require `source` while it publishes the stand-ins
+#: (:func:`level1_schema_view`), and a call is held to `source` only when it
+#: gave none of them (:func:`listed_required_now`); a call with neither is
+#: refused by the handler as today (`strategy_compose._read_source`). Every
+#: other caller is served the reviewed schema, `source` required, byte for
+#: byte. Not yet confirmed by the founder (triage D1): drop this row to undo.
+#:
+#: Round 3d item 3D-13 (walks a1, a2, b1): compare's `members` stands in for
+#: `backtest_ids` (`backtest_compare.level1_compare_schema` already publishes
+#: that to a NEW caller); the hosted server's per-call check, built once with
+#: the reviewed schema, refused `members` alone. Same rule: a NEW caller on
+#: the listed profile only.
+LISTED_REQUIRED_UNLESS_LEVEL1: dict[str, dict[str, tuple[str, ...]]] = {
+    "keel_strategy_compose": {
+        "source": ("settings", "settings_from", "base", "addresses_from", "built_from")
+    },
+    "keel_backtest_compare": {"backtest_ids": ("members",)},
+}
+
+
+def listed_required_now(tool_name: str, required: Any, args: dict) -> set[str]:
+    """The parameters one call must carry: ``required`` (the schema the server
+    built), less each :data:`LISTED_REQUIRED_UNLESS_LEVEL1` parameter whose
+    stand-in this call gave, on the listed profile, for a caller served the new
+    definitions. Everyone else: ``required`` as it is. A stand-in the service
+    does not support is then refused by :func:`level1_guard`, in its own words."""
+    out = set(required or ())
+    rows = LISTED_REQUIRED_UNLESS_LEVEL1.get(tool_name)
+    if not rows or not out:
+        return out
+    from ._toolsets import is_listed_profile, level1_state
+
+    if not is_listed_profile() or not level1_state().hosted_new:
+        return out
+    given = {
+        name for name, value in (args or {}).items() if value is not None and value is not False
+    }
+    return {name for name in out if not (name in rows and given & set(rows[name]))}
 
 
 #: Enum VALUES the listed schema spells differently (Q-2080, 2026-10-01):
@@ -327,6 +391,301 @@ def listed_schema(
         if isinstance(prop.get("enum"), list):
             prop["enum"] = listed_enum(tool_name, param, prop["enum"])
     return out
+
+
+# ── Level 1 inputs (quant-direction-and-plans build plan §3; lane D1) ─────
+#
+# A new input on any tool is declared ON its property, in the tool's own
+# schema: ``"x-level1": "<capability>"``. It is then published (a CLI flag in
+# ``--help``, a property of the MCP ``inputSchema``) only while the caller's
+# ``/v1/me`` block lists that capability, and on the hosted connector only for
+# a caller whose block also says ``hosted_definitions: "new"``. Off, the
+# property is gone and the schema is today's, byte for byte. The marker is
+# never published. A call that carries the input while the service does not
+# support it is refused before the handler runs (:func:`level1_guard`):
+# four keel-api route families drop an input they do not know without a word,
+# so "send it and hope" would run the plain thing under the new label.
+
+
+def level1_inputs(schema: dict) -> dict[str, str]:
+    """``{input name: capability}`` for every level 1 input ``schema`` declares
+    (top-level properties carrying :data:`LEVEL1_INPUT_KEY`)."""
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    if not isinstance(properties, dict):
+        return {}
+    return {
+        name: spec[LEVEL1_INPUT_KEY]
+        for name, spec in properties.items()
+        if isinstance(spec, dict) and LEVEL1_INPUT_KEY in spec
+    }
+
+
+def _nested_level1_marker(node: Any, path: str = "") -> str | None:
+    """The path of the first :data:`LEVEL1_INPUT_KEY` below the top-level properties, or None."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            here = f"{path}.{key}" if path else str(key)
+            if key == LEVEL1_INPUT_KEY:
+                return path or key
+            found = _nested_level1_marker(value, here)
+            if found is not None:
+                return found
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            found = _nested_level1_marker(value, f"{path}[{i}]")
+            if found is not None:
+                return found
+    return None
+
+
+def check_level1_inputs(tool_name: str, schema: dict) -> None:
+    """Refuse a level 1 input declared in a way the adapters cannot hold dark:
+    an unknown capability, a required input, one with a ``default`` (omitted
+    must mean exactly today's call), or a marker below the top level."""
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    if not isinstance(properties, dict):
+        return
+    required = set(schema.get("required") or [])
+    for name, spec in properties.items():
+        if not isinstance(spec, dict):
+            continue
+        where = f"OutcomeTool {tool_name!r} input {name!r}"
+        if LEVEL1_INPUT_KEY in spec:
+            known_level1_capability(spec[LEVEL1_INPUT_KEY], where=where)
+            if name in required:
+                raise ValueError(f"{where}: a level 1 input is never required.")
+            if "default" in spec:
+                raise ValueError(f"{where}: a level 1 input declares no default.")
+        nested = _nested_level1_marker({k: v for k, v in spec.items() if k != LEVEL1_INPUT_KEY})
+        if nested is not None:
+            raise ValueError(
+                f"{where}: {LEVEL1_INPUT_KEY!r} at {nested!r} is below the top level. Only a "
+                "top-level input can be a level 1 input (hand lane D1 the case)."
+            )
+
+
+def without_level1_inputs(schema: dict) -> dict:
+    """``schema`` with every level 1 input removed: today's schema. The same
+    object when it declares none."""
+    return level1_schema_view(schema, supported=lambda _capability: False)
+
+
+def level1_schema_view(
+    schema: dict,
+    *,
+    listed: bool = False,
+    supported: Callable[[str], bool] | None = None,
+    tool_name: str | None = None,
+) -> dict:
+    """``schema`` as this caller is served it: each level 1 input kept (its
+    marker stripped) only while its capability is supported, and under
+    ``listed`` only while the caller is also served the hosted connector's new
+    definitions. A schema that declares none is returned as the same object,
+    so no existing tool's published schema can move.
+
+    With ``tool_name`` under ``listed``, a :data:`LISTED_REQUIRED_UNLESS_LEVEL1`
+    parameter leaves ``required`` while any of its stand-ins is kept (round 3b
+    item 9); ``required`` is dropped when that empties it.
+
+    ``supported`` overrides the caller's state (a generator that wants
+    today's schema, a test)."""
+    marked = level1_inputs(schema)
+    if not marked:
+        return schema
+    if supported is None:
+        from ._toolsets import level1_state
+
+        state = level1_state()
+        published = not listed or state.hosted_new
+        kept = {
+            name for name, capability in marked.items() if published and state.supports(capability)
+        }
+    else:
+        kept = {name for name, capability in marked.items() if supported(capability)}
+    properties = {
+        name: ({k: v for k, v in spec.items() if k != LEVEL1_INPUT_KEY} if name in marked else spec)
+        for name, spec in schema["properties"].items()
+        if name not in marked or name in kept
+    }
+    out = {**schema, "properties": properties}
+    rows = LISTED_REQUIRED_UNLESS_LEVEL1.get(tool_name or "") if listed else None
+    if rows and isinstance(schema.get("required"), list):
+        relieved = {name for name, stand_ins in rows.items() if kept & set(stand_ins)}
+        required = [name for name in schema["required"] if name not in relieved]
+        if required != schema["required"]:
+            out = {
+                k: (required if k == "required" else v)
+                for k, v in out.items()
+                if k != "required" or required
+            }
+    return out
+
+
+def level1_given(schema: dict, args: dict) -> dict:
+    """The level 1 inputs of ``schema`` the caller gave, ``{name: value}``.
+
+    For a handler: by the time it runs, :func:`level1_guard` has refused any
+    level 1 input the service does not support, so everything this returns may
+    be sent, and is what :func:`require_applied` then checks the echo for.
+    ``None`` and ``false`` are "not given" (the CLI hands an absent boolean
+    flag as ``false``), so an omitted input is never sent."""
+    return {
+        name: args[name]
+        for name in level1_inputs(schema)
+        if args.get(name) is not None and args[name] is not False
+    }
+
+
+def level1_tool_refusal(tool_name: str) -> Exception:
+    """A level 1 tool called for an account level 1 is not on for (a host
+    holding an older catalogue): refused here, so the caller never reads
+    keel-api's bare 404 for a route that account does not have."""
+    from keel.errors import KeelError
+
+    err = KeelError(
+        f"{tool_name} is not available for this account yet; nothing was run.",
+        error_code="tool_not_found",
+        exit_code=3,
+        suggestion="A tool this account's tool list carries. Refresh the tool list.",
+    )
+    err.detail = {"reason": "level1_off", "tool": tool_name}
+    return err
+
+
+def level1_input_refusal(
+    tool_name: str, names: list[str], capabilities: dict[str, str]
+) -> Exception:
+    """A level 1 input the service does not support for this account, refused
+    before any request (never sent in the hope that the service honours it)."""
+    from keel.errors import UsageError
+
+    said = ", ".join(f"`{n}`" for n in names)
+    verb = "is" if len(names) == 1 else "are"
+    err = UsageError(
+        f"{said} {verb} not supported by this Keel service for this account yet; "
+        "nothing was sent and nothing was run.",
+        suggestion=f"Re-call {tool_name} without {said}.",
+        input={n: None for n in names},
+    )
+    err.detail = {
+        "reason": "level1_input_unsupported",
+        "inputs": list(names),
+        "capabilities": sorted({capabilities[n] for n in names}),
+    }
+    return err
+
+
+def level1_guard(tool: OutcomeTool, handler: Callable) -> Callable:
+    """``handler`` behind the level 1 switch, wherever it is invoked (CLI, MCP
+    or a direct call). A tool with no level 1 declaration and no level 1 input
+    gets ``handler`` back untouched. Idempotent.
+
+    * A level 1 tool refuses while level 1 is off for this caller.
+    * A level 1 input given while its capability is not supported refuses.
+      ``false`` is "not given": it is dropped instead.
+
+    So a handler never sees a level 1 input its service does not support."""
+    declared = tool.level1
+    inputs = level1_inputs(tool.input_schema)
+    if (declared is None and not inputs) or getattr(handler, "__keel_level1_guarded__", False):
+        return handler
+
+    @functools.wraps(handler)
+    def guarded(args: dict, ctx: Any) -> Any:
+        from ._toolsets import level1_state
+
+        state = level1_state()
+        if declared is not None and not state.supports(declared.capability):
+            raise level1_tool_refusal(tool.name)
+        if inputs and isinstance(args, dict):
+            unsupported = [
+                name
+                for name, capability in inputs.items()
+                if args.get(name) is not None and not state.supports(capability)
+            ]
+            refused = sorted(name for name in unsupported if args[name] is not False)
+            if refused:
+                raise level1_input_refusal(tool.name, refused, inputs)
+            if unsupported:
+                args = {k: v for k, v in args.items() if k not in unsupported}
+        return handler(args, ctx)
+
+    guarded.__keel_level1_guarded__ = True  # type: ignore[attr-defined]
+    return guarded
+
+
+def require_applied(tool_name: str, sent: dict, applied: object, *, exact: bool = False) -> None:
+    """Check the service's echo of the level 1 inputs it applied.
+
+    ``sent`` is what the handler sent (:func:`level1_given`); ``applied`` is
+    the service's own statement of what it applied, ``{input name: value as
+    applied}``. Every name sent must be a key of it; with ``exact`` the values
+    must be equal too. A miss raises: the service accepted the call and did
+    not confirm the input, so the result must not be read as if it had.
+    Nothing sent checks nothing, so an existing call is untouched."""
+    if not sent:
+        return
+    echoed = applied if isinstance(applied, dict) else {}
+    missing = sorted(
+        name
+        for name, value in sent.items()
+        if name not in echoed or (exact and echoed[name] != value)
+    )
+    if not missing:
+        return
+    from keel.errors import KeelError
+
+    said = ", ".join(f"`{n}`" for n in missing)
+    err = KeelError(
+        f"Keel accepted the {tool_name} call but did not confirm it applied {said}, so this "
+        "result does not show that it did.",
+        error_code="unexpected_response",
+        suggestion=f"Re-call {tool_name} without {said}, or try again later.",
+    )
+    err.detail = {"reason": "level1_not_applied", "inputs": missing}
+    raise err
+
+
+def check_listed_level1_edits(tool_name: str, value: object) -> None:
+    """Refuse, at import, a ``listed_level1_description`` that is neither a
+    text nor a non-empty tuple of ``(old, new)`` text pairs with ``old``
+    non-empty and different from ``new``."""
+    if value is None or isinstance(value, str):
+        return
+    pairs = value if isinstance(value, tuple) else ()
+    if not pairs or not all(
+        isinstance(p, tuple)
+        and len(p) == 2
+        and all(isinstance(s, str) for s in p)
+        and p[0]
+        and p[0] != p[1]
+        for p in pairs
+    ):
+        raise ValueError(
+            f"OutcomeTool {tool_name!r}: listed_level1_description is a text or a tuple of "
+            f"(old, new) text pairs, got {value!r}"
+        )
+
+
+def listed_level1_text(tool: OutcomeTool, reviewed: str) -> str:
+    """``tool``'s hosted description for a caller served the new definitions
+    (QD-85). ``reviewed`` is the copy this caller's host would be served
+    today. A whole text replaces it; edits apply each ``(old, new)`` whose
+    ``old`` occurs in ``reviewed`` (an edit written for another host's copy
+    does not occur in this one). An ``old`` that occurs more than once
+    raises rather than guessing which to change."""
+    value = tool.listed_level1_description
+    if value is None:
+        return reviewed
+    if isinstance(value, str):
+        return value
+    text = reviewed
+    for old, new in value:
+        count = text.count(old)
+        if count > 1:
+            raise ValueError(f"{tool.name}: a level 1 edit's text occurs {count} times: {old!r}")
+        text = text.replace(old, new)
+    return text
 
 
 @dataclass(frozen=True)
@@ -413,10 +772,39 @@ class OutcomeTool:
     # §2b): the agent reaches the same outcome through another tool, so the
     # tool list stays short. The inverse of `mcp_only`.
     cli_only: bool = False
+    # ── Level 1 (quant-direction-and-plans build plan §3; lane D1) ──
+    # A tool that exists only while level 1 is on for the caller (its
+    # `/v1/me` block, `_toolsets.level1_state()`), and lists the declared
+    # capability. `Level1(local_only=True)` is the marker for a tool that is
+    # never on the hosted connector. A level 1 INPUT is declared on its
+    # property instead (`"x-level1": "<capability>"`, `level1_inputs`).
+    level1: Level1 | None = None
+    # An EXISTING tool's description while level 1 is on: published by the
+    # CLI and the local server (`level1_description`) and, on the listed
+    # profile, only to a caller whose block says `hosted_definitions: "new"`
+    # (`listed_level1_description`). Unset or off, the tool publishes exactly
+    # what it publishes today. The hosted copy is a whole text, or, for a tool
+    # whose reviewed listed copy differs by host (paper, screens, Research),
+    # `(old, new)` edits applied to the copy that host is served
+    # (`listed_level1_text`; QD-85).
+    level1_description: str | None = None
+    listed_level1_description: str | tuple[tuple[str, str], ...] | None = None
 
     def __post_init__(self) -> None:
         self._resolve_rate_tier()
         object.__setattr__(self, "input_schema", normalize_input_schema(self.input_schema))
+        for variant in (
+            self.input_schema,
+            self.listed_input_schema,
+            self.paper_input_schema,
+            self.listed_paper_input_schema,
+            self.listed_screens_input_schema,
+        ):
+            if variant is not None:
+                check_level1_inputs(self.name, variant)
+        if self.level1 is not None:
+            declare_level1(self.name, self.level1)
+        check_listed_level1_edits(self.name, self.listed_level1_description)
         if self.listed_input_schema is not None:
             object.__setattr__(
                 self,
@@ -448,11 +836,16 @@ class OutcomeTool:
         from ._declared_bounds import wrap_handler
 
         object.__setattr__(self, "handler", wrap_handler(self, self.handler))
+        # Level 1 (lane D1): a level 1 tool, or a tool with a level 1 input,
+        # refuses before its handler runs while the caller's service does not
+        # support it. Every other tool's handler is untouched.
+        object.__setattr__(self, "handler", level1_guard(self, self.handler))
 
     @property
     def hostable(self) -> bool:
         """Whether a hosted MCP server can ever serve this tool."""
-        return not (self.local_only or self.cli_only)
+        level1_local = self.level1 is not None and self.level1.local_only
+        return not (self.local_only or self.cli_only or level1_local)
 
     def _resolve_rate_tier(self) -> None:
         """One owner for the rate tier (Q-6789): no default for a write."""

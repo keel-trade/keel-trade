@@ -320,8 +320,13 @@ def test_a_plan_says_the_plain_lock_once_for_every_step_it_locks() -> None:
 
 def test_a_map_over_the_bound_says_its_size_once() -> None:
     """J6 w14 (a 6×6 map on a 25-setting account): the size was said on each of three Steps parts, then as the
-    TOO_MANY_BACKTESTS issue, then as the wall. SEED (run, then reversed): ``walled`` false -> the size returns to the
-    Steps line and the issue line (this reds); control: with no wall, each step keeps its served words."""
+    TOO_MANY_BACKTESTS issue, then as the wall. It is said once, by the wall.
+
+    Since Q-8790 (research spec 14 §3.3 "Not on this plan", §3.6) a plan behind a wall leads with the served wall,
+    then one line for the plan Keel worked out, and carries no Steps line at all; until then this test pinned
+    "Steps (2): Every setting: too many settings (below) · …" under the plan's own lines. Its point is unchanged.
+    SEED (2026-12-03, by edit in ``plan_text``'s walled branch, reversed by the same edit): the wall appended a
+    second time -> the count reds (2 != 1); control: with no wall served, each step keeps its served words."""
     size = "This map has 36 settings; the most this account's plan can run is 25. Narrow an axis."
     reads = "Before and after the split: the map it reads has 36 settings; the most this account's plan can run is 25."
     plan = {
@@ -341,12 +346,16 @@ def test_a_map_over_the_bound_says_its_size_once() -> None:
         "run_allowed": False,
     }  # fmt: skip
     text = rv.plan_text(plan)
+    lines = text.splitlines()
     assert text.count("36 settings") == 1, text  # the wall alone
+    assert lines[0] == f"{size} Pro includes more.", text  # and it leads
+    assert not any(line.startswith("Steps (") for line in lines), text  # no step line repeats it
     assert (
-        "Steps (2): Every setting: too many settings (below) · Before and after the split: too many"
-        in text
-    )
+        "Planned, not run here: Map a strategy's settings · momentum v3 v1 · 14 runs, 25 reused"
+        in lines
+    ), text
     unwalled = rv.plan_text({**plan, "words": {"work": "14 runs, 25 reused"}})
+    assert any(line.startswith("Steps (2): ") for line in unwalled.splitlines()), unwalled
     assert (
         size.rstrip(".") in unwalled and reads.rstrip(".") in unwalled
     )  # control: their own words

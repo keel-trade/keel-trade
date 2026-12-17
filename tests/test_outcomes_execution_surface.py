@@ -206,8 +206,10 @@ def test_accounts_safety_403_is_truthful_and_never_suggests_re_login():
     err = excinfo.value
     assert err.error_code == "operator_only"
     assert "operator-only" in str(err)
-    assert "re-authenticate" in err.suggestion
-    assert "Do NOT retry" in err.suggestion
+    # FR1 (Q-9710, QD-103): the refusal states the fact instead of directing the agent; a retry and a new login
+    # are named as returning the same refusal, so nothing in it reads as "re-login with a wider scope".
+    assert "A retry or a new login returns the same refusal" in err.suggestion
+    assert "no login scope adds operator authority" in err.suggestion
     # The server's own denial stays inspectable rather than being swallowed.
     assert "allowlisted platform or on-call operator" in err.input["server_denial"]
     assert err.__cause__ is generic
@@ -337,24 +339,6 @@ _EXECUTIONS_PAYLOAD = [
 ]
 
 
-def _envelope_block(output: str, key: str) -> str:
-    """The lines the human envelope printed under one top-level key.
-
-    A block ends at the next column-0 `key:` line — that is exactly how
-    `_cli_adapter._render` lays the envelope out, so this reads the real
-    boundary rather than guessing at which sibling key comes next.
-    """
-    lines = output.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"{key}:"))
-    block = []
-    for line in lines[start + 1 :]:
-        if line and not line[0].isspace() and re.match(r"^[a-z_]+:", line):
-            break
-        block.append(line)
-    assert block, f"envelope key {key!r} printed no block"
-    return "\n".join(block)
-
-
 def test_cli_executions_human_output_carries_no_raw_json():
     """The end-to-end shape of the Q-0913 fix on the command line."""
     from keel.cli.main import cli
@@ -375,13 +359,11 @@ def test_cli_executions_human_output_carries_no_raw_json():
         )
 
     assert result.exit_code == 0, result.output
-    # Scope to the timeline block. The envelope's `freshness` metadata is
-    # an unregistered field and keeps this surface's long-standing
-    # indented-JSON fallback on purpose — the finding is about the
-    # EXECUTION fields, and narrowing here keeps the assertion honest
-    # about what changed.
-    assert "\ndata:\n" in result.output, result.output
-    rows = _envelope_block(result.output, "data")
+    # F184 (lane R10B, Q-9892): the executions view is a person view, the timeline its body (``keel.output``'s
+    # execution rows, Q-0913's renderer); the `freshness` metadata now prints as its note, so nothing in the whole
+    # output is JSON. It was scoped to the `data:` block of the field dump before.
+    rows = result.output
+    assert "1 run, each an evaluation and its orders:" in rows, rows
     assert '{"' not in rows, rows
     assert '": ' not in rows, rows
     assert "11 sessions" in rows

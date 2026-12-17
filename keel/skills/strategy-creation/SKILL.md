@@ -3,8 +3,8 @@ name: strategy-creation
 description: >
   Author a new Keel strategy from a natural-language thesis: fix path, universe
   and polarity; search every concept; batch-verify component types; draft the
-  declarations and one Pipeline; dry-run until clean; save; and, when the user
-  wants one, backtest and read the result. Use when the user says "create / build / make me a strategy",
+  declarations and one Pipeline; dry-run until clean; save; backtest and read
+  the result. Use when the user says "create / build / make me a strategy",
   "new strategy that ...", or describes a trading idea and wants it
   implemented. Not for editing an existing strategy (strategy-fork-and-iterate)
   or for looking up one component (component-discovery).
@@ -58,13 +58,61 @@ references:
   - step: 5
     topic: tool_usage
     why: "pipeline completeness: a backtest refuses a pipeline that does not end in weights, and names the missing step"
+level1:
+  description: >
+    Write a Keel strategy or signal in the DSL from what the person describes:
+    find the parts, read their contracts, compose a rule no single component
+    does, dry-run until clean, save. Use when someone asks to build, make, write
+    or code a strategy, a trading system, a set of rules or a signal ("rank the
+    coins on momentum, long the top two, short the bottom two, only trade when
+    BTC is trending up", "put momentum on one scale at a few speeds", "long when
+    price dips under yesterday's low and comes back"), brings rules from another
+    platform to rebuild in Keel, or asks to change the rules of a strategy they
+    saved. Not for a ranking of coins now (screen-creation) or for reading a
+    backtest (backtest-and-analyze).
+  references:
+    - step: 1
+      topic: strategy_paths
+      why: "the four paths and the chain each one takes"
+    - step: 2
+      topic: composition_patterns
+      why: "worked compositions for rules no single component does, and what cannot be composed"
+    - step: 2
+      topic: entry_exit_patterns
+      why: "the position layer: entries, exits, stops, targets, scale-outs and gates"
+    - step: 2
+      topic: rank_select_patterns
+      why: "rank-and-select with its hold and its dense terminal weights"
+    - step: 2
+      topic: strategy_patterns
+      why: "pattern snippets: pairs, beta hedge, DCA, regime"
+    - step: 2
+      topic: data_loading
+      why: "every loader and clock shape: carry, own-clock smoothing, two price clocks"
+    - step: 4
+      topic: dsl_syntax
+      why: "the declarations, branches, Store / Load and factory syntax"
+    - step: 4
+      topic: composition_mechanics
+      why: "branch isolation, the two mask systems, slot-reading components"
+    - step: 4
+      topic: universe_selection
+      why: "Universe modes, criteria and groups"
+    - step: 5
+      topic: "rule:<CODE>"
+      why: "the lesson behind a validation issue code the dry run returns"
+    - step: 5
+      topic: mistakes
+      why: "structural mistakes no validator code catches yet"
 ---
 
 # Method
 
+<!-- level1: off -->
+
 The whole construction, in order: read the thesis → name its concepts →
 discover the components → mock the typed chain → draft from the skeleton →
-dry-run, reading each issue's fix → save → backtest when the user wants one
+dry-run, reading each issue's fix → save → backtest
 → read the result and reason about why.
 
 ## Step 1 — Read the thesis; settle three decisions before any tool call
@@ -72,23 +120,26 @@ dry-run, reading each issue's fix → save → backtest when the user wants one
 1. **Path.** Continuous forecast (Path 1), discrete entry/exit (Path 2),
    rank-and-select (Path 3), direct allocation (Path 4). "buy when / sell when /
    entry / exit / crosses" → discrete; "rank / weight / tilt / score /
-   forecast" → continuous. Architecture ambiguity → ask ONE question.
+   forecast" → continuous. The path sets the architecture, and the request is
+   its only source.
 2. **Universe — choose the asset set.** Assets the user named →
    `Universe(mode="manual", symbols=[...])`. A scope they described (liquid
    majors, a sector) → a criteria universe: `Universe(mode="top_volume",
 top_n=30, market="perp")`, the convention, or `mode="category"`. No hint
-   of scope at all → ask which assets, offering the top_volume convention.
+   of scope at all → the top_volume convention is the default, and the asset
+   set changes every result.
    Never write `resolved=`; the save resolves criteria and bakes the list.
    "HL perps" is `market="perp"`. Nothing injects a Universe: without one the
    strategy fails validation (`MISSING_UNIVERSE`).
 3. **Polarity.** Trend-following unless the user says fade / overbought /
    oversold / reversal / contrarian / mean reversion.
 
-Clock: `1d` unless the user names one. An unsupported timeframe is offered as
-the nearest supported value and changed only with consent — never silently.
+Clock: `1d` unless the user names one. An unsupported timeframe has a nearest
+supported value, a coarser test of the idea, and the answer names the change —
+never silently.
 
-Match complexity to specificity: vague → one question, then the simplest
-viable version; detailed ("EWMAC 2/8 with FDM and vol sizing") → exactly as
+Match complexity to specificity: vague → the simplest viable version on the
+defaults, said; detailed ("EWMAC 2/8 with FDM and vol sizing") → exactly as
 stated, nothing simplified.
 
 ## Step 2 — Search every concept
@@ -195,10 +246,9 @@ then go edit → `keel_strategy_push`, which keeps the same history.
 
 <!-- /profile -->
 
-## Step 7 — Backtest when the user wants one, then reason about the result
+## Step 7 — Backtest, then reason about the result
 
-A backtest uses one run of the plan's backtest allowance: run it when the user
-asked how the strategy performs, or agrees to a run.
+A backtest uses one run of the plan's backtest allowance.
 `keel_backtest_run(strategy_id=<id>)` with no dates runs the strategy clock's
 default window and cost model; pass a window only when the user named one.
 `keel_backtest_summarize` shows one finished run, `keel_backtest_compare`
@@ -210,9 +260,9 @@ fix over curve-fitting one bad window; the next change is one small edit
 
 # Decision points
 
-- Ask vs proceed: architecture ambiguity (trend vs MR, continuous vs discrete)
-  → one question; a parameter or minor choice → proceed with the default and
-  say so.
+- Architecture and defaults: trend vs MR and continuous vs discrete set the
+  architecture, and the request is their only source; a parameter or minor
+  choice takes the default, said.
 - `EqualWeightAllocator` only on Path 3 (selection is the signal); continuous
   forecasts keep conviction through `ForecastWeightNormalizer` or
   `VolTargetWeightConverter` (+ `LeverageCap`) — the validator warns
@@ -251,3 +301,86 @@ fix over curve-fitting one bad window; the next change is one small edit
 2. "Create a new strategy that does EWMAC 8/32 trend following with
    vol-targeted sizing and a beta hedge to BTC."
 3. "Make a mean-reversion strategy on ETH using RSI overbought/oversold."
+   <!-- /level1 -->
+   <!-- level1: on -->
+
+## Gotchas
+
+- **A signal is not a strategy.** When the person asks for a signal, a score or
+  a measure ("put momentum on one scale at a few speeds"), write a signal file:
+  `Outputs(slots=["momentum"], roles={"momentum": "signal"})` in place of
+  `Execution(...)`, each output ending in `Store("name")`, with no sizer and no
+  weights. Its values now are a screen: after the save, `keel_screener_run`
+  shows them. `Execution` and a sizer come only when they ask for something
+  that trades.
+- **Compose before you settle.** When no single component does a rule, build it
+  from parts: arithmetic on series, ranks, masks, branches and stored slots. The
+  `composition_patterns` topic has worked ones: a rolling or running low, a
+  market regime gating a ranked book, hold until out of the top N, two signals
+  on one scale. Only when it cannot be composed, build the nearest and name the
+  gap and why: each nearest in `composition_patterns` is a whole strategy that
+  compiles as written. A concept with no match is said out loud, never approximated silently.
+- **Rank-and-select** is `TopNAssetSelector` → `EqualWeightSizer` →
+  `WeightCadence(duration=...)` → `FillNaN(fill_value=0.0)`
+  (`rank_select_patterns`). `WeightCadence` holds the final weights, so it holds
+  every gate before it too: a daily BTC gate under a 7-day cadence acts weekly.
+  A gate that acts daily over a longer hold is the position-layer pattern in
+  `composition_patterns`. Say which one the strategy does.
+- **Branches** are a dict step with string keys, not a `Parallel(...)` call,
+  followed by a composer or `Extract("name")`. After
+  `PriceDataLoader(), Store("ohlcv")`:
+  `{"fast": [Load("ohlcv"), ROC(period=10), ForecastScaler()], "slow": [Load("ohlcv"), ROC(period=40), ForecastScaler()]}, ForecastCombiner(weights={"fast": 0.5, "slow": 0.5})`.
+  Each branch ends in what the composer's contract takes.
+- **The clock** lives only in `Globals(target_timeframe=...)`, `1d` unless
+  named. Leave `bar_offset` out unless asked: it moves every bar, and every
+  result with it. Say the clock plainly ("daily bars closing at 00:00 UTC").
+- **Execution:** `buffered` with a `buffer_threshold` for continuous weights,
+  `on_change` for entries and exits and for rank-and-select, `every_bar` only
+  for a constant basket. Set nothing the person did not ask for, and say how it
+  trades ("orders only when the picks change").
+- **Universe** is required: coins they named are `mode="manual"`, a scope they
+  described is a criteria universe (`top_volume`, `category`); never write
+  `resolved=`.
+
+## The steps
+
+1. Read the ask: a signal or a strategy; for a strategy, its path (a continuous
+   forecast, entries and exits, rank-and-select, a direct allocation), coins,
+   clock and polarity (trend-following unless they say fade, reversal or mean
+   reversion). The architecture is the request's, its only source; a minor
+   choice takes the default, said.
+2. Find the parts: the pattern that fits (`composition_patterns`,
+   `entry_exit_patterns`, `rank_select_patterns`, `strategy_patterns`,
+   `data_loading`), then `keel_components_search(query=<concept>)` for each part
+   it does not name. Search the concept, not only an indicator's name.
+3. Read every contract in one `keel_components_get_many(names=[...])`, standard
+   parts included. Check each arrow: the output type against the next input,
+   the required settings, every slot read after its `Store`.
+4. Write the declarations and one `Pipeline`, as below.
+5. `keel_strategy_compose(dry_run=True, source=...)` until no error remains.
+   Each issue's `suggestion` is the fix and its code a `rule:<CODE>` topic;
+   warnings are fixed or explained.
+6. Save with a name and the person's words as the description. A change to a
+   saved strategy takes the same steps with its `strategy_id` and saves as its
+   next version. A backtest of the saved version is one run of the plan's
+   backtest allowance.
+
+## The shape
+
+```python
+Globals(target_timeframe="1d")
+Universe(mode="top_volume", top_n=30, market="perp")
+Execution(rebalance="buffered", buffer_threshold=0.2)
+Pipeline([
+    PriceDataLoader(),
+    ROC(period=20),
+    ForecastScaler(avg_abs_target=10.0),
+    ForecastCapper(limit=20.0),
+    ForecastWeightNormalizer(target_leverage=1.0),
+], name="momentum_top30")
+```
+
+Read it back in plain words: the rules as built, the clock, the coins, how it
+trades, and anything approximated.
+
+<!-- /level1 -->

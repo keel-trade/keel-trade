@@ -309,8 +309,36 @@ def top_n_label(top_n: Any, mode: Any = "top_volume") -> str:
     return f"{label} by volume" if mode in (None, "top_volume") else label
 
 
+def asset_class_label(value: Any) -> str:
+    """The class words on agent cards (hip3-markets S06 §5.5.2), the ONE owner:
+    no classes (absent or `["crypto"]`) is "Crypto", a valid list the display
+    names joined " + " ("Crypto + Stocks"), anything else "Invalid classes".
+    Served only in the caller's live claims text (S00 §3.8, ER-9)."""
+    from pipeline_engine.dsl.spec import ASSET_CLASS_DISPLAY, asset_classes_or_invalid
+
+    classes = asset_classes_or_invalid(value)
+    if classes is None:
+        return ASSET_CLASS_DISPLAY["crypto"]
+    if isinstance(classes, tuple):
+        return " + ".join(ASSET_CLASS_DISPLAY[c] for c in classes)
+    return "Invalid classes"
+
+
+def _live_chip() -> bool:
+    """Whether the chip speaks the live words: the caller's claims text is
+    ``live`` (bound per request; unbound, HEAD's "HL perps" chip)."""
+    from ._toolsets import claims_phase
+
+    return claims_phase() == "live"
+
+
 def universe_block(universe: Any) -> dict | None:
-    """`{label, total, symbols}` — the mode said in registry nouns."""
+    """`{label, total, symbols}` — the mode said in registry nouns.
+
+    In the caller's live claims text (hip3-markets S06 §5.5.2, ER-9) the
+    market word is the universe's classes ("Top 10 by volume · Stocks"), a
+    category universe is "Crypto", and a manual basket counts "markets" and
+    names no market word; every other caller reads HEAD's chip."""
     if not isinstance(universe, dict):
         return None
     mode = str(universe.get("mode") or "manual")
@@ -337,11 +365,75 @@ def universe_block(universe: Any) -> dict | None:
     else:
         label = mode.replace("_", " ")
     market = universe.get("market")
-    if market == "perp":
+    if _live_chip():
+        # The one renderer's words (universe-picks design §3.3,
+        # `pipeline_engine.universe_label`, which the app and keel-api print
+        # too): the server's `label` when the dict carries one, else the
+        # renderer over the declaration with whatever counts the dict has. A
+        # market other than perp keeps S06 §5.5.2's chip. KEEL_UNIVERSE_PICKS
+        # off (prod) is main's chip exactly, whatever the dict carries.
+        server_label = universe.get("label") if _universe_picks_on() else None
+        if isinstance(server_label, str) and server_label:
+            label = server_label
+        elif market == "perp" and _universe_picks_on():
+            label = _rendered_label(universe, total if mode == "manual" else None)
+        else:
+            label = _live_universe_label(label, universe, mode, len(listed))
+    elif market == "perp":
         label += " · HL perps"
     elif market:
         label += f" · {market}"
     return {"label": label, "total": total, "symbols": listed}
+
+
+def _universe_picks_on() -> bool:
+    """KEEL_UNIVERSE_PICKS (`pipeline_engine.universe_picks_switch`, stdlib-only)."""
+    from pipeline_engine.universe_picks_switch import universe_picks_enabled
+
+    return universe_picks_enabled()
+
+
+def _rendered_label(universe: dict, resolved_count: int | None) -> str:
+    """The live chip through the ONE universe label renderer
+    (`pipeline_engine.universe_label.universe_label`, design §3.3), with the
+    counts the dict carries (`pick_counts`, `class_counts`; a manual basket's
+    resolved count). The renderer owns the words; this only hands it what the
+    card knows. A declaration the renderer cannot read falls back to the S06
+    §5.5.2 chip rather than raising on a card."""
+    from pipeline_engine.universe_label import universe_label
+
+    pick_counts = universe.get("pick_counts")
+    class_counts = universe.get("class_counts")
+    try:
+        return universe_label(
+            universe,
+            resolved_count=resolved_count,
+            pick_counts=pick_counts if isinstance(pick_counts, list) else None,
+            class_counts=class_counts if isinstance(class_counts, dict) else None,
+        )
+    except (ValueError, KeyError, TypeError):
+        mode = str(universe.get("mode") or "manual")
+        base = top_n_label(universe.get("top_n"), mode) if mode == "top_volume" else mode
+        return _live_universe_label(base, universe, mode, 0)
+
+
+def _live_universe_label(label: str, universe: dict, mode: str, n_listed: int) -> str:
+    """The chip in the live words (S06 §5.5.2's table): after the mode words,
+    a perp `top_volume` universe says its classes, a perp `category` universe
+    "Crypto", a manual basket counts "markets" and adds nothing, and any other
+    `market` value is said as it is."""
+    market = universe.get("market")
+    if mode == "manual":
+        n = n_listed
+        label = f"Manual basket · {n} market{'' if n == 1 else 's'}" if n else "Manual basket"
+    if market == "perp":
+        if mode == "category":
+            label += " · " + asset_class_label(None)
+        elif mode != "manual":
+            label += " · " + asset_class_label(universe.get("asset_classes"))
+    elif market:
+        label += f" · {market}"
+    return label
 
 
 #: An output unit in the words a screen's own pages use (Q-3637), keyed by
@@ -665,11 +757,20 @@ def _short_date(value: Any) -> str | None:
     return f"{_MONTHS[month - 1]} {int(match.group(3))}"
 
 
-def status_text_for(metadata: Any) -> str | None:
-    """`Draft · updated Sep 20` — the card's `statusText`, in Python."""
+#: The strategy statuses a real-capital deployment sets (keel-api's effective status); any other reads as not running.
+_REAL_DEPLOYMENT_STATUSES = frozenset({"LIVE", "PAUSED", "DEPLOYING", "STOPPED"})
+
+
+def status_text_for(metadata: Any, *, on_paper: bool = False) -> str | None:
+    """`Draft · updated Sep 20` — the card's `statusText`, in Python.
+
+    Q-10630: ``on_paper`` (the strategy runs a paper book) says ``On paper`` in place of a status that only a
+    real-capital deployment sets: keel-api's `status` stays DRAFT for a strategy whose only books are paper."""
     meta = metadata if isinstance(metadata, dict) else {}
     status = meta.get("status")
     word = str(status).lower().capitalize() if status else None
+    if on_paper and str(status or "").upper() not in _REAL_DEPLOYMENT_STATUSES:
+        word = "On paper"
     when = _short_date(meta.get("updated_at"))
     if word and when:
         return f"{word} · updated {when}"
@@ -763,7 +864,17 @@ def _evidence(
     }
 
 
-def choose_evidence(rows: Any, *, version: Any = None) -> tuple[dict | None, bool]:
+#: The most runs `choose_evidence` asks about one by one before it leaves the choice to the metadata (L1-17).
+VARIATION_CHECKS = 6
+
+
+class _Undecided(Exception):
+    """More runs than `VARIATION_CHECKS` were asked about (L1-17)."""
+
+
+def choose_evidence(
+    rows: Any, *, version: Any = None, is_variation: Any = None
+) -> tuple[dict | None, bool]:
     """`(evidence, decided)` from a `/v1/backtests` listing (Q-1879).
 
     "Latest" is not "representative": a half-period split run last would
@@ -774,6 +885,18 @@ def choose_evidence(rows: Any, *, version: Any = None) -> tuple[dict | None, boo
     when every candidate is shorter, the newest candidate, marked
     `sub_window`. `decided` is False when the listing holds no completed run
     with metrics — the caller keeps the metadata's answer then.
+
+    A run of a VARIATION (a `set` or pick-day run, keel-api's
+    `strategy.run_variations`) is never the evidence (L1-17, the twin of
+    keel-api's headline rule, Q-9912): it records its base version's commit
+    while it ran other settings. The listing does not mark one, so
+    `is_variation(row)` says, in preference order: True skips the run; False
+    takes it, and so does None (the check could not tell, so the run is taken
+    as it was before L1-17). More than `VARIATION_CHECKS` runs asked about
+    leaves the choice to the metadata (`decided` False), whose headline keel-api
+    chooses without variations. A version whose every run is a variation hands
+    over to every version's runs, as keel-api's rule does. `longest` still
+    reads every completed run.
     """
     from ._backtest_view import _completed_at, is_success, window_block
 
@@ -808,10 +931,35 @@ def choose_evidence(rows: Any, *, version: Any = None) -> tuple[dict | None, boo
         if version is not None
         and _version_number(r.get("sequence_number")) == _version_number(version)
     ]
-    pool = same or done
-    full = [r for r in pool if days(r) >= floor]
-    pick = max(full or pool, key=lambda r: when(r).replace(tzinfo=None))
-    return evidence_from_run(pick, sub_window=days(pick) < floor), True
+    if is_variation is None:
+        pool = same or done
+        full = [r for r in pool if days(r) >= floor]
+        pick = max(full or pool, key=lambda r: when(r).replace(tzinfo=None))
+        return evidence_from_run(pick, sub_window=days(pick) < floor), True
+
+    def newest_first(candidates: list[dict]) -> list[dict]:
+        return sorted(candidates, key=lambda r: when(r).replace(tzinfo=None), reverse=True)
+
+    asked: dict[int, bool] = {}
+
+    def plain(row: dict) -> bool:
+        if id(row) not in asked:
+            if len(asked) >= VARIATION_CHECKS:
+                raise _Undecided
+            asked[id(row)] = is_variation(row) is True
+        return not asked[id(row)]
+
+    try:
+        for pool in [same, done] if same else [done]:
+            full = newest_first([r for r in pool if days(r) >= floor])
+            short = newest_first([r for r in pool if days(r) < floor])
+            for candidates, sub_window in ((full, False), (short, True)):
+                for row in candidates:
+                    if plain(row):
+                        return evidence_from_run(row, sub_window=sub_window), True
+    except _Undecided:
+        return None, False
+    return None, False
 
 
 # ── The change block ──────────────────────────────────────────────────
@@ -1027,7 +1175,7 @@ def commit_message_from_diff(diff: Any) -> str | None:
         pairs: list[str] = []
         if isinstance(changes, list):
             pairs = [
-                f"{c.get('param')} {_value(c.get('old'))} → {_value(c.get('new'))}"
+                _delta_phrase(c.get("param"), c.get("old"), c.get("new"))
                 for c in changes
                 if isinstance(c, dict) and c.get("param") is not None
             ]
@@ -1150,6 +1298,24 @@ def _value(value: Any, *, limit: int = 30) -> str:
         except (TypeError, ValueError):
             text = str(value)
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _delta_phrase(key: Any, old: Any, new: Any) -> str:
+    """`period 8 → 42`; a settings object (a combiner's weights) is said key by key, only the keys that moved:
+    `weights.momentum 0.5 → 0.7, weights.carry 0.5 → 0.3` (Q-3281), as the card draws it. The whole object as JSON
+    was cut at 30 characters before the value that moved."""
+
+    def plain(v: Any) -> bool:
+        return isinstance(v, dict) and not (list(v) == ["$ref"] and isinstance(v.get("$ref"), str))
+
+    if plain(old) and plain(new):
+        subs = list(new) + [k for k in old if k not in new]
+        moved = [k for k in subs if old.get(k) != new.get(k) or (k in old) != (k in new)]
+        if moved:
+            return ", ".join(
+                f"{key}.{k} {_value(old.get(k))} → {_value(new.get(k))}" for k in moved
+            )
+    return f"{key} {_value(old)} → {_value(new)}"
 
 
 def _params_of(block: dict) -> dict:
@@ -1356,7 +1522,7 @@ def _change_markdown(change: dict) -> list[str]:
         if isinstance(params, dict):
             for key, pair in params.items():
                 if isinstance(pair, dict) and ("old" in pair or "new" in pair):
-                    deltas.append(f"{key} {_value(pair.get('old'))} → {_value(pair.get('new'))}")
+                    deltas.append(_delta_phrase(key, pair.get("old"), pair.get("new")))
         detail = ", ".join(deltas)
         head = _path_prefix(entry, _entry_label(entry, with_params=False))
         lines.append(f"~ {head}" + (f"   {detail}" if detail else ""))
@@ -1481,6 +1647,9 @@ def render_markdown(
     elif view.get("evidence_note"):
         lines.append("")
         lines.append(str(view["evidence_note"]))
+    if view.get("paper_line"):
+        # Q-10630: the strategy's paper books, which `status` (real capital only) does not say.
+        lines.append(str(view["paper_line"]))
     if view.get("url_line"):
         lines.append("")
         lines.append(str(view["url_line"]))
@@ -1731,8 +1900,12 @@ def build_view(
     object_id: str | None = None,
     head_version: Any = None,
     units: Any = None,
+    paper_line: str | None = None,
 ) -> dict | None:
     """The `view` block for one strategy, or None without a graph.
+
+    `paper_line` (Q-10630, strategy get): the strategy's running paper books in one line; the view carries it, its
+    text says it, and `status_text` reads "On paper" where `status` names no real-capital deployment.
 
     `head_version` is set when the view describes a version that is NOT
     HEAD (`keel_strategy_get(version=1)`, ChatGPT R4 #1): every field then
@@ -1803,8 +1976,10 @@ def build_view(
         "evidence": evidence,
         "categories": categories_for(graph),
         "size": size,
-        "status_text": status_text_for(meta),
+        "status_text": status_text_for(meta, on_paper=bool(paper_line)),
     }
+    if paper_line:
+        view["paper_line"] = paper_line
     if previous_version is not None:
         view["previous_version"] = previous_version
     outputs = outputs_block(graph, units)

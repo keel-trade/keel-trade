@@ -221,6 +221,35 @@ class UniverseSpec:
     # (DEPRECATED_UNIVERSE_FIELD) and every writer emits the new name.
     # Declaring both in one Universe is an error (INVALID_UNIVERSE).
     min_trailing_notional_proxy: float | None = None
+    # Asset classes for a top_volume universe (S01 §5.7, HM-6): a list of
+    # ASSET_CLASSES members. Absent means crypto, so every existing strategy
+    # is unchanged; ``["crypto"]`` is the same criterion. Read it through
+    # ``normalise_asset_classes`` / ``asset_classes_or_invalid``, never raw:
+    # the value is kept as declared, an invalid one included.
+    asset_classes: list[str] | None = None
+    # Universe picks (rollie-xyz UNIVERSE-DESIGN §3.2, 2026-12-07). The flat
+    # spelling (``asset_classes`` + one size + ``min_history``) is ONE pick;
+    # ``picks=[...]`` is two or more, each ``{"classes": [...], top_n |
+    # top_fraction | all, "min_history"?}``. The five fields are kept AS
+    # DECLARED; read them through ``universe_picks`` /
+    # ``universe_picks_or_invalid`` / ``universe_declared_classes``, never raw.
+    # ``picks`` beside any flat selection field is INVALID_UNIVERSE.
+    picks: list[dict[str, Any]] | None = None
+    # ``all=True``: every market of the pick's classes. A word, never a
+    # number, so it has no shortfall and keeps following the listings.
+    all: bool | None = None
+    # The top ``floor(f × pool)`` of the pick's ranking, never fewer than one
+    # while the pool has one, ``0 < f <= 1`` (the resolver's ``Pick.take``:
+    # floor, so 0.5 of nine commodities is the four that q1 + q2 select).
+    top_fraction: float | None = None
+    # A pool predicate (not a post-filter): a market joins the pick only when
+    # its first traded bar is at least this long before ``as_of``. A duration
+    # (``"180d"``) so it keeps its meaning on every re-resolve.
+    min_history: str | None = None
+    # Keel-owned market tags (``UNIVERSE_TAGS``): ``["leveraged_etf"]``. A pool
+    # predicate like ``min_history`` (N5): tagged markets leave each pick's pool
+    # before it is ranked and taken; a named inclusion is never tagged out.
+    exclude_tags: list[str] | None = None
     resolved: list[str] | None = None
     resolved_at: str | None = None
     groups: dict[str, list[str]] | None = None
@@ -248,6 +277,30 @@ SUPPORTED_MARKETS: tuple[str, ...] = ("perp",)
 #: typo, so its refusal omits the "Valid" list an unknown value gets.
 VENUE_MARKETS_NOT_SUPPORTED: tuple[str, ...] = ("spot",)
 
+#: THE most markets one Universe may hold, on every surface (Q-9494; founder
+#: 2026-12-09: "just a simple 200 max symbol on backtest screen all tools").
+#: About 200 native perps bounded every universe by themselves until universe
+#: picks and xyz stocks ("top 200 crypto + all stocks" is about 300 markets,
+#: a memory risk). Every reader takes it from here: the validator's
+#: UNIVERSE_TOO_LARGE, the TS editor and validator (through the generated
+#: ``validation_tables.json``), research's coin limit, and libs/db's resolver,
+#: which keeps the pinned twin ``db.queries.universe_resolver.
+#: MAX_UNIVERSE_SYMBOLS`` (it does not import the DSL;
+#: ``universe_resolver_test.py`` pins the number and the sentence).
+MAX_UNIVERSE_SYMBOLS = 200
+
+#: UNIVERSE_TOO_LARGE's options, by what asks for too many markets: the
+#: ``{options}`` of its message. Keyed by the field the validator counted
+#: (``symbols``, ``top_n``, ``picks``, ``resolved``); the resolver's refusal
+#: uses ``symbols`` for a manual basket, ``picks`` for a picks list and
+#: ``resolved`` otherwise. Shipped to TS through ``validation_tables.json``.
+UNIVERSE_TOO_LARGE_OPTIONS: dict[str, str] = {
+    "symbols": "Remove markets from the list.",
+    "top_n": "Lower top_n, or narrow it by category or quartile.",
+    "picks": "Lower the picks' sizes, or drop a pick.",
+    "resolved": "Lower top_n, or narrow it by category or quartile.",
+}
+
 #: The dexes a data loader may name (``dex_name``) — Hyperliquid's native
 #: perp dex, and nothing else (Q-2414; founder ruling 2026-10-04: refused at
 #: validation as "not supported yet"). Every registered loader defaults to
@@ -265,6 +318,903 @@ SUPPORTED_DEXES: tuple[str, ...] = ("native",)
 #: ``db.venue_identity.HL_EXCHANGE_SLUG`` (this module does not import
 #: libs/db; a test pins the two).
 SUPPORTED_EXCHANGES: tuple[str, ...] = ("hyperliquid",)
+
+#: The HIP-3 builder dexes Keel serves (S01 §5.5, HM-1). The DSL's pinned twin
+#: of ``db.venue_identity.SUPPORTED_BUILDER_DEXES``, the owner: this module
+#: does not import libs/db and is vendored to the SDK. A test that imports the
+#: owner pins the two equal, and ``scripts/check_builder_dex_readiness.py``
+#: reads this assignment with ``ast.literal_eval``, so keep it a literal. The
+#: generated ``validation_tables.json`` key ``supported_builder_dexes`` is
+#: written from here, so the TS side cannot drift. It says what the code
+#: supports; whether xyz is ACTIVE for an org is the ``xyz.rollout`` flag
+#: (S00 §2), which no DSL module reads.
+SUPPORTED_BUILDER_DEXES: tuple[str, ...] = ("xyz",)
+
+# ── Asset classes (S01 §5.2, HM-6) ──────────────────────────────────────────
+
+#: Asset classes a Universe may select (HM-6). Order is the display order.
+#: ``crypto`` is a native Hyperliquid perp (``dex_name IS NULL``), never a
+#: venue category value; the other five are the venue's own ``perpCategories``
+#: words after normalisation. libs/db keeps a pinned twin
+#: (``db.queries.market_identity.ASSET_CLASSES``; it does not import the DSL).
+ASSET_CLASSES: tuple[str, ...] = ("crypto", "stocks", "indices", "commodities", "fx", "preipo")
+CRYPTO_CLASS: str = "crypto"
+
+ASSET_CLASS_DISPLAY: dict[str, str] = {
+    "crypto": "Crypto",
+    "stocks": "Stocks",
+    "indices": "Indices",
+    "commodities": "Commodities",
+    "fx": "FX",
+    "preipo": "Pre-IPO",
+}
+
+#: Words people type for a class. Used only to SUGGEST in a refusal; never an
+#: alias: ``asset_classes=["equities"]`` is INVALID_UNIVERSE, whose detail
+#: says "did you mean 'stocks'?".
+ASSET_CLASS_HINTS: dict[str, str] = {
+    "equities": "stocks",
+    "equity": "stocks",
+    "stock": "stocks",
+    "etf": "stocks",
+    "etfs": "stocks",
+    "index": "indices",
+    "commodity": "commodities",
+    "forex": "fx",
+    "currency": "fx",
+    "currencies": "fx",
+    "pre-ipo": "preipo",
+    "pre_ipo": "preipo",
+}
+
+#: The INVALID_UNIVERSE detail for a value that is not a non-empty list of
+#: strings: not a list, empty, a non-string member, or a variable reference.
+ASSET_CLASSES_SHAPE_DETAIL = (
+    'Universe asset_classes must be a non-empty list of asset classes, for example ["stocks"]. '
+    "Omit it for crypto."
+)
+
+#: The INVALID_UNIVERSE detail for a valid non-crypto value outside top_volume.
+ASSET_CLASSES_MODE_DETAIL = (
+    "Universe asset_classes applies to mode='top_volume'. A manual basket names its "
+    "markets, and category mode picks crypto sectors."
+)
+
+
+#: ``{resolve_again}`` as the API and the validator render it (S01 §7): the
+#: remedy for a list that no longer answers its declaration. Surfaces may
+#: render their own action in its place; an unchanged re-save is never the
+#: remedy, because it keeps the list it has.
+RESOLVE_UNIVERSE_AGAIN = (
+    "Resolve the universe again (the Universe block in the editor, `universe_resolve` in "
+    "chat, `keel universe resolve`, or `refresh_universe=true` on `keel_strategy_compose`)"
+)
+
+
+class InvalidAssetClasses(ValueError):
+    """A declared ``asset_classes`` is not a valid value; ``str(e)`` is the
+    INVALID_UNIVERSE detail (S01 §7). Raised only by
+    :func:`normalise_asset_classes` (and the resolver that calls it)."""
+
+
+@dataclass(frozen=True)
+class InvalidValue:
+    """An invalid declared value, kept as declared (S01 §5.2).
+
+    ``raw_json`` is the value's canonical JSON (:func:`declared_value_json`),
+    so an invalid value compares and seals as itself and never equals a valid
+    spelling — the ``_floor`` precedent of ``universe_seal``. Frozen, so it is
+    hashable and compares by value inside ``universe_criteria``.
+    """
+
+    raw_json: str
+
+
+def _declared_json_value(value: object) -> Any:
+    """A declared value as JSON data, identical for the DSL source, the graph,
+    the blob and the TS twin (``asset-classes.ts`` ``declaredValueJson``).
+
+    A variable reference is ``{"$ref": name}`` (how the graph and the TS
+    parser carry it, so a source and its graph seal alike); an integral float
+    is an int (Python ``1.0`` and JS ``1`` agree, the ``universe_seal._number``
+    rule); anything JSON cannot hold, a non-finite float included, is
+    ``"<TypeName>"``.
+    """
+    if isinstance(value, VariableRef):
+        return {"$ref": value.name}
+    if value is None or isinstance(value, (bool, str, int)):
+        return value
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")):
+            return f"<{type(value).__name__}>"
+        return int(value) if value.is_integer() else value
+    if isinstance(value, (list, tuple)):
+        return [_declared_json_value(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _declared_json_value(v) for k, v in value.items()}
+    return f"<{type(value).__name__}>"
+
+
+def declared_value_json(value: object) -> str:
+    """The canonical JSON of a declared value (sorted keys, no spaces, UTF-8
+    kept as written). The TS twin renders byte-identical text; the seal
+    vectors pin the two."""
+    return json.dumps(
+        _declared_json_value(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+
+
+def _unknown_asset_class_detail(item: str) -> str:
+    hint = ASSET_CLASS_HINTS.get(item.strip().lower())
+    did_you_mean = f"; did you mean '{hint}'?" if hint else "."
+    return (
+        f"Universe asset_classes has '{item}', which is not an asset class{did_you_mean} "
+        f"Valid: {', '.join(ASSET_CLASSES)}."
+    )
+
+
+def normalise_asset_classes(value: object) -> tuple[str, ...] | None:
+    """The one reading of a VALID ``asset_classes`` (S01 §5.2).
+
+    - ``None`` returns ``None`` (absent: crypto).
+    - A non-empty list or tuple of strings, each exactly a member of
+      :data:`ASSET_CLASSES` (case-sensitive), returns the unique members in
+      ``ASSET_CLASSES`` order, except that ``("crypto",)`` returns ``None``:
+      crypto alone is the default and has one spelling.
+    - Anything else raises :class:`InvalidAssetClasses` with the
+      INVALID_UNIVERSE detail. A word from :data:`ASSET_CLASS_HINTS` is never
+      accepted; it only names the class in the detail.
+    """
+    if value is None:
+        return None
+    if (
+        not isinstance(value, (list, tuple))
+        or not value
+        or not all(isinstance(v, str) for v in value)
+    ):
+        raise InvalidAssetClasses(ASSET_CLASSES_SHAPE_DETAIL)
+    for item in value:
+        if item not in ASSET_CLASSES:
+            raise InvalidAssetClasses(_unknown_asset_class_detail(item))
+    chosen = set(value)
+    classes = tuple(c for c in ASSET_CLASSES if c in chosen)
+    return None if classes == (CRYPTO_CLASS,) else classes
+
+
+def asset_classes_or_invalid(value: object) -> tuple[str, ...] | None | InvalidValue:
+    """:func:`normalise_asset_classes`, or an :class:`InvalidValue` carrying
+    the raw value's canonical JSON. Never raises: writers, the criteria and
+    the seal use this form, so an invalid value is kept as declared and is
+    reported by the validator, never by a crash."""
+    try:
+        return normalise_asset_classes(value)
+    except InvalidAssetClasses:
+        return InvalidValue(declared_value_json(value))
+
+
+def asset_classes_to_emit(value: object, *, json_safe: bool = False) -> Any:
+    """What a WRITER emits for a declared ``asset_classes``: nothing (``None``)
+    when it normalises to absent, so every stored source, graph and blob
+    without classes is byte-identical; the normalised list when valid; the
+    value as declared when invalid (the validator reports it). ``json_safe``
+    renders an invalid variable reference as ``{"$ref": name}`` for the
+    compiled blob, which is JSON."""
+    classes = asset_classes_or_invalid(value)
+    if isinstance(classes, InvalidValue):
+        if json_safe:
+            return _declared_json_value(value)
+        return value
+    return None if classes is None else list(classes)
+
+
+# ── Universe picks (rollie-xyz UNIVERSE-DESIGN §3.2, 2026-12-07) ────────────
+#
+# A pick is a class group with its own size: ``classes`` (a non-empty subset
+# of ASSET_CLASSES) plus exactly one of ``top_n``, ``top_fraction`` or
+# ``all``, plus an optional ``min_history``. The flat Universe spelling
+# (``asset_classes`` + one size + ``min_history``) IS one pick, so every
+# stored ``top_n`` strategy is a pick already; ``picks=[...]`` spells two or
+# more. ``universe_picks`` is the ONE reading every surface uses — the
+# resolver, the seal, the emitter, both validators — so the flat form and the
+# list form cannot drift.
+
+#: Keel-owned market tags a top_volume universe may exclude (design §5). The
+#: venue files every ETF and pre-IPO name as ``stocks`` and the venue wins the
+#: class (S01 T-20), so a kind of market is a TAG beside the class, never a
+#: class. Region waits for a source. libs/db keeps the data (U-RESOLVE).
+UNIVERSE_TAGS: tuple[str, ...] = ("etf", "leveraged_etf", "inverse_etf", "preipo")
+
+#: The label words (design §3.3 "no leveraged ETFs").
+UNIVERSE_TAG_DISPLAY: dict[str, str] = {
+    "etf": "ETFs",
+    "leveraged_etf": "leveraged ETFs",
+    "inverse_etf": "inverse ETFs",
+    "preipo": "pre-IPO names",
+}
+
+#: Words people type for a tag. Suggestions only, never aliases (the
+#: ASSET_CLASS_HINTS discipline): ``exclude_tags=["leveraged"]`` is
+#: INVALID_UNIVERSE whose detail says "did you mean 'leveraged_etf'?". The
+#: same table as the resolver's ``market_identity.UNIVERSE_TAG_HINTS`` (pinned
+#: equal in universe_picks_test), so the validator and the resolver suggest
+#: the same tag for the same word.
+UNIVERSE_TAG_HINTS: dict[str, str] = {
+    "etfs": "etf",
+    "fund": "etf",
+    "funds": "etf",
+    "leveraged": "leveraged_etf",
+    "leveraged_etfs": "leveraged_etf",
+    "leveraged-etf": "leveraged_etf",
+    "levered": "leveraged_etf",
+    "3x": "leveraged_etf",
+    "inverse": "inverse_etf",
+    "inverse_etfs": "inverse_etf",
+    "inverse etf": "inverse_etf",
+    "short": "inverse_etf",
+    "pre-ipo": "preipo",
+    "pre_ipo": "preipo",
+    "pre ipo": "preipo",
+    "preipos": "preipo",
+    "pre-ipos": "preipo",
+    "private": "preipo",
+}
+
+#: The one size a pick carries, in the order a writer prints them.
+PICK_SIZE_FIELDS: tuple[str, ...] = ("top_n", "top_fraction", "all")
+#: Every key a pick object may carry, in print order.
+PICK_FIELDS: tuple[str, ...] = ("classes", "top_n", "top_fraction", "all", "min_history")
+#: The Universe-level fields that spell ONE pick. ``picks`` excludes them all.
+FLAT_PICK_FIELDS: tuple[str, ...] = ("asset_classes", "top_n", "top_fraction", "all", "min_history")
+#: The fields whose presence means the declaration uses the picks model (the
+#: seal's appended element, rule 8). ``asset_classes`` + ``top_n`` alone is
+#: today's one flat pick and appends nothing.
+PICK_MODEL_FIELDS: tuple[str, ...] = ("picks", "all", "top_fraction", "min_history")
+
+#: ``min_history`` is a whole number of days ending in ``d``: "90d", "180d".
+MIN_HISTORY_PATTERN = r"^[1-9][0-9]*d$"
+_MIN_HISTORY_RE = re.compile(MIN_HISTORY_PATTERN)
+#: Units people type for a duration and their day counts, for the
+#: did-you-mean only ("6m" → "180d", "1y" → "365d", "2w" → "14d").
+_MIN_HISTORY_UNIT_DAYS: dict[str, int] = {
+    "d": 1,
+    "day": 1,
+    "days": 1,
+    "w": 7,
+    "wk": 7,
+    "week": 7,
+    "weeks": 7,
+    "m": 30,
+    "mo": 30,
+    "month": 30,
+    "months": 30,
+    "y": 365,
+    "yr": 365,
+    "year": 365,
+    "years": 365,
+}
+_MIN_HISTORY_HINT_RE = re.compile(r"^\s*([1-9][0-9]*)\s*([a-zA-Z]+)\s*$")
+
+PICKS_MODE_DETAIL = (
+    "Universe picks, all, top_fraction, min_history and exclude_tags apply to "
+    "mode='top_volume'. A manual basket names its markets, and category mode picks "
+    "crypto sectors."
+)
+PICKS_SHAPE_DETAIL = (
+    'Universe picks must be a list of picks, each {"classes": [...]} with one size: '
+    "top_n, top_fraction or all."
+)
+PICKS_EMPTY_DETAIL = "Universe picks must name at least one pick."
+QUARTILES_BESIDE_FRACTION_DETAIL = (
+    "Universe declares both volume_quartiles and top_fraction; these are two cuts of one "
+    "ranking. Keep top_fraction (0.5 is the top half) and drop volume_quartiles."
+)
+_VALID_TAGS = f"Valid: {', '.join(UNIVERSE_TAGS)}."
+#: The resolver's sentence exactly (``universe_resolver._EXCLUDE_TAGS_SHAPE_DETAIL``):
+#: an empty list is refused, as ``asset_classes=[]`` is, never read as absent.
+EXCLUDE_TAGS_SHAPE_DETAIL = (
+    'Universe exclude_tags must be a non-empty list of market tags, for example ["etf"]. '
+    f"{_VALID_TAGS}"
+)
+
+
+class InvalidUniversePicks(ValueError):
+    """A declaration's picks (flat or listed) break a rule of §3.2; ``str(e)``
+    is the INVALID_UNIVERSE detail. Raised only by :func:`universe_picks`
+    (and the resolver that calls it)."""
+
+
+class InvalidUniverseTags(ValueError):
+    """A declared ``exclude_tags`` is not a valid value; ``str(e)`` is the
+    INVALID_UNIVERSE detail. Raised only by :func:`normalise_exclude_tags`."""
+
+
+@dataclass(frozen=True)
+class UniversePick:
+    """One pick, normalised: ``classes`` in ASSET_CLASSES order (never empty;
+    ``("crypto",)`` for the default), exactly one size, an optional history
+    floor. Frozen so it compares by value inside ``universe_criteria``."""
+
+    classes: tuple[str, ...]
+    top_n: int | None = None
+    top_fraction: float | None = None
+    all: bool = False
+    min_history: str | None = None
+
+    @property
+    def size(self) -> tuple[str, Any]:
+        """``("top_n", 50)`` | ``("top_fraction", 0.5)`` | ``("all", True)``."""
+        if self.top_n is not None:
+            return ("top_n", self.top_n)
+        if self.top_fraction is not None:
+            return ("top_fraction", self.top_fraction)
+        return ("all", True)
+
+    @property
+    def min_history_days(self) -> int | None:
+        return None if self.min_history is None else min_history_days(self.min_history)
+
+
+def min_history_days(value: str) -> int:
+    """``"180d"`` → 180. Raises :class:`InvalidUniversePicks` otherwise."""
+    if not isinstance(value, str) or not _MIN_HISTORY_RE.match(value):
+        raise InvalidUniversePicks(_min_history_detail("Universe", value))
+    return int(value[:-1])
+
+
+def _min_history_hint(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    match = _MIN_HISTORY_HINT_RE.match(value)
+    if not match:
+        return None
+    days = _MIN_HISTORY_UNIT_DAYS.get(match.group(2).lower())
+    return None if days is None else f"{int(match.group(1)) * days}d"
+
+
+def _min_history_detail(label: str, value: object) -> str:
+    hint = _min_history_hint(value)
+    did_you_mean = f'; did you mean "{hint}"?' if hint else "."
+    return (
+        f'{label} min_history must be a number of days ending in d, such as "180d" for six '
+        f"months{did_you_mean} Got {declared_value_json(value)}."
+    )
+
+
+def _unknown_tag_detail(item: str) -> str:
+    """The resolver's sentence (``market_identity.unknown_tag_detail``) for
+    a plain tag word; the item is quoted as written, not ``repr``-ed, so the
+    TS twin renders the same bytes."""
+    hint = UNIVERSE_TAG_HINTS.get(item.strip().lower())
+    did_you_mean = f"; did you mean '{hint}'?" if hint else "."
+    return (
+        f"Universe exclude_tags has '{item}', which is not a market tag{did_you_mean} {_VALID_TAGS}"
+    )
+
+
+def normalise_exclude_tags(value: object) -> tuple[str, ...] | None:
+    """The one reading of a VALID ``exclude_tags``: ``None`` is absent
+    (nothing excluded); a non-empty list of :data:`UNIVERSE_TAGS` members
+    returns the unique members in ``UNIVERSE_TAGS`` order. Anything else,
+    ``[]`` included (the ``asset_classes`` rule, and what the resolver
+    refuses), raises :class:`InvalidUniverseTags`; a hint word is never
+    accepted."""
+    if value is None:
+        return None
+    if (
+        not isinstance(value, (list, tuple))
+        or not value
+        or not all(isinstance(v, str) for v in value)
+    ):
+        raise InvalidUniverseTags(EXCLUDE_TAGS_SHAPE_DETAIL)
+    for item in value:
+        if item not in UNIVERSE_TAGS:
+            raise InvalidUniverseTags(_unknown_tag_detail(item))
+    chosen = set(value)
+    return tuple(t for t in UNIVERSE_TAGS if t in chosen)
+
+
+def exclude_tags_or_invalid(value: object) -> tuple[str, ...] | None | InvalidValue:
+    """:func:`normalise_exclude_tags`, or an :class:`InvalidValue` carrying the
+    raw value's canonical JSON. Never raises."""
+    try:
+        return normalise_exclude_tags(value)
+    except InvalidUniverseTags:
+        return InvalidValue(declared_value_json(value))
+
+
+def uses_pick_fields(universe: object) -> bool:
+    """Whether the declaration uses the picks model (any of
+    :data:`PICK_MODEL_FIELDS` declared). False for every strategy stored
+    before 2026-12-07, which is what keeps their seals and sources unchanged."""
+    return any(_universe_field(universe, name) is not None for name in PICK_MODEL_FIELDS)
+
+
+def _universe_field(universe: object, name: str) -> Any:
+    if isinstance(universe, dict):
+        return universe.get(name)
+    return getattr(universe, name, None)
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _check_size_value(label: str, name: str, value: Any) -> Any:
+    """The validated size value under ``name`` (``top_n`` → int ≥ 1,
+    ``top_fraction`` → 0 < f ≤ 1, ``all`` → True)."""
+    # JSON has no int/float split, so an integral float reads as its int in
+    # both engines (the ``_number`` rule): ``top_n=3.0`` is 3, ``top_fraction=1.0`` is 1.
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if name == "top_n":
+        if not _is_int(value) or value < 1:
+            raise InvalidUniversePicks(
+                f"{label} top_n must be a whole number of 1 or more, got {declared_value_json(value)}."
+            )
+        return value
+    if name == "top_fraction":
+        if not _is_number(value) or value != value or not (0 < value <= 1):
+            raise InvalidUniversePicks(
+                f"{label} top_fraction must be a number above 0 and at most 1 (0.5 is the top "
+                f"half), got {declared_value_json(value)}."
+            )
+        return value
+    if value is not True:
+        raise InvalidUniversePicks(
+            f"{label} all must be True (every market of the class); leave it out otherwise."
+        )
+    return True
+
+
+def _check_min_history(label: str, value: Any) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not _MIN_HISTORY_RE.match(value):
+        raise InvalidUniversePicks(_min_history_detail(label, value))
+    return value
+
+
+def _pick_classes(label: str, value: object) -> tuple[str, ...]:
+    """A pick's ``classes``, normalised (crypto alone stays ``("crypto",)``).
+    The flat form (``label == "Universe"``) keeps ``asset_classes``' own
+    detail verbatim; a listed pick's detail names ``Universe pick N classes``."""
+    try:
+        classes = normalise_asset_classes(value)
+    except InvalidAssetClasses as e:
+        detail = str(e)
+        if label != "Universe":
+            detail = detail.replace("Universe asset_classes", f"{label} classes", 1)
+        raise InvalidUniversePicks(detail) from None
+    return (CRYPTO_CLASS,) if classes is None else classes
+
+
+def _one_size(label: str, fields: dict[str, Any], *, flat: bool) -> tuple[str, Any] | None:
+    """The one declared size of ``fields`` (name, validated value); None when
+    none is declared. Two or more raise."""
+    declared = [name for name in PICK_SIZE_FIELDS if fields.get(name) is not None]
+    if len(declared) > 1:
+        first, second = declared[0], declared[1]
+        if flat:
+            raise InvalidUniversePicks(
+                f"Universe sets {first} and {second}; declare exactly one size: top_n, "
+                "top_fraction or all."
+            )
+        raise InvalidUniversePicks(
+            f"{label} sets {first} and {second}; a pick has exactly one size: top_n, "
+            "top_fraction or all."
+        )
+    if not declared:
+        return None
+    name = declared[0]
+    return name, _check_size_value(label, name, fields[name])
+
+
+def _listed_picks(raw: object, universe: object) -> tuple[UniversePick, ...]:
+    for name in FLAT_PICK_FIELDS:
+        if _universe_field(universe, name) is not None:
+            raise InvalidUniversePicks(
+                f"Universe declares picks and also {name}; with picks, each pick carries its "
+                f"own classes and size. Drop {name} or the picks."
+            )
+    if not isinstance(raw, (list, tuple)):
+        raise InvalidUniversePicks(PICKS_SHAPE_DETAIL)
+    if not raw:
+        raise InvalidUniversePicks(PICKS_EMPTY_DETAIL)
+    picks: list[UniversePick] = []
+    seen: dict[str, int] = {}
+    for index, item in enumerate(raw, start=1):
+        label = f"Universe pick {index}"
+        if not isinstance(item, dict):
+            raise InvalidUniversePicks(
+                f'{label} must be an object such as {{"classes": ["stocks"], "top_n": 10}}.'
+            )
+        for key in item:
+            if key not in PICK_FIELDS:
+                close = _closest_pick_field(str(key))
+                did_you_mean = f"; did you mean '{close}'?" if close else "."
+                raise InvalidUniversePicks(
+                    f"{label} has '{key}', which is not a pick field{did_you_mean} Fields: "
+                    f"{', '.join(PICK_FIELDS)}."
+                )
+        if item.get("classes") is None:
+            raise InvalidUniversePicks(f'{label} needs classes, for example ["stocks"].')
+        classes = _pick_classes(label, item["classes"])
+        size = _one_size(label, item, flat=False)
+        if size is None:
+            raise InvalidUniversePicks(
+                f"{label} ({', '.join(classes)}) has no size; set top_n, top_fraction or all."
+            )
+        min_history = _check_min_history(label, item.get("min_history"))
+        for c in classes:
+            if c in seen:
+                raise InvalidUniversePicks(
+                    f"{c} appears in two picks; a class belongs to one pick."
+                )
+            seen[c] = index
+        picks.append(_make_pick(classes, size, min_history))
+    return tuple(picks)
+
+
+#: Words people type for a pick field. Suggestions only, never aliases.
+PICK_FIELD_HINTS: dict[str, str] = {
+    "class": "classes",
+    "asset_class": "classes",
+    "asset_classes": "classes",
+    "n": "top_n",
+    "count": "top_n",
+    "fraction": "top_fraction",
+    "top_percent": "top_fraction",
+    "history": "min_history",
+    "min_listing_age": "min_history",
+}
+
+
+def _levenshtein(a: str, b: str) -> int:
+    """Plain edit distance — the did-you-mean both engines compute alike
+    (``difflib`` has no TS twin)."""
+    previous = list(range(len(b) + 1))
+    for i, ca in enumerate(a, start=1):
+        current = [i]
+        for j, cb in enumerate(b, start=1):
+            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (ca != cb)))
+        previous = current
+    return previous[-1]
+
+
+def _closest_pick_field(key: str) -> str | None:
+    lowered = key.strip().lower()
+    hint = PICK_FIELD_HINTS.get(lowered)
+    if hint:
+        return hint
+    for name in PICK_FIELDS:
+        if _levenshtein(lowered, name) <= 2:
+            return name
+    return None
+
+
+def _make_pick(
+    classes: tuple[str, ...], size: tuple[str, Any], min_history: str | None
+) -> UniversePick:
+    name, value = size
+    return UniversePick(
+        classes=classes,
+        top_n=value if name == "top_n" else None,
+        top_fraction=value if name == "top_fraction" else None,
+        all=name == "all",
+        min_history=min_history,
+    )
+
+
+def _flat_pick(universe: object) -> tuple[UniversePick, ...]:
+    uses_model = uses_pick_fields(universe)
+    fields = {name: _universe_field(universe, name) for name in PICK_SIZE_FIELDS}
+    classes = _pick_classes("Universe", _universe_field(universe, "asset_classes"))
+    if not uses_model:
+        # Today's flat form, read without re-judging it: the existing validator
+        # rules own top_n's shape, and a quartile band alone is a selection
+        # (Q-2417) — every market of the pool, cut by the band afterwards.
+        top_n = fields["top_n"]
+        if top_n is None:
+            return (UniversePick(classes=classes, all=True),)
+        return (UniversePick(classes=classes, top_n=top_n),)
+    size = _one_size("Universe", fields, flat=True)
+    min_history = _check_min_history("Universe", _universe_field(universe, "min_history"))
+    if size is None:
+        if _universe_field(universe, "volume_quartiles"):
+            size = ("all", True)
+        else:
+            raise InvalidUniversePicks(top_volume_needs_size_detail())
+    return (_make_pick(classes, size, min_history),)
+
+
+#: The INVALID_UNIVERSE detail for a top_volume Universe with no size at all
+#: (the validator's existing arm, now naming every size word).
+TOP_VOLUME_NEEDS_SIZE_DETAIL = (
+    "Universe mode='top_volume' requires a size: top_n, top_fraction, all, picks or "
+    "volume_quartiles."
+)
+#: Main's words for the same arm, served while ``KEEL_UNIVERSE_PICKS`` is off
+#: (Q-9335): prod never names a size word it refuses.
+TOP_VOLUME_NEEDS_SIZE_DETAIL_HEAD = (
+    "Universe mode='top_volume' requires 'top_n' or 'volume_quartiles' to be set."
+)
+
+
+def flat_top_n_detail(top_n: object) -> str | None:
+    """INVALID_UNIVERSE's detail for a declared flat ``top_n`` that is not a
+    whole number of 1 or more ("Universe top_n must be a whole number of 1 or
+    more, got 200.5."), in the pick reading's own words (Q-9521); None when
+    ``top_n`` is absent or a whole number of 1 or more (an integral float is
+    its int, ``200.0`` is 200). The validator reads it for a declaration using
+    no pick field (:func:`_flat_pick` leaves such a ``top_n`` unjudged so the
+    flat form reads as main's, and nothing else judged it, so ``200.5``, ``0``
+    and ``-3`` validated and reached the resolver), and its STALE_UNIVERSE
+    count arm runs only on a ``top_n`` this accepts. Every other declared
+    value is refused too (Q-9522): text, a numeric string included (``"10"``;
+    no declaration field coerces text, and the seal, the cap and the resolver
+    read only numbers), a bool, a list, a dict and a variable reference (the
+    resolver copies ``top_n`` verbatim, so a variable could never run). Until
+    Q-9522 those validated, and the count arm crashed on text. TS
+    ``flatTopNDetail`` is its twin."""
+    if top_n is None:
+        return None
+    try:
+        _check_size_value("Universe", "top_n", top_n)
+    except InvalidUniversePicks as e:
+        return str(e)
+    return None
+
+
+def top_volume_needs_size_detail() -> str:
+    """The no-size INVALID_UNIVERSE detail: the picks words while
+    ``KEEL_UNIVERSE_PICKS`` is on, main's words while it is off (Q-9335)."""
+    from pipeline_engine.universe_picks_switch import universe_picks_enabled
+
+    return (
+        TOP_VOLUME_NEEDS_SIZE_DETAIL
+        if universe_picks_enabled()
+        else TOP_VOLUME_NEEDS_SIZE_DETAIL_HEAD
+    )
+
+
+def universe_picks(universe: object) -> tuple[UniversePick, ...]:
+    """THE reading of a top_volume declaration's picks, in canonical order
+    (by first class in ASSET_CLASSES order).
+
+    Always populated for a valid ``top_volume`` declaration: the flat form
+    arrives as ONE pick (``("crypto",)`` when no classes are declared), so the
+    resolver has one code path. ``()`` for any other mode. Raises
+    :class:`InvalidUniversePicks` with the INVALID_UNIVERSE detail on the
+    first rule of §3.2 the declaration breaks (the same detail the validator
+    reports). Accepts a ``UniverseSpec``, a blob's ``universe`` dict or a
+    graph universe dict.
+    """
+    if (_universe_field(universe, "mode") or "manual") != "top_volume":
+        return ()
+    raw = _universe_field(universe, "picks")
+    picks = _flat_pick(universe) if raw is None else _listed_picks(raw, universe)
+    if _universe_field(universe, "volume_quartiles") and any(
+        p.top_fraction is not None for p in picks
+    ):
+        raise InvalidUniversePicks(QUARTILES_BESIDE_FRACTION_DETAIL)
+    return tuple(sorted(picks, key=lambda p: ASSET_CLASSES.index(p.classes[0])))
+
+
+def _pick_model_raw_json(universe: object) -> str:
+    """The canonical JSON of every pick-model field as declared — what an
+    invalid selection seals and compares as (the ``_floor`` precedent)."""
+    return declared_value_json(
+        {
+            name: _universe_field(universe, name)
+            for name in ("asset_classes", "top_n", *PICK_MODEL_FIELDS)
+        }
+    )
+
+
+def universe_picks_or_invalid(universe: object) -> tuple[UniversePick, ...] | InvalidValue:
+    """:func:`universe_picks`, or an :class:`InvalidValue` carrying the raw
+    pick-model fields' canonical JSON. Never raises: writers, the criteria
+    and the seal use this form."""
+    try:
+        return universe_picks(universe)
+    except (InvalidUniversePicks, InvalidAssetClasses):
+        return InvalidValue(_pick_model_raw_json(universe))
+
+
+def _declared_count(top_n: object) -> int | None:
+    """A declared ``top_n`` as the number of markets it asks for: a whole
+    number, or an integral float read as its int (the pick reading reads
+    ``3.0`` as 3, and JS has one number type, so TS ``Number.isInteger``
+    counts ``201.0`` too). None for anything else, a bool included. The flat
+    ``top_n`` and every pick's ``top_n`` are counted by this one reading
+    (Q-9519: a flat ``201.0`` passed the cap while ``201`` did not)."""
+    if isinstance(top_n, float) and top_n.is_integer():
+        top_n = int(top_n)
+    return top_n if _is_int(top_n) else None
+
+
+def _picks_top_n_total(picks: object) -> int | None:
+    """The markets a ``picks`` list names by count: the sum of its picks'
+    whole-number ``top_n`` (:func:`_declared_count`). None when no pick names
+    a count. Read off the raw list, so a pick the reading refuses for another
+    reason still counts here, in both engines (TS ``picksTopNTotal``)."""
+    if not isinstance(picks, (list, tuple)):
+        return None
+    counts = []
+    for pick in picks:
+        top_n = _declared_count(pick.get("top_n") if isinstance(pick, dict) else None)
+        if top_n is not None:
+            counts.append(top_n)
+    return sum(counts) if counts else None
+
+
+def universe_over_cap(universe: object) -> tuple[str, int] | None:
+    """THE reading of a Universe's DECLARED size against
+    :data:`MAX_UNIVERSE_SYMBOLS` (Q-9494): ``(field, count)`` for the first of
+    ``symbols`` (a list's entries as written), ``top_n`` (a whole number, an
+    integral float as its int: :func:`_declared_count`), ``picks`` (the sum of
+    its picks' ``top_n``, read the same way; ``all`` and ``top_fraction`` name
+    no number) and ``resolved`` (the baked list) that asks for more, else None.
+    The validator's UNIVERSE_TOO_LARGE and keel-api's run and deploy gate read
+    this; TS ``universeOverCap`` is its twin. Accepts a ``UniverseSpec`` or a
+    blob's ``universe`` dict."""
+    symbols = _universe_field(universe, "symbols")
+    resolved = _universe_field(universe, "resolved")
+    sizes = (
+        ("symbols", len(symbols) if isinstance(symbols, list) else None),
+        ("top_n", _declared_count(_universe_field(universe, "top_n"))),
+        ("picks", _picks_top_n_total(_universe_field(universe, "picks"))),
+        ("resolved", len(resolved) if isinstance(resolved, list) else None),
+    )
+    for field_name, count in sizes:
+        if count is not None and count > MAX_UNIVERSE_SYMBOLS:
+            return field_name, count
+    return None
+
+
+def universe_declared_classes(universe: object) -> tuple[str, ...] | None | InvalidValue:
+    """The classes a top_volume declaration selects, flat or across every
+    pick: the union in ASSET_CLASSES order, ``None`` for crypto alone (the
+    default), an :class:`InvalidValue` when the classes or the picks are
+    invalid. The member rule and the class-boundary warning read THIS, never
+    ``asset_classes`` alone. For any other mode it is ``asset_classes``' own
+    reading (the validator reports a non-crypto value there)."""
+    classes = asset_classes_or_invalid(_universe_field(universe, "asset_classes"))
+    if isinstance(classes, InvalidValue):
+        return classes
+    if (_universe_field(universe, "mode") or "manual") != "top_volume":
+        return classes
+    if _universe_field(universe, "picks") is None and not uses_pick_fields(universe):
+        return classes
+    picks = universe_picks_or_invalid(universe)
+    if isinstance(picks, InvalidValue):
+        return picks
+    chosen = {c for p in picks for c in p.classes}
+    union = tuple(c for c in ASSET_CLASSES if c in chosen)
+    return None if union == (CRYPTO_CLASS,) else union
+
+
+def canonical_pick(pick: UniversePick, *, print_order: bool = False) -> dict[str, Any]:
+    """One pick as JSON data. Canonical (sorted keys: ``all``, ``classes``,
+    ``min_history``, ``top_fraction``, ``top_n``) for the seal and the blob;
+    ``print_order`` puts ``classes`` first, then the size, then
+    ``min_history`` for the emitter. An integral ``top_fraction`` is an int
+    (the ``_number`` rule), so Python and JS render it alike."""
+    name, value = pick.size
+    out: dict[str, Any] = {"classes": list(pick.classes), name: _declared_json_value(value)}
+    if pick.min_history is not None:
+        out["min_history"] = pick.min_history
+    if print_order:
+        return out
+    return {k: out[k] for k in sorted(out)}
+
+
+def canonical_picks(picks: Sequence[UniversePick]) -> list[dict[str, Any]]:
+    """The picks as canonical JSON data, in canonical order."""
+    ordered = sorted(picks, key=lambda p: ASSET_CLASSES.index(p.classes[0]))
+    return [canonical_pick(p) for p in ordered]
+
+
+def folds_flat(picks: Sequence[UniversePick]) -> bool:
+    """Whether a selection is today's one flat ``top_n`` pick — one pick,
+    sized by ``top_n``, no history floor — and so prints, seals and compares
+    exactly as a declaration written before picks existed (rule 8)."""
+    return len(picks) == 1 and picks[0].top_n is not None and picks[0].min_history is None
+
+
+def universe_selection_to_emit(universe: object) -> list[tuple[str, Any]]:
+    """The selection as a WRITER prints it, as ``[(name, value)]`` in print
+    order (rule 2, the canonical round trip):
+
+    - a declaration using none of the pick fields: ``asset_classes`` through
+      :func:`asset_classes_to_emit` and nothing else here (``top_n`` prints
+      with the other flat fields), so every stored source is byte-identical;
+    - one pick: FLAT — ``asset_classes`` (unless crypto), its one size, then
+      ``min_history``;
+    - two or more picks: ``picks=[...]`` in canonical order with ``classes``
+      first, then the size, then ``min_history`` in each, and no flat field;
+    - an invalid selection: every pick field as declared, so the validator's
+      finding points at what was written.
+
+    The emitter prints these first (after ``market``) and skips the same
+    names in its flat loop. ``json_safe`` is not needed: a valid selection is
+    plain data, and an invalid one is passed as declared like the classes.
+    """
+    classes_raw = _universe_field(universe, "asset_classes")
+    if _universe_field(universe, "picks") is None and not uses_pick_fields(universe):
+        classes = asset_classes_to_emit(classes_raw)
+        return [] if classes is None else [("asset_classes", classes)]
+    picks = universe_picks_or_invalid(universe)
+    if isinstance(picks, InvalidValue) or not picks:
+        out: list[tuple[str, Any]] = []
+        for name in ("asset_classes", "picks", "top_n", "top_fraction", "all", "min_history"):
+            value = _universe_field(universe, name)
+            if value is not None:
+                out.append((name, value))
+        return out
+    if len(picks) == 1:
+        pick = picks[0]
+        out = []
+        if pick.classes != (CRYPTO_CLASS,):
+            out.append(("asset_classes", list(pick.classes)))
+        name, value = pick.size
+        out.append((name, value))
+        if pick.min_history is not None:
+            out.append(("min_history", pick.min_history))
+        return out
+    return [("picks", [canonical_pick(p, print_order=True) for p in picks])]
+
+
+def universe_blob_selection(universe: object) -> list[tuple[str, Any]]:
+    """The pick-model fields as the compiled blob carries them (``dsl/resolver``):
+    the canonical form of :func:`universe_selection_to_emit` minus
+    ``asset_classes`` (the blob writes it through ``asset_classes_to_emit``
+    already) and minus ``top_n`` when it is the one flat size (the blob writes
+    it already), plus ``exclude_tags``. JSON-safe: an invalid value is passed
+    as declared with a variable reference as ``{"$ref": name}``. Empty for a
+    declaration without pick fields, so every existing blob is byte-identical.
+    """
+    out: list[tuple[str, Any]] = []
+    if _universe_field(universe, "picks") is not None or uses_pick_fields(universe):
+        picks = universe_picks_or_invalid(universe)
+        if isinstance(picks, InvalidValue) or not picks:
+            for name in PICK_MODEL_FIELDS:
+                value = _universe_field(universe, name)
+                if value is not None:
+                    out.append((name, _declared_json_value(value)))
+        elif len(picks) == 1:
+            # The list spelling of one pick (``picks=[{...}]``) carries its
+            # classes and top_n nowhere else; the flat spelling wrote them.
+            pick = picks[0]
+            declared_classes = asset_classes_or_invalid(_universe_field(universe, "asset_classes"))
+            if pick.classes != (CRYPTO_CLASS,) and declared_classes is None:
+                out.append(("asset_classes", list(pick.classes)))
+            name, value = pick.size
+            if name != "top_n" or _universe_field(universe, "top_n") is None:
+                out.append((name, _declared_json_value(value)))
+            if pick.min_history is not None:
+                out.append(("min_history", pick.min_history))
+        else:
+            out.append(("picks", canonical_picks(picks)))
+    tags = exclude_tags_to_emit(_universe_field(universe, "exclude_tags"))
+    if tags is not None:
+        out.append(("exclude_tags", _declared_json_value(tags)))
+    return out
+
+
+def exclude_tags_to_emit(value: object) -> Any:
+    """What a WRITER emits for ``exclude_tags``: nothing (``None``) for
+    absent, the normalised list when valid, the value as declared when
+    invalid, ``[]`` included (the validator reports it)."""
+    tags = exclude_tags_or_invalid(value)
+    if isinstance(tags, InvalidValue):
+        return value
+    return None if tags is None else list(tags)
+
 
 #: The data-loader parameters the loader half of UNSUPPORTED_MARKET judges,
 #: by FIELD (never by class): every data loader whose signature declares one
@@ -481,6 +1431,42 @@ def universe_criteria(universe: UniverseSpec) -> tuple:
     for alias, target in UNIVERSE_FIELD_ALIASES.items():
         if values.get(target) is None and values.get(alias) is not None:
             values[target], values[alias] = values[alias], None
+    # Asset classes compare as read (S01 §5.7): absent, ["crypto"] and
+    # ["crypto", "crypto"] are one criterion, order never matters, and an
+    # invalid value is its own InvalidValue, never equal to a valid spelling.
+    if "asset_classes" in values:
+        values["asset_classes"] = asset_classes_or_invalid(values["asset_classes"])
+    from pipeline_engine.universe_picks_switch import (
+        PICK_MODEL_FIELD_NAMES,
+        declared_pick_fields,
+        universe_picks_enabled,
+    )
+
+    if not universe_picks_enabled():
+        # KEEL_UNIVERSE_PICKS off (Q-9335): main's reading, tuple for tuple
+        # (universe_picks_switch_off_test pins it to release-v1.215's). A pick
+        # field is refused at the API while off, so a declaration main accepts
+        # sets none and the five are left out; one that sets any keeps it as
+        # declared, so it can only ever read as changed (the re-resolving side).
+        declared = set(declared_pick_fields(universe))
+        return tuple(
+            (name, _freeze(value))
+            for name, value in values.items()
+            if name not in PICK_MODEL_FIELD_NAMES or name in declared
+        )
+    # The selection compares as READ (UNIVERSE-DESIGN §3.2): a top_volume
+    # declaration folds classes, size and floor into the one canonical
+    # ``picks`` reading, so the flat spelling of one pick and ``picks=[one]``
+    # are one criterion and a hand-written order of two picks is no change.
+    # The tuple is only ever compared with another tuple from this function,
+    # never stored, so folding today's flat form too changes no verdict: two
+    # declarations that were equal field by field read as the same pick.
+    if universe.mode == "top_volume":
+        values["picks"] = universe_picks_or_invalid(universe)
+        for name in ("asset_classes", "top_n", "all", "top_fraction", "min_history"):
+            values[name] = None
+    if "exclude_tags" in values:
+        values["exclude_tags"] = exclude_tags_or_invalid(values["exclude_tags"])
     return tuple((name, _freeze(value)) for name, value in values.items())
 
 
@@ -497,6 +1483,12 @@ def universe_spec_with_declared_state(
     lookback: str | None = None,
     volume_quartiles: list[str] | None = None,
     min_trailing_dollar_volume: float | None = None,
+    asset_classes: list[str] | None = None,
+    picks: list[dict[str, Any]] | None = None,
+    all: bool | None = None,
+    top_fraction: float | None = None,
+    min_history: str | None = None,
+    exclude_tags: list[str] | None = None,
 ) -> UniverseSpec:
     """The replacement Universe for a CRITERIA edit — carrying what it is not editing.
 
@@ -538,7 +1530,58 @@ def universe_spec_with_declared_state(
     (same meaning, DV6b). A declaration carrying both names is ambiguous and
     raises :class:`AmbiguousUniverseFieldError` unless the call replaces the
     floor.
+
+    ``asset_classes`` is carried like the floor (S01 §5.7, CS-39): passing it
+    REPLACES the declared value, omitting it KEEPS it, so a ``universe_set``
+    that changes ``top_n`` on a stocks universe keeps it stocks. Clearing is
+    an explicit ``["crypto"]``, which normalises to absent and is not
+    printed. The carry applies only when the call's ``mode`` is
+    ``top_volume``: classes apply to top-volume only, and carrying them into
+    a manual or category declaration would make it INVALID_UNIVERSE. The
+    value is copied as declared, an invalid one included, so validation
+    still reports it.
+
+    The picks model (UNIVERSE-DESIGN §3.2, 2026-12-07; top_volume only):
+    ``picks``, ``top_n``, ``top_fraction`` and ``all`` are the SIZE and are
+    written as given, like ``top_n`` always was — a call that passes ``picks``
+    carries none of the existing flat classes (each pick names its own), and a call that passes
+    none of them clears the size exactly as ``top_n=None`` did. ``min_history``
+    and ``exclude_tags`` are carried like the floor: passing REPLACES, omitting
+    KEEPS — ``min_history`` only from a flat declaration (inside ``picks`` it
+    travels with its pick), and both only into a top_volume declaration.
+    ``exclude_tags=[]`` CLEARS the tags (the declaration then carries none):
+    an empty list is not a value a Universe may declare (INVALID_UNIVERSE,
+    as the resolver refuses it), so the call's "no tags" is written as absent.
     """
+    flat_existing = existing is not None and existing.picks is None
+    if mode == "top_volume":
+        declared_classes = (
+            asset_classes
+            if asset_classes is not None
+            else (existing.asset_classes if flat_existing else None)
+        )
+        if picks is not None:
+            # Each pick names its own classes, so the existing flat classes
+            # are never carried beside picks; classes the CALL passes beside
+            # picks are written as given and validation names the pair
+            # (rule 2: never a silent winner).
+            declared_classes = asset_classes
+        declared_min_history = (
+            min_history
+            if min_history is not None
+            else (existing.min_history if flat_existing and picks is None else None)
+        )
+        if exclude_tags is None:
+            declared_tags = existing.exclude_tags if existing is not None else None
+        elif isinstance(exclude_tags, (list, tuple)) and not exclude_tags:
+            declared_tags = None  # "no tags": cleared, never declared empty
+        else:
+            declared_tags = exclude_tags
+    else:
+        declared_classes = None
+        declared_min_history = None
+        declared_tags = None
+        picks = all = top_fraction = None
     candidate = UniverseSpec(
         mode=mode,
         market=market,
@@ -554,6 +1597,12 @@ def universe_spec_with_declared_state(
             if min_trailing_dollar_volume is not None
             else (dollar_volume_floor(existing) if existing else None)
         ),
+        asset_classes=declared_classes,
+        picks=picks,
+        all=all,
+        top_fraction=top_fraction,
+        min_history=declared_min_history,
+        exclude_tags=declared_tags,
         groups=existing.groups if existing else None,
     )
     if existing is not None and universe_criteria(candidate) == universe_criteria(existing):
@@ -837,6 +1886,14 @@ __all__ = [
     "DOLLAR_VOLUME_FLOOR_FIELD",
     "LOADER_MARKET_FIELDS",
     "MISSING",
+    "ASSET_CLASSES",
+    "ASSET_CLASSES_MODE_DETAIL",
+    "ASSET_CLASSES_SHAPE_DETAIL",
+    "ASSET_CLASS_DISPLAY",
+    "ASSET_CLASS_HINTS",
+    "CRYPTO_CLASS",
+    "RESOLVE_UNIVERSE_AGAIN",
+    "SUPPORTED_BUILDER_DEXES",
     "SUPPORTED_DEXES",
     "SUPPORTED_EXCHANGES",
     "SUPPORTED_MARKETS",
@@ -845,6 +1902,8 @@ __all__ = [
     "UNIVERSE_RESOLUTION_FIELDS",
     "VENUE_MARKETS_NOT_SUPPORTED",
     "AmbiguousUniverseFieldError",
+    "InvalidAssetClasses",
+    "InvalidValue",
     "ComponentRef",
     "ExecutionSpec",
     "FactoryCallSpec",
@@ -864,9 +1923,13 @@ __all__ = [
     "VariableAssignment",
     "VariableRef",
     "ambiguous_universe_fields",
+    "asset_classes_or_invalid",
+    "asset_classes_to_emit",
+    "declared_value_json",
     "dollar_volume_floor",
     "dollar_volume_floor_to_emit",
     "execution_params_to_emit",
+    "normalise_asset_classes",
     "universe_criteria",
     "universe_spec_with_declared_state",
     "unsupported_market_message",

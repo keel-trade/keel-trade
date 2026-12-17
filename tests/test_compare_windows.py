@@ -183,6 +183,18 @@ def fork_pair() -> dict:
 
 
 def _sentences(env: dict) -> list[str]:
+    """Every comparability sentence served: the card's lines and the agent's (Q-10930 split them)."""
+    view = env["view"]
+    return (
+        list(view["warnings"])
+        + list(view["notes"])
+        + list(env["comparability_warnings"])
+        + [line for line in view["markdown"].splitlines() if line.startswith("Windows ")]
+    )
+
+
+def _card_lines(env: dict) -> list[str]:
+    """What the compare card draws: ``view.warnings`` then ``view.notes``."""
     view = env["view"]
     return list(view["warnings"]) + list(view["notes"])
 
@@ -342,6 +354,56 @@ def test_no_comparability_sentence_carries_a_raw_value() -> None:
             checked += 1
     assert checked >= 6  # non-vacuous: the arms really said things
     assert pairs >= 1  # and the exemption is exercised, not dead
+    # Q-10930: the exemption is the AGENT's. A card line carries no input pair at all.
+    for arm, env in arms.items():
+        for line in _card_lines(env):
+            assert not INPUT_PAIR.search(line) and not RAW.search(line), (arm, line)
+
+
+# ── The card's words, the agent's words (Q-10930) ────────────────────
+#
+# Phone check 2026-12-17: the compare card drew the whole window sentence,
+# approach and `start_date=… end_date=…` pair included, nine lines at 320 px,
+# so a three-run compare was 764 px tall against the 680 px phone budget.
+
+#: Words a card line never carries: the run tool's parameter names and the approach's instruction.
+AGENT_WORDS = re.compile(r"start_date|end_date|run the first|pass its|To compare variants")
+
+
+def test_the_card_says_which_runs_cover_what_and_the_agent_keeps_the_approach() -> None:
+    """A material difference: the card's line names each run's start in the cards' date format and nothing else;
+    ``comparability_warnings`` and the text block keep the whole sentence with its approach and pair.
+
+    SEED (run 2026-12-17, reverted by reversing the edit): in ``build_comparison_view`` set ``shown = {}`` -> this
+    arm reds on the card line (the whole sentence is drawn again); the note arm below stays green."""
+    env = material_set()
+    (agent,) = env["comparability_warnings"]
+    # Non-vacuity (no seed of the card line moves these): the agent's sentence carries the approach and the pair.
+    assert INPUT_PAIR.search(agent) and "pass its start_date/end_date" in agent, agent
+    assert agent in env["view"]["markdown"], env["view"]["markdown"]
+    assert env["view"]["warnings"] == [
+        "Windows differ — v1 and v2 start Jul 27, 2024; v3 and v4 start Jan 3, 2025."
+    ]
+    assert not any(AGENT_WORDS.search(line) for line in _card_lines(env)), _card_lines(env)
+
+
+def test_control_a_note_the_person_may_read_is_the_same_line_on_both() -> None:
+    """CONTROL: the one-day tail's note carries no approach, so the card and the agent read one line."""
+    env = founder_pair()
+    assert env["view"]["notes"] and env["view"]["notes"][0] in env["view"]["markdown"]
+    assert not any(AGENT_WORDS.search(line) for line in _card_lines(env))
+
+
+def test_windows_that_do_not_overlap_are_said_without_the_approach_on_the_card() -> None:
+    got = compare_windows(
+        [{"start": "2024-01-01", "end": "2024-06-01"}, {"start": "2025-01-01", "end": "2025-06-01"}],
+        ["v1", "v2"],
+    )
+    assert got is not None and got["sentence"].startswith("Windows do not overlap")
+    assert INPUT_PAIR.search(got["sentence"]), got["sentence"]
+    assert got["card_line"] == (
+        "Windows do not overlap — v1 covers Jan 1, 2024 – May 31, 2024; v2 covers Jan 1, 2025 – May 31, 2025."
+    ), got["card_line"]
 
 
 @pytest.mark.parametrize(

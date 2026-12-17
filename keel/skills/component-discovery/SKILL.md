@@ -29,6 +29,8 @@ references:
 
 # Method
 
+<!-- level1: off -->
+
 ## Step 1 — Translate words into a concept
 
 "Beta hedge", "trailing stop", "regime detection", "Kalman filter" — search
@@ -96,3 +98,4 @@ the `strategy-creation` workflow; adding it to an existing one is
 1. "Is there a component for beta hedging in Keel?"
 2. "How do I add a trailing stop to my strategy?"
 3. "What components handle regime detection on funding rates?"
+<!-- /level1 -->

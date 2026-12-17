@@ -185,7 +185,9 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # round trip, then attach the presigned `results.json` URL when
     # available.
     try:
-        detail = client.get(f"/v1/backtests/{seg(backtest_id)}")
+        from ._backtest_view import detail_params
+
+        detail = client.get(f"/v1/backtests/{seg(backtest_id)}", **detail_params())
     except NotFoundError:
         raise NotFoundError(
             f"Backtest {backtest_id} not found.",
@@ -224,7 +226,22 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # ordering/labeling only, so stored keys (fee ratios, warnings,
     # wipeout markers, ...) are never silently dropped from the envelope.
     if detail.get("metrics"):
-        extra["metrics_raw"] = detail["metrics"]
+        from ._backtest_view import fee_share_block, unrepeated_metrics, without_store_path
+
+        # Round 3b item 34 (L2-26, L2-25): no store path, and the fee share said, while level 1 is on; off, today's.
+        # L1-05 (Q-10362): nor a member `summary_metrics` already says, so a stored metric is sent once.
+        extra["metrics_raw"] = unrepeated_metrics(
+            without_store_path(detail["metrics"]), summary_metrics
+        )
+        fee_share = fee_share_block(detail["metrics"])
+        if fee_share is not None:
+            extra["fee_share"] = fee_share
+        # Round L2, L2-24 (T5): which way the stored carry figure went, in words (level 1 only).
+        from ._backtest_view import funding_words
+
+        carry_words = funding_words(detail["metrics"])
+        if carry_words is not None:
+            extra["funding_words"] = carry_words
         # Q-1583 step 4: what the run has to SAY beside its numbers — the
         # non-result label (warm-up consumed the window / no position opened)
         # and the per-asset notes (delisted, unavailable across a recorded
@@ -243,7 +260,12 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # tearsheet link is the user's way to the full result.
     from ._toolsets import is_listed_profile
 
-    if status in {"completed", "succeeded"} and not is_listed_profile():
+    # 3C-26 (level 1): the signed link (an hour) is served only when `results_url` asks; otherwise the answer says it
+    # can be asked for. An agent saved the whole link as if it were the result (W23, W16).
+    withheld = results_link_withheld(args)
+    if withheld and status in {"completed", "succeeded"} and not is_listed_profile():
+        extra["results_url_note"] = results_url_note()
+    if status in {"completed", "succeeded"} and not is_listed_profile() and not withheld:
         try:
             results = client.get(f"/v1/backtests/{seg(backtest_id)}/results")
             if isinstance(results, dict):
@@ -277,6 +299,10 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         answer = client.get(f"/v1/backtests/{seg(backtest_id)}/slice", **slice_params)
         if isinstance(answer, dict) and isinstance(answer.get("slice"), dict):
             extra["slice"] = answer["slice"]
+        # 3C-33: this tool's `end` is inclusive where keel_backtest_positions' is exclusive; the answer says which.
+        window = slice_window_line(slice_params)
+        if window:
+            extra["window_line"] = window
     if args.get("periods"):
         # The slice per calendar period as ONE table (Q-2565): keel-api's
         # `/periods` calls the same owner once per month or quarter, so a
@@ -292,6 +318,41 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # The run's served facts: the window object, and on a completed run the
     # reference, realism, sample-size and good-result data (spec 02 §2.4).
     attach_run_facts(extra, detail, client=client, reference=reference)
+
+    # Level 1 (tool spec §3.1, T6 T7 T8): the conditions and coverage in words, where trading starts, realised
+    # volatility, carry apart from price, the measure behind each number and what was tried. Read only when level 1
+    # is on and the service lists `series`; off, the answer is today's and none of these reads is made.
+    # A `series` asked of a run that has not completed is read too, so the service's refusal is the answer.
+    if status in {"completed", "succeeded"} or args.get("series"):
+        attach_level1_reads(extra, client, backtest_id, detail, args)
+        # Q-9169 (L3-33): a run that trades builder-dex markets says their fee is per market.
+        from ._backtest_view import note_builder_dex_fees
+
+        note_builder_dex_fees(extra)
+    if status in {"completed", "succeeded"}:
+        # L2-22 (T15, W16 all three tiers): the reads by coin and by period, each with what it adds, as optional
+        # reads (`more`); a summary named neither. The period read is not offered when this call asked for it.
+        # L2-23 (T16): the tried count and the cost block hold a question a Check answers; its plan call too.
+        # Fix round 2 (skill test 2, W16): the breakdown entry names the totals read by coin beside the month table.
+        from ._backtest_view import (
+            POSITIONS_ADDS,
+            add_more,
+            breakdown_more,
+            check_more,
+            more_entry,
+        )
+
+        add_more(
+            extra,
+            more_entry("keel_backtest_positions", {"backtest_id": backtest_id}, POSITIONS_ADDS),
+            breakdown_more(backtest_id, args),
+            check_more(
+                detail.get("strategy_id"),
+                detail.get("sequence_number"),
+                tried=extra.get("tried"),
+                varied=detail.get("variation"),
+            ),
+        )
 
     # The full-profile `deploy:` line (spec 02 §2.4 — the nudge is retired;
     # the listed profile carries the `good_result:` fact line only).
@@ -321,15 +382,163 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         extra["view"] = view
         attach_run_config(extra, view, client, detail)
 
-    return OutcomeResult(
+    # 3C-25 (level 1): the unit beside each return field served, percent or fraction; no value changes.
+    from ._backtest_view import return_units
+
+    units = return_units({**extra, "summary_metrics": summary_metrics})
+    if units:
+        extra["units"] = units
+
+    # L2-26 (audit A-5, level 1): what restates another key or names an internal hash leaves the answer; off, today's.
+    from . import _backtest_view
+
+    result = OutcomeResult(
         run_id=backtest_id,
         hero_url=hero_url,
         share_url=None,
         summary_metrics=summary_metrics,
         resource_uri=resource_uri,
-        extra=extra,
+        extra=_backtest_view.without_restatements(extra),
+    )
+    # L2-30 (T19, A-7; level 1): a daily series that makes the answer longer than the host cuts is paged by size,
+    # with `next_start` and the page in words (W17 Opus: 149 KB, cut whole). A short series is today's.
+    _backtest_view.page_series_to_fit(result)
+    return result
+
+
+def slice_window_line(params: dict[str, Any]) -> str | None:
+    """3C-33: the slice's days as asked, in words: both ends included (``end`` defaults to the run's last day)."""
+    start, end = params.get("start"), params.get("end")
+    if start and end:
+        return f"The slice runs from {start} through {end}, both days included."
+    if start:
+        return f"The slice runs from {start} (included) through the run's last day."
+    if end:
+        return f"The slice runs from the run's first day through {end}, which is included."
+    return None
+
+
+def results_url_note() -> str:
+    """3C-26: what a level 1 answer says in place of the signed results link, naming the call on this surface."""
+    from ._surface_hints import usage_hint
+
+    how = usage_hint(
+        "`keel backtest summarize <backtest_id> --results-url`",
+        "`keel_backtest_summarize` with `results_url: true`",
+    )
+    return (
+        f"The run's full results file is served as a signed link, valid an hour, only when asked: {how}. "
+        "The numbers in this answer are the result."
     )
 
+
+def results_link_withheld(args: dict) -> bool:
+    """3C-26: whether this answer leaves the signed results link out: level 1 is on with ``series`` listed (the
+    capability of the ``results_url`` input that asks for it) and the caller did not ask."""
+    from ._backtest_view import SERIES_CAPABILITY, level1_on_for
+
+    return level1_on_for(SERIES_CAPABILITY) and not args.get("results_url")
+
+
+def attach_level1_reads(
+    extra: dict[str, Any], client: Any, backtest_id: str, detail: dict, args: dict
+) -> None:
+    """The level 1 additions to a completed run's answer (lanes B-5, B-4, C3), each in the answer the model reads.
+
+    ``series`` (an input, so its refusal is the result): ``daily`` puts ``GET /series`` under ``series``,
+    ``totals`` puts ``GET /totals`` under ``totals``, both over ``start``/``end`` (days, inclusive). Every other
+    read is an addition: one that fails is named in ``level1_not_read``, never guessed."""
+    from ._backtest_view import (
+        SERIES_CAPABILITY,
+        by_source_block,
+        conditions_block,
+        level1_on_for,
+        measures_block,
+        parallel_map,
+        run_read,
+        series_answer,
+        tried_block,
+        volatility_block,
+    )
+
+    if not level1_on_for(SERIES_CAPABILITY):
+        return
+    asked = args.get("series")
+    stretch = {"start": args.get("start"), "end": args.get("end")}
+    include = ",".join(args.get("series_include") or []) or None
+    strategy_id = detail.get("strategy_id")
+    version = detail.get("sequence_number")
+    ref = f"{strategy_id}@{version}" if strategy_id and version is not None else strategy_id
+    reads = [
+        lambda: run_read(client, backtest_id, "record"),
+        lambda: run_read(
+            client,
+            backtest_id,
+            "series",
+            strict=asked == "daily",
+            **(stretch if asked == "daily" else {}),
+            include=include if asked == "daily" else None,
+        ),
+        lambda: run_read(client, backtest_id, "totals"),
+        lambda: tried_block(client, ref),
+    ]
+    if asked == "totals":
+        reads.append(lambda: run_read(client, backtest_id, "totals", strict=True, **stretch))
+    record, series, totals, tried, *asked_totals = parallel_map(lambda read: read(), reads)
+    missing: list[str] = []
+    conditions = conditions_block(record)
+    if conditions is not None:
+        extra["conditions"] = conditions
+    else:
+        missing.append("conditions")
+    volatility = volatility_block(series)
+    if volatility is not None:
+        extra["volatility"] = volatility
+    else:
+        missing.append("volatility")
+    by_source = by_source_block(totals)
+    if by_source is not None:
+        extra["by_source"] = by_source
+    else:
+        missing.append("by_source")
+    # L2-22 (A-25, W23): the days with an order and the orders a day, from the series this read already made.
+    from ._backtest_view import activity_block
+
+    activity = activity_block(series, detail.get("metrics"), conditions)
+    if activity is not None:
+        extra["activity"] = activity
+    extra["measures"] = measures_block(record, series)
+    # Round 3b item 34 (L2-14): where two measures of one family meet, each one's definition.
+    from ._backtest_view import measure_lines
+
+    # L2-27: only the ids of numbers this answer quotes: a `series.*` id names a series column, quoted only when the
+    # daily series is served (the volatility the series read gives rides under its own key).
+    quoted = [
+        measure
+        for key, measure in extra["measures"]["ids"].items()
+        if not str(key).startswith("series.") or asked == "daily"
+    ]
+    said = measure_lines(client, quoted)
+    if said:
+        extra["measure_lines"] = said
+    if tried is not None:
+        extra["tried"] = tried
+    if asked == "daily" and series is not None:
+        extra["series"] = series_answer(series)
+    if asked == "totals" and asked_totals and asked_totals[0] is not None:
+        extra["totals"] = {**asked_totals[0], **(by_source_block(asked_totals[0]) or {})}
+    if missing:
+        extra["level1_not_read"] = missing
+
+
+#: Tool spec T6 (level 1, capability ``series``): the series a caller reads for its own analysis, riding on this
+#: tool on the hosted connector (QD-85). No word in it is a listed-banned token.
+SERIES_PARAM_TEXT = (
+    "Optional: `daily` adds the run's daily series (equity, return, exposure, price, carry and cost by day, "
+    "turnover; warm-up days included and marked), paged by days with `next_start`; `totals` "
+    "adds its P&L over the stretch by coin, by source (price, carry, fees, slippage) and by side, the parts summing "
+    "to the whole. Both read `start`/`end` as days, inclusive."
+)
 
 #: spec 07 §5 (D13), the approved text for the new parameters. The listed
 #: profile's copy differs by ONE word: "trading" is a listed-banned token
@@ -381,10 +590,38 @@ INPUT_SCHEMA: dict[str, Any] = {
             "enum": list(PERIOD_GRAINS),
             "description": PERIODS_PARAM_TEXT,
         },
+        "series": {
+            "type": "string",
+            "enum": ["daily", "totals"],
+            "description": SERIES_PARAM_TEXT,
+            "x-level1": "series",
+        },
+        "series_include": {
+            "type": "array",
+            "items": {"type": "string", "enum": ["weights", "by_coin"]},
+            "uniqueItems": True,
+            "description": (
+                "With `series=daily`: `weights` adds the weights held at each day's last bar (92 days a read), "
+                "`by_coin` the orders, value and fees by coin."
+            ),
+            "x-level1": "series",
+        },
+        # 3C-26: the signed link to the full results file, served only when asked while level 1 is on.
+        "results_url": {
+            "type": "boolean",
+            "description": "Adds the signed link to the run's full results file (valid an hour).",
+            "x-level1": "series",
+        },
     },
 }
+#: The listed profile never serves the signed link (Q-2268), so `results_url` is not one of its inputs.
 LISTED_INPUT_SCHEMA: dict[str, Any] = listed_schema(
-    "keel_backtest_summarize", INPUT_SCHEMA, descriptions={"start": LISTED_SLICE_PARAM_TEXT}
+    "keel_backtest_summarize",
+    {
+        **INPUT_SCHEMA,
+        "properties": {k: v for k, v in INPUT_SCHEMA["properties"].items() if k != "results_url"},
+    },
+    descriptions={"start": LISTED_SLICE_PARAM_TEXT},
 )
 
 BACKTEST_SUMMARIZE = register(
@@ -399,18 +636,32 @@ BACKTEST_SUMMARIZE = register(
         # over removing exposure); system/chat/tool_usage.md:17;
         # system/reasoning_principles.md.
         description=(
-            "Show ONE completed backtest run in full — several runs together are "
-            "`keel_backtest_compare`, a still-running one `keel_backtest_watch`. The card "
-            "carries return, max drawdown, Sharpe, win rate, turnover, carry, "
-            "the window, the equity curve and the tearsheet link. Complete only at a "
+            "Shows one completed backtest in full, drawn as its card; several runs "
+            "together are `keel_backtest_compare`, a still-running one "
+            "`keel_backtest_watch`. Return, max drawdown, Sharpe, win "
+            "rate, turnover, carry, the window, the equity curve and the tearsheet link. "
+            "Complete only at a "
             "terminal status. `exposure` "
             "says how much of the window held positions; `start` / `end` / `capital` "
             "report part of the run as `slice`."
         ),
+        level1_description=(
+            "Shows one completed backtest in full, drawn as its card; several runs "
+            "together are `keel_backtest_compare`, a still-running one "
+            "`keel_backtest_watch`. Return, max drawdown, Sharpe, win "
+            "rate, turnover, carry, the window, the equity curve and the tearsheet link. "
+            "Complete only at a "
+            "terminal status. `exposure` "
+            "says how much of the window held positions; `start` / `end` / `capital` "
+            "report part of the run as `slice`. Also: the run's conditions and coverage in Keel's words "
+            "(dates asked and covered, warm-up and why the start moved, the coins and the day they were picked, "
+            "costs, cash, build), realised volatility, carry apart from price, the measure behind each number, "
+            "what was tried, and with `series` its daily series or its totals."
+        ),
         input_schema=INPUT_SCHEMA,
         listed_input_schema=LISTED_INPUT_SCHEMA,
         annotations={
-            "title": "Summarize Backtest Results",
+            "title": "Show Backtest Results",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,

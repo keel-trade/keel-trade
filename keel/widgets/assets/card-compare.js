@@ -393,9 +393,29 @@
     });
     host.appendChild(head);
     var shown = v.runs.slice(0, INLINE_RUNS);
+    // Each run's chart line beside its name (F1, Q-9790): under 480 px the
+    // chart draws no legend (four mono labels again cost 170 px of a
+    // phone's display area), so the row carries the swatch the legend did.
+    var curved = [];
+    v.runs.forEach(function (r, i) {
+      if (readCurve(r.curve)) curved.push(i);
+    });
+    curved = curved.slice(0, INLINE_LINES);
     shown.forEach(function (r, i) {
       var item = el("div", "row-item");
-      var lead = el("span", "lead", labelOf(r));
+      var lead = el("span", "lead");
+      lead.title = r.label || labelOf(r);
+      if (curved.indexOf(i) >= 0) {
+        var s = seriesFor(i);
+        var sw = el(
+          "span",
+          "sw" + (s.dash ? " dash" : "") + (i === v.baseline ? " heavy" : ""),
+        );
+        sw.style.borderTopColor = s.stroke;
+        sw.setAttribute("aria-hidden", "true");
+        lead.appendChild(sw);
+      }
+      lead.appendChild(document.createTextNode(labelOf(r)));
       if (i === v.baseline) lead.appendChild(el("span", "base", "baseline"));
       item.appendChild(lead);
       cols.forEach(function (spec) {
@@ -531,8 +551,13 @@
     if (v && typeof v === "object")
       return v.error && !v.runs ? H.prose(v.error) || null : null;
     if (typeof env.code === "string" && typeof env.message === "string")
-      // Server prose, so the ids in it are the server's (Q-1712).
-      return H.prose(env.message) || env.code.replace(/_/g, " ");
+      // F4 (Q-9793): the served person line first; else server prose, so
+      // the ids in it are the server's (Q-1712).
+      return (
+        (H.cardWords && H.cardWords(env)) ||
+        H.prose(env.message) ||
+        env.code.replace(/_/g, " ")
+      );
     return null;
   }
 
@@ -567,6 +592,115 @@
     if (typeof H.refreshLinkRow === "function") H.refreshLinkRow();
   }
 
+  /**
+   * Books and results read together (`mode: "together"`, F-C7): no runs side
+   * by side, so not the table. One plain line, the answer's own first line
+   * (the set's return, volatility, Sharpe and drawdown over the days every
+   * member shares), which the model reads too. Before this the card said
+   * "Comparison unavailable — no runs were returned." over a good result.
+   */
+  function renderTogether(body, env) {
+    var said =
+      Array.isArray(env.lines) && env.lines.length ? env.lines[0] : null;
+    if (!said)
+      said = typeof env.summary_text === "string" ? env.summary_text : null;
+    if (!said) {
+      renderError(body, env, "no runs were returned.");
+      return;
+    }
+    body.textContent = "";
+    if (document.body) {
+      document.body.setAttribute("data-size", "receipt");
+      document.body.setAttribute("data-owns-link", "0");
+      document.body.setAttribute("data-no-hero", "1");
+    }
+    var head = document.getElementById("card-head");
+    if (head) head.hidden = true;
+    var row = el("div", "err-line");
+    if (H.wordmark()) row.appendChild(el("span", "brand", "Keel"));
+    row.appendChild(el("span", "chip", "Read together"));
+    // The set's own numbers, each under its name, and its window in the
+    // card's dates (card audit F5, Q-9794); the sentence is the agent's and
+    // is drawn only when the answer carries no set block.
+    var set =
+      env.together && env.together.set && typeof env.together.set === "object"
+        ? env.together.set
+        : null;
+    var nums = set ? togetherNums(set) : null;
+    if (nums) {
+      row.appendChild(nums);
+      var when = togetherWhen(set);
+      if (when) row.appendChild(el("span", "msg plain cmp-together-w", when));
+    } else {
+      row.appendChild(el("span", "msg plain", H.prose(said) || said));
+    }
+    body.appendChild(row);
+    if (typeof H.refreshLinkRow === "function") H.refreshLinkRow();
+  }
+
+  /** F5: Return · Volatility · Sharpe · Max drawdown, labelled, true minus. */
+  function togetherNums(set) {
+    var F = H.fmt;
+    var pct = function (v) {
+      return typeof v === "number" && isFinite(v) ? v * 100 : null;
+    };
+    var parts = [
+      ["Return", F.pct(pct(set.total_return), { dp: 2 })],
+      ["Volatility", F.rate(pct(set.vol), { dp: 2 })],
+      ["Sharpe", F.ratio(set.sharpe, { dp: 2 })],
+      ["Max drawdown", F.drawdown(pct(set.max_drawdown), { dp: 2 })],
+    ].filter(function (p) {
+      return p[1] && p[1].text && p[1].text !== DASH;
+    });
+    if (!parts.length) return null;
+    var wrap = el("span", "msg plain rr-nums cmp-together");
+    parts.forEach(function (p) {
+      var n = el("span", "rr-num");
+      n.appendChild(el("span", "rr-lab", p[0]));
+      n.appendChild(
+        el("span", "rr-v" + (p[1].tone ? " " + p[1].tone : ""), p[1].text),
+      );
+      wrap.appendChild(n);
+    });
+    return wrap;
+  }
+
+  /** F5: "Jan 6 – Dec 14, 2026 · 343 days · what-if at the given weights". */
+  function togetherWhen(set) {
+    var a = set.first_day;
+    var b = set.last_day;
+    if (!a || !b) return null;
+    var sameYear = String(a).slice(0, 4) === String(b).slice(0, 4);
+    var out = [H.fmtDate(a, !sameYear) + " – " + H.fmtDate(b, true)];
+    if (typeof set.days === "number")
+      out.push(set.days + (set.days === 1 ? " day" : " days"));
+    if (set.kind === "what_if") out.push("what-if at the given weights");
+    return out.join(" · ");
+  }
+
+  /** F-C1: the comparison's coins, costs and tried lines, from the answer. */
+  function compareAssumptions(env) {
+    var out = [];
+    // Level 1 only (QD-86): without the fields level 1 adds (`coins`,
+    // `tried`) the card is today's.
+    if (!env || !(env.coins || env.tried)) return out;
+    var uni = env && env.coins && env.coins.line;
+    if (typeof uni === "string" && uni) out.push("Coins: " + H.prose(uni));
+    var cost = env && env.cost_model && env.cost_model.line;
+    if (typeof cost === "string" && cost) out.push("Costs: " + H.prose(cost));
+    var tried = env && env.tried;
+    var rows = Array.isArray(tried) ? tried : tried ? [tried] : [];
+    var seen = {};
+    rows.forEach(function (t) {
+      var said = t && typeof t.sentence === "string" ? H.prose(t.sentence) : "";
+      if (said && !seen[said]) {
+        seen[said] = true;
+        out.push(said);
+      }
+    });
+    return out;
+  }
+
   function render(env) {
     var body = document.getElementById("card-body");
     if (!body) return;
@@ -582,6 +716,10 @@
       return;
     }
     var v = env && env.view;
+    if (!v && env && env.mode === "together") {
+      renderTogether(body, env);
+      return;
+    }
     if (!v || !Array.isArray(v.runs) || !v.runs.length) {
       renderError(body, env, "no runs were returned.");
       return;
@@ -669,6 +807,14 @@
       if (rc) body.appendChild(rc);
     }
 
+    // What the runs assume, in the words the model reads (spec 03 §7.8 item
+    // 5, F-C1): the coins, the cost rates the set shares and the versions
+    // tried. Each from the answer as served (`coins.line`,
+    // `cost_model.line`, `tried[].sentence`); a field it lacks draws nothing.
+    compareAssumptions(env).forEach(function (line) {
+      body.appendChild(el("p", "note cmp-assume", line));
+    });
+
     // The chart: one line per run, at most four inline.
     var withCurve = [];
     var without = [];
@@ -718,7 +864,9 @@
           ),
         );
       }
-      body.appendChild(legend);
+      // Under 480 px the rows above carry each line's swatch, and their
+      // "+N more in fullscreen" names the runs past them (F1, Q-9790).
+      if (!narrow || full) body.appendChild(legend);
       body.appendChild(chartEl);
       drawIfNeeded(chartEl.clientWidth);
       if (chartW < 0) {
@@ -728,6 +876,8 @@
       }
     }
     without.forEach(function (i) {
+      // On a phone, only for a run its rows show (F1, Q-9790).
+      if (narrow && !full && i >= INLINE_RUNS) return;
       body.appendChild(
         el("p", "note", "no curve for " + labelOf(v.runs[i]).split(" · ")[0]),
       );
@@ -735,14 +885,17 @@
 
     // The comparability warnings, then the notes (Q-1802), capped at
     // two inline.
+    // Under 480 px inline the notes (not the warnings) are Expand's (F1,
+    // Q-9790): a phone's card fits its display area, and the text block
+    // carries every note for the agent.
     var warns = (Array.isArray(v.warnings) ? v.warnings : []).concat(
-      Array.isArray(v.notes) ? v.notes : [],
+      Array.isArray(v.notes) && (full || !narrow) ? v.notes : [],
     );
     if (warns.length) {
       body.appendChild(
         H.list(warns, {
           as: "notes",
-          cap: full ? warns.length : 2,
+          cap: full ? warns.length : narrow ? 1 : 2,
           remainder: "more",
         }),
       );

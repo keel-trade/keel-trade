@@ -6,6 +6,7 @@
 from keel.api_path import seg
 
 from ._screener_commands import SID, B, lines_result, register_command
+from ._share_ref import share_argument
 
 
 REQUIRED_ACTION = "screener.follow"
@@ -13,7 +14,8 @@ REQUIRED_ACTION = "screener.follow"
 
 def _handler(args, ctx):
     client = ctx.get_client()
-    share = args["share_id"]
+    # A share link is read as its id while level 1 is on (T14); a bare id, every call today, is untouched.
+    share = share_argument(args["share_id"])
     if args.get("community"):
         result = client.post(f"/v1/screen-follows/{seg(share)}/community", json={})
     elif args.get("on", True):

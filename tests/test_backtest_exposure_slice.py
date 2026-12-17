@@ -307,8 +307,11 @@ class TestTheSpec07Text:
         assert "trades" not in listed_start
 
     def test_summarize_parameters_carry_the_slice_text(self):
+        from keel.tools.outcomes._base import level1_schema_view
+
         tool = OUTCOMES["keel_backtest_summarize"]
-        props = tool.input_schema["properties"]
+        # What a caller is served with level 1 off (the suite's caller): the level 1 inputs are not published.
+        props = level1_schema_view(tool.input_schema)["properties"]
         assert set(props) == {"backtest_id", "start", "end", "capital", "periods"}
         assert props["start"]["description"] == _bt_sum_mod.SLICE_PARAM_TEXT
         assert "e.g. its last week on $3,000" in _bt_sum_mod.SLICE_PARAM_TEXT

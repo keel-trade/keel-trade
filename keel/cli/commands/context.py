@@ -11,6 +11,8 @@ from pathlib import Path
 
 import click
 
+from keel.tools.outcomes._cli_adapter import HandWrittenCardGroup
+
 from keel.cli.main import _get_format
 from keel.context import (
     append_user_context,
@@ -23,17 +25,31 @@ from keel.context import (
 from keel.output import emit, emit_error
 
 
-@click.group()
+def _from_home(path: Path | str) -> str:
+    """A path as an answer writes it: under the home directory, from ``~`` (3C-40: ``keel context show`` served the
+    absolute home path, which carries the account's user name); anywhere else as it is."""
+    p = Path(path)
+    try:
+        rest = p.relative_to(Path.home())
+    except ValueError:
+        return str(p)
+    return "~" if rest == Path(".") else f"~/{rest.as_posix()}"
+
+
+@click.group(cls=HandWrittenCardGroup)
 def context() -> None:
-    """Manage user / project context (read by the MCP server on session start)."""
+    """Manage this machine's notes and the project's context (read by the MCP server on session start).
+
+    This machine's notes are context.md in the Keel config directory: $KEEL_CONFIG_DIR/context.md, else
+    ~/.keel/context.md. Each config directory keeps its own. The project's context is ./keel.md."""
 
 
 @context.command("init")
-@click.option("--force", is_flag=True, help="Overwrite an existing ~/.keel/context.md")
+@click.option("--force", is_flag=True, help="Overwrite this machine's notes if they exist.")
 @click.option("--user", default="you", help="Identity hint for the template header.")
 @click.pass_context
 def context_init(ctx: click.Context, force: bool, user: str) -> None:
-    """Write the 6-section template to ~/.keel/context.md."""
+    """Write the 6-section template to this machine's notes ($KEEL_CONFIG_DIR/context.md, else ~/.keel/context.md)."""
     try:
         path = init_user_context(user=user, overwrite=force)
     except FileExistsError as e:
@@ -42,10 +58,10 @@ def context_init(ctx: click.Context, force: bool, user: str) -> None:
         return
     emit(
         {
-            "path": str(path),
+            "path": _from_home(path),
             "next_steps": [
-                f"keel context edit             # fill in the template",
-                f"keel context show --layer user",
+                "keel context edit             # fill in the template",
+                "keel context show --layer user",
             ],
         },
         _get_format(ctx),
@@ -66,7 +82,7 @@ def context_show(ctx: click.Context, layer: str) -> None:
     entry = read_user_context() if layer == "user" else read_project_context()
     payload = {
         "layer": entry.layer,
-        "source": str(entry.source) if entry.source else None,
+        "source": _from_home(entry.source) if entry.source else None,
         "exists": entry.exists,
         "body": entry.body,
     }
@@ -77,16 +93,16 @@ def context_show(ctx: click.Context, layer: str) -> None:
 @click.argument("note")
 @click.pass_context
 def context_add(ctx: click.Context, note: str) -> None:
-    """Append a timestamped note to ~/.keel/context.md's ## Notes section."""
+    """Append a timestamped note to the ## Notes section of this machine's notes ($KEEL_CONFIG_DIR/context.md, else ~/.keel/context.md)."""
     path = append_user_context(note)
-    emit({"path": str(path), "appended": note}, _get_format(ctx))
+    emit({"path": _from_home(path), "appended": note}, _get_format(ctx))
 
 
 @context.command("import")
 @click.argument("source")
 @click.pass_context
 def context_import(ctx: click.Context, source: str) -> None:
-    """Replace ~/.keel/context.md with the contents of a file or URL."""
+    """Replace this machine's notes ($KEEL_CONFIG_DIR/context.md, else ~/.keel/context.md) with the contents of a file or URL."""
     if source.startswith(("http://", "https://")):
         import httpx
 
@@ -107,13 +123,13 @@ def context_import(ctx: click.Context, source: str) -> None:
         body = path.read_text(encoding="utf-8")
 
     out_path = write_user_context(body)
-    emit({"path": str(out_path), "bytes": len(body)}, _get_format(ctx))
+    emit({"path": _from_home(out_path), "bytes": len(body)}, _get_format(ctx))
 
 
 @context.command("edit")
 @click.pass_context
 def context_edit(ctx: click.Context) -> None:
-    """Open ~/.keel/context.md in $EDITOR (defaults to vi)."""
+    """Open this machine's notes ($KEEL_CONFIG_DIR/context.md, else ~/.keel/context.md) in $EDITOR (defaults to vi)."""
     path = home_context_path()
     if not path.exists():
         # Initialise first so users always have something to edit.

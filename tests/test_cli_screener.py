@@ -229,10 +229,101 @@ def test_refresh_uses_published_commit_and_off_never_reads_head():
     client = Client()
     ctx = ToolContext(api_client=client)
     OUTCOMES["keel_screener_refresh"].handler({"strategy_id": SID, "on": True}, ctx)
-    assert client.calls[-1][2] == {"commit_id": "published"}
+    # Q-8395: turning it on asks to be fitted to the plan's refresh, so a faster clock is never refused.
+    assert client.calls[-1][2] == {"commit_id": "published", "fit_to_plan": True}
     client.calls = []
     OUTCOMES["keel_screener_refresh"].handler({"strategy_id": SID, "off": True}, ctx)
     assert client.calls == [("delete", f"/v1/screeners/{SID}/refresh", {})]
+
+
+def test_a_refresh_fitted_to_the_plan_says_how_often_in_the_served_words():
+    """Q-8395 (founder 2026-11-24: fitted in one call, told once). keel-api's schedule keeps the screen's own
+    clock (`cadence_minutes`), which is not how often a fitted screen refreshes: the line is its `plan_fitted`
+    words, and the envelope names the plans that refresh faster, never their numbers.
+
+    # SEEDED 2026-11-24: `refresh_lines` ignoring `plan_fitted` says "it recomputes hourly" for a screen that
+    # refreshes daily, and this reds; the control arm below stays green. Reversed."""
+    from keel.tools.outcomes.screener_refresh import refresh_lines, with_fit_names
+
+    served = {
+        "enabled": True,
+        "schedule": {"cadence_minutes": 60, "target_timeframe": "1h"},
+        "plan_fitted": {
+            "unit": "screener_refresh_min_minutes",
+            "timeframe": "1h",
+            "cadence_minutes": 60,
+            "floor_minutes": 1440,
+            "refresh_minutes": 1440,
+            "plan_name": "Free",
+            "higher_plans": [
+                {"plan": p, "version": "v3", "name": p.capitalize()}
+                for p in ("trader", "quant", "pro")
+            ],
+            "message": (
+                "Saved screens on Free refresh daily; this screen's bars close hourly. "
+                "Trader, Quant and Pro run faster."
+            ),
+        },
+    }
+    result = with_fit_names(served)
+    assert refresh_lines(result) == [
+        "Auto-refresh is on. Saved screens on Free refresh daily; this screen's bars close hourly. "
+        "Trader, Quant and Pro run faster."
+    ]
+    assert result["plan_fitted"]["more_plans"] == ["Trader", "Quant", "Pro"]
+    assert "higher_plans" not in result["plan_fitted"]
+    # An older keel-api's fit carries no words: the line still says how often it refreshes, not the clock.
+    wordless = {**served, "plan_fitted": {"refresh_minutes": 1440, "cadence_minutes": 60}}
+    assert refresh_lines(wordless) == [
+        "Auto-refresh is on: it recomputes daily, after each closed bar."
+    ]
+    # The control: a screen whose clock clears the plan's refresh is said on its own clock, as before.
+    plain = {"enabled": True, "schedule": {"cadence_minutes": 60}}
+    assert with_fit_names(plain) is plain
+    assert refresh_lines(plain) == [
+        "Auto-refresh is on: it recomputes hourly, after each closed bar."
+    ]
+
+
+def test_the_cli_copy_fits_by_default_and_names_the_next_step():
+    """`keel screener copy` follows the fork tool's approach (Q-8395): one call, fitted, keel-api's line.
+
+    # SEEDED 2026-11-24: `_copy` passing the args through unchanged (no default fit) reds this; reversed."""
+    line = (
+        "Keeps the 30 most traded of the 180. Free screens cover up to 30 coins. "
+        "Trader, Quant and Pro screen every coin."
+    )
+
+    class Copying:
+        def __init__(self):
+            self.posts = []
+
+        def post(self, path, json=None, **_):
+            self.posts.append((path, json))
+            return {
+                "strategy_id": "str_copy1",
+                "plan_narrowed": {"kept_coins": 30, "message": line},
+                "run": {"run_id": "res_copyrun1", "status": "QUEUED"},
+            }
+
+    client = Copying()
+    result = OUTCOMES["keel_screener_copy"].handler(
+        {"share_id": "RLPLF4EaUX7IlFFP5hBRmk"}, ToolContext(api_client=client)
+    )
+    assert client.posts == [
+        ("/public/screener-shares/RLPLF4EaUX7IlFFP5hBRmk/fork", {"narrow_to_plan": True})
+    ]
+    assert result.extra["plan_narrowed_notice"] == line
+    assert 'keel_screener_view(run_id="res_copyrun1")' in result.extra["next"]
+    # The control: false is the caller asking for the refusal.
+    exact = Copying()
+    OUTCOMES["keel_screener_copy"].handler(
+        {"share_id": "RLPLF4EaUX7IlFFP5hBRmk", "narrow_to_plan": False},
+        ToolContext(api_client=exact),
+    )
+    assert exact.posts[0][1] == {"narrow_to_plan": False}
+    schema = OUTCOMES["keel_screener_copy"].input_schema["properties"]["narrow_to_plan"]
+    assert schema["default"] is True
 
 
 def test_human_cli_does_not_dump_series(monkeypatch):
@@ -633,6 +724,8 @@ def test_follow_list_and_view_lines():
         "Following:",
         "OI build-up · updated · 2026-11-02 · Updated on 2026-11-02 · "
         "https://usekeel.io/share/shr_one · shr_one",
+        # Q-8395: how a followed screen becomes the caller's own, once, under the rows.
+        'To make one your own: keel_strategy_fork(source="<its share_id>").',
     ]
     reset = OUTCOMES["keel_screener_follow_view_set"].handler(
         {"share_id": "shr_one", "reset": True}, ctx

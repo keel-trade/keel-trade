@@ -78,8 +78,10 @@ refusal:
   the product with a causally aligned price branch —
   `{"left": [OpenInterestLoader()], "right": [ExtractSeries(series_name="close")]} -> SignalProduct()` (the
   typed multiply composer; strict shape guard, NaN in ⇒ NaN out). Per-asset
-  alternatives that need no price join: `Difference`/`SignalROC` (OI delta)
-  or a per-asset `RollingZScoreTransform`. `OpenInterestRegime` /
+  alternatives that need no price join: `SignalROC` (a percentage change,
+  comparable across coins) or a per-asset `RollingZScoreTransform`;
+  `Difference` keeps base-coin units, so it serves a per-coin rule only, never
+  a cross-coin rank. `OpenInterestRegime` /
   `PremiumRegime` (per-asset z FIRST, then the cross-sectional median) are
   the positioning regimes for `RegimeGate` / `RegimeScale` — state, never
   direction.
@@ -139,7 +141,8 @@ A moving-level exit ("exit when price returns to SMA24") IS expressible
 today at bar close: store the market mask and close the trade with
 `[Load(...), Exit()]`, a rule below `TradeManager`. The session family IS
 registered, all "supported under bar-close semantics": `SessionMask` (IANA
-zone, DST by the local clock, `anchor="day"` for a 00:00 day),
+zone, DST by the local clock; `anchor="day"` is a 00:00 day, 1 on every bar
+of a 24/7 coin),
 `SessionRangeHigh` / `SessionRangeLow(range_duration="30min")` (NaN until
 the window's last bar closes, then frozen — never partial),
 `SessionCloseExit` (the flat-by-EOD pulse), `SessionVWAP` and

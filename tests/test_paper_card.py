@@ -143,6 +143,9 @@ FLOOR_422 = {
 }
 FLOOR_LINE = "Paper and live on Free run at 1 hour or slower; this strategy is 15min."
 CAP_LINE = "Paper strategies: 1 of 1 running on Free"
+#: The start receipt's line: D-09's "First run: now" as the answer's ``first_trade.text`` says it, shortened for the
+#: card (Q-10720; it read "Started. No fills yet; the first run is queued now.").
+START_NOW = "Started. First run: now, with fills simulated at live prices within about a minute."
 
 #: A paper run with eight hours of history: the monitor's detail, stats and
 #: equity reads (LiveStatsResponse; the equity route's points).
@@ -160,6 +163,17 @@ EQUITY = {
     "points": [
         {"timestamp": f"2026-11-16T{h:02d}:00:00Z", "equity": 10000 + 5.3 * i, "twr_pct": i / 20}
         for i, h in enumerate(range(14, 22))
+    ],
+}
+
+#: Q-10721 / Q-10722 (walk 2026-12-17, D9): a book 18 minutes after its start, its first run filled: keel-api's
+#: detail read with its position count, no stats yet, and an equity read of its start and one mark, $9.60 down.
+YOUNG_EQUITY = {
+    "baseline_value": 10000.0,
+    "current_value": 9990.4,
+    "points": [
+        {"timestamp": "2026-11-16T13:02:00Z", "equity": 10000.0, "twr_pct": 0.0},
+        {"timestamp": "2026-11-16T13:20:00Z", "equity": 9990.4, "twr_pct": -0.096},
     ],
 }
 
@@ -216,6 +230,51 @@ PAPER_SUMMARY = {
     ],
 }
 NO_RUNS = {"total_account_value": 0, "active_count": 0, "total_count": 0, "deployments": []}
+
+#: F-C3 (level 3 walk, 2026-12-15): two young paper books with no closed trade.
+#: keel-api sends `total_pnl` 0 (realised only, COALESCE'd) for both; one book's
+#: return including open positions is measured (−9.74), the other's is not
+#: (null). The card drew "SIMULATED P&L $0.00" for both.
+YOUNG_PAPER_SUMMARY = {
+    "total_account_value": 19990.26,
+    "total_realized_pnl": 0.0,
+    "total_unrealized_pnl": None,
+    "active_count": 2,
+    "total_count": 2,
+    "included": ["book_return"],
+    "deployments": [
+        {
+            "deployment_id": "dep_y1",
+            "name": "Funding carry",
+            "status": "LIVE",
+            "total_pnl": 0.0,
+            "position_count": 96,
+            "venue": {"code": "PAPER", "capital_class": "practice"},
+            "book_return": {
+                "starting_capital": 10000.0,
+                "account_value": 9990.26,
+                "pnl_including_open": -9.74,
+                "return_pct_including_open": -0.0974,
+                "realized_pnl": 0.0,
+            },
+        },
+        {
+            "deployment_id": "dep_y2",
+            "name": "Momentum",
+            "status": "LIVE",
+            "total_pnl": 0.0,
+            "position_count": 0,
+            "venue": {"code": "PAPER", "capital_class": "practice"},
+            "book_return": {
+                "starting_capital": 10000.0,
+                "account_value": None,
+                "pnl_including_open": None,
+                "return_pct_including_open": None,
+                "realized_pnl": 0.0,
+            },
+        },
+    ],
+}
 
 
 @contextmanager
@@ -362,6 +421,16 @@ CASES: dict[str, tuple[str, dict, dict]] = {
         {"deployment_id": "dep_p1"},
         _monitor_routes(history=True, real=True),
     ),
+    "young_book": (
+        "keel_live_monitor",
+        {"deployment_id": "dep_p1"},
+        {
+            ("GET", "/v1/deployments/dep_p1"): dict(ROW, status="LIVE", position_count=10),
+            ("GET", "/v1/deployments/dep_p1/stats"): {},
+            ("GET", "/v1/deployments/dep_p1/equity"): dict(YOUNG_EQUITY),
+            ("GET", "/v1/deployments/dep_p1/executions"): [],
+        },
+    ),
     "positions": (
         "keel_live_monitor",
         {"deployment_id": "dep_p1", "view": "positions"},
@@ -376,6 +445,15 @@ CASES: dict[str, tuple[str, dict, dict]] = {
         {
             ("GET", "/v1/deployments/portfolio/summary"): lambda params: (
                 PAPER_SUMMARY if params.get("capital_class") == "practice" else NO_RUNS
+            )
+        },
+    ),
+    "portfolio_young": (
+        "keel_live_monitor",
+        {},
+        {
+            ("GET", "/v1/deployments/portfolio/summary"): lambda params: (
+                YOUNG_PAPER_SUMMARY if params.get("capital_class") == "practice" else NO_RUNS
             )
         },
     ),
@@ -629,12 +707,12 @@ def test_the_drawn_paper_off_listed_card_is_the_pinned_one() -> None:
 def test_a_paper_start_draws_its_receipt(drawn: dict) -> None:
     for key, m in _arms(drawn, "deploy"):
         assert m["headVisible"] and m["name"] == "BTC trend", (key, m)
-        assert m["chips"] == ["v3", "paper", "1h", "PAPER — simulated"], (key, m)
+        assert m["chips"] == ["v3", "paper", "Hourly bars", "PAPER — simulated"], (key, m)  # W2 (QD-112)
         assert m["kv"] == [
             ["Starting balance", "$10,000"],
             ["Next run", "17 Nov 2026 at 14:00 UTC"],
         ], (key, m)
-        assert m["notes"] == ["Started. No fills yet; the first run is queued now."], (key, m)
+        assert m["notes"] == [START_NOW], (key, m)  # D-09's words (Q-10720)
         assert m["tiles"] == 0 and m["charts"] == 0, (key, m)
         assert m["linkLabel"].startswith("Open paper run in Keel"), (key, m)
         assert not _LEAKS.search(m["text"]), (key, m["text"])
@@ -642,7 +720,7 @@ def test_a_paper_start_draws_its_receipt(drawn: dict) -> None:
 
 def test_a_pause_and_a_stop_draw_where_the_run_now_stands(drawn: dict) -> None:
     for key, m in _arms(drawn, "pause"):
-        assert m["chips"] == ["v3", "paused", "1h", "PAPER — simulated"], (key, m)
+        assert m["chips"] == ["v3", "paused", "Hourly bars", "PAPER — simulated"], (key, m)
         assert m["notes"] == ["Paused. No runs until it is resumed."], (key, m)
         assert m["kv"] == [], (key, m)  # no next run while paused
         assert not _LEAKS.search(m["text"]), (key, m["text"])
@@ -654,10 +732,13 @@ def test_a_pause_and_a_stop_draw_where_the_run_now_stands(drawn: dict) -> None:
 
 
 def test_the_paper_walls_draw_the_plan_limit_card(drawn: dict) -> None:
+    """The card's headline is the agent's first line with the plan said as "this plan" (card audit F6, QD-104)."""
     for case, line in (("cap_wall", CAP_LINE), ("floor_wall", FLOOR_LINE)):
         for key, m in _arms(drawn, case):
             assert m["planLimit"] and not m["errLine"], (key, m)
-            assert m["headline"] and m["headline"].startswith(line.split(";")[0]), (key, m)
+            card_line = line.split(";")[0].replace("on Free", "on this plan")
+            assert m["headline"] and m["headline"].startswith(card_line), (key, m)
+            assert not re.search(r"\b(Free|Starter|Trader|Quant|Pro)\b", m["text"]), (key, m["text"])
             assert m["planLinks"] == 0 and m["tiles"] == 0, (key, m)
             assert not re.search(r"\$|https?://|[Uu]pgrade", m["text"]), (key, m["text"])
 
@@ -682,10 +763,37 @@ def test_a_paper_run_with_history_draws_the_live_overview_stamped(drawn: dict) -
         # keel-api's cron is no label: the full profile says the clock from the
         # evaluation grid; the listed row carries no grid, so the cron is dropped.
         schedule = [r for r in m["kv"] if r[0] in ("Schedule", "Runs")]
-        assert schedule in ([["Runs", "Every 1h"]], []), (key, m["kv"])
+        assert schedule in ([["Runs", "Every hour"]], []), (key, m["kv"])  # W2 (QD-112): words, not "1h"
         assert "* * *" not in m["text"], (key, m["text"])
         assert m["linkLabel"].startswith("Open paper run in Keel"), (key, m)
         assert not _LEAKS.search(m["text"]), (key, m["text"])
+
+
+def _axes(m: dict) -> tuple[list[str], list[str]]:
+    """The chart's value labels and time labels: the time labels sit on the chart's bottom line."""
+    bottom = max(a["y"] for a in m["axis"])
+    return [a["t"] for a in m["axis"] if a["y"] != bottom], [a["t"] for a in m["axis"] if a["y"] == bottom]
+
+
+def test_a_young_book_s_chart_never_prints_a_label_twice(drawn: dict) -> None:
+    """D9 (walk 2026-12-17, Q-10722): a $10,000 book down $9.60 eighteen minutes after its start drew "10.00k ·
+    10.00k · 9.99k" and "Dec 17, 2026 · Dec 17 · Dec 17, 2026". No label twice on either axis; a curve within one
+    day says its times and the day once. Positions is the served count (Q-10721: keel-api's detail read now sends it).
+
+    Seed (2026-12-17, reversed by reversing the edit): ``distinctTicks`` returning ``[true, true, true]`` and the
+    same-day arm of ``timeLabels`` removed in ``card-live.js`` -> red on both axes; the history arm (control, below)
+    keeps its tiles and chart."""
+    for key, m in _arms(drawn, "young_book"):
+        assert m["charts"] > 0 and m["axis"], (key, m)
+        values, times = _axes(m)
+        assert values and len(values) == len(set(values)), (key, values)
+        assert len(times) == 3 and len(times) == len(set(times)), (key, times)
+        assert times[0] == "13:02" and times[2] == "13:20 UTC" and times[1] == "Nov 16, 2026", (key, times)
+        assert any("Positions" in t and "10" in t for t in m["tileValues"]), (key, m["tileValues"])
+    for key, m in _arms(drawn, "history"):  # control: eight hours of history, distinct labels before and after
+        values, times = _axes(m)
+        assert len(values) == 3 and len(set(values)) == 3, (key, values)
+        assert len(times) == len(set(times)), (key, times)
 
 
 def test_a_paper_run_s_other_views_name_the_run_and_stamp_it(drawn: dict) -> None:
@@ -699,9 +807,13 @@ def test_a_paper_run_s_other_views_name_the_run_and_stamp_it(drawn: dict) -> Non
 
 
 def test_taking_the_last_slot_says_so_on_the_receipt(drawn: dict) -> None:
+    """Card audit F6 (Q-9791, founder QD-104): the card says the fact, never which plans run more (the served
+    ``quota_notice`` keeps that clause for the agent's text). Seed: HEAD's ``card-live-paper.js`` drawing
+    ``quota_notice`` -> red on "Trader and Pro"."""
     for key, m in _arms(drawn, "last_slot"):
         assert m["notes"][0].startswith("Started."), (key, m)
-        assert len(m["notes"]) == 2 and "Trader and Pro" in m["notes"][1], (key, m)
+        assert len(m["notes"]) == 2 and m["notes"][1] == "Last paper slot in use (1 of 1).", (key, m)
+        assert not re.search(r"\b(Free|Starter|Trader|Quant|Pro)\b", m["text"]), (key, m["text"])
         assert not re.search(r"\$\d+ ?/|https?://|[Uu]pgrade", m["text"]), (key, m["text"])
 
 
@@ -725,3 +837,39 @@ def test_an_org_with_paper_runs_only_never_reads_nothing_running(drawn: dict) ->
     # CONTROL: an org with no runs at all still says so.
     for key, m in _arms(drawn, "portfolio_empty"):
         assert m["notes"] == ["Nothing running yet."], (key, m)
+
+
+def test_a_book_with_no_measured_pnl_never_draws_zero(drawn: dict) -> None:
+    """F-C3: the paper section draws a book's P&L including open positions, and
+    a null there reads "not yet measured", never "$0.00". `total_pnl` is the
+    realised figure (0 for a book with no closed trade), so it is never shown
+    under a P&L name it does not mean.
+
+    The full card keeps `book_return`; the listed card keeps it only while
+    level 1 is on, so there (level 1 off here) the column is the realised one,
+    named so. Seeded 2026-12-15 by restoring the pre-fix "Simulated P&L"
+    column (`F.money(total_pnl)`): the full arms red on "not yet measured";
+    the control below and `test_an_org_with_paper_runs_only_*` stay green.
+    """
+    for key, m in _arms(drawn, "portfolio_young"):
+        text = m["text"].lower()
+        assert "funding carry" in text and "momentum" in text, (key, m["text"])
+        # The paper section only (the real totals above it are another read).
+        section = m["text"][m["text"].lower().index("paper (simulated)") :]
+        if key.startswith("live/"):
+            assert "not yet measured" in section.lower(), (key, section)
+            assert "\u2212$9.74" in section, (key, section)
+            assert "p&l incl. open" in section.lower(), (key, section)
+            assert "$0.00" not in section, (key, section)
+        else:
+            assert "realized p&l" in text, (key, m["text"])
+            assert "p&l incl. open" not in text, (key, m["text"])
+        assert "simulated p&l" not in text, (key, m["text"])
+
+
+def test_control_a_realised_only_row_keeps_its_number(drawn: dict) -> None:
+    """CONTROL for F-C3: a row without `book_return` draws its realised number,
+    labelled as realised, on every arm (the seed does not move it)."""
+    for key, m in _arms(drawn, "portfolio"):
+        assert "+$42.50" in m["text"], (key, m["text"])
+        assert "not yet measured" not in m["text"].lower(), (key, m["text"])

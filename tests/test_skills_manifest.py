@@ -14,6 +14,10 @@ from keel-site's public directory:
 3. **Link checks** — llms.txt and the site AGENTS.md link both files;
    the agent card's endpoint URLs point at paths that actually exist in
    keel-site's public directory.
+4. **Site-only skills** — each ``SITE_SKILLS`` source is a valid SKILL.md;
+   a published one is listed and served byte-identical, an unpublished one
+   is neither; and the service's prod values file existing is what
+   publishes it.
 
 Monorepo-scope note: the manifest files live in ``services/keel-site``
 which is not part of the public keel-trade mirror — these tests SKIP
@@ -92,6 +96,17 @@ class HostedSkillsBlock(BaseModel):
     excluded: list[str]
 
 
+class SiteSkillEntry(BaseModel):
+    """A site-only skill: not in the package, its SKILL.md served at ``url``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    description: str
+    url: HttpUrl
+    files: list[str]
+
+
 class SkillsManifest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -100,7 +115,7 @@ class SkillsManifest(BaseModel):
     description: str
     hosted: HostedSkillsBlock
     install: InstallBlock
-    skills: list[SkillEntry]
+    skills: list[SkillEntry | SiteSkillEntry]
 
 
 class AgentCardEnvelope(BaseModel):
@@ -181,7 +196,9 @@ def test_skills_manifest_validates_against_schema():
     manifest = SkillsManifest.model_validate(
         json.loads(SKILLS_MANIFEST.read_text(encoding="utf-8"))
     )
-    assert len(manifest.skills) == len(BUNDLED_SKILLS)
+    site = _load_build_script().published_site_skills()
+    assert len(manifest.skills) == len(BUNDLED_SKILLS) + len(site)
+    assert [s.name for s in manifest.skills if isinstance(s, SiteSkillEntry)] == site
     # the hosted block partitions the bundled set (served + excluded), and
     # `deploy-and-monitor` — the one skill the listed profile hides — is on
     # the excluded side, so a reviewer reading this file sees the same set
@@ -199,8 +216,9 @@ def test_skills_manifest_validates_against_schema():
 @monorepo_only
 def test_skills_manifest_matches_bundled_skills():
     data = json.loads(SKILLS_MANIFEST.read_text(encoding="utf-8"))
-    assert [s["name"] for s in data["skills"]] == list(BUNDLED_SKILLS)
-    for entry in data["skills"]:
+    bundled = [s for s in data["skills"] if "mcp_prompt" in s]
+    assert [s["name"] for s in bundled] == list(BUNDLED_SKILLS)
+    for entry in bundled:
         assert entry["description"], f"{entry['name']}: empty description"
         assert entry["usage"] == f"keel skills show {entry['name']}"
 
@@ -216,6 +234,73 @@ def test_skills_manifest_is_fresh():
         "regeneration. Regenerate: python packages/keel-trade/keel-sdk/"
         "scripts/build_skills_manifest.py"
     )
+
+
+# ── Site-only skills ────────────────────────────────────────────────────
+
+
+@monorepo_only
+def test_site_skill_sources_are_valid_skills():
+    build = _load_build_script()
+    assert build.SITE_SKILLS, "no site-only skills declared: this arm would test nothing"
+    for name in build.SITE_SKILLS:
+        fm = build.site_skill_frontmatter(name)  # raises on a bad name or no description
+        assert "Use when" in fm["description"], f"{name}: description must say when to use it"
+        assert name not in BUNDLED_SKILLS, f"{name} is bundled: it is not site-only"
+
+
+@monorepo_only
+def test_site_skills_are_served_exactly_when_published():
+    build = _load_build_script()
+    data = json.loads(SKILLS_MANIFEST.read_text(encoding="utf-8"))
+    listed = {s["name"]: s for s in data["skills"] if "url" in s}
+    published = set(build.published_site_skills())
+    for name in build.SITE_SKILLS:
+        served = build.site_skill_served_path(name)
+        if name in published:
+            assert listed[name]["url"] == f"https://usekeel.io/.well-known/skills/{name}/SKILL.md"
+            assert served.read_text(encoding="utf-8") == build.site_skill_source(name), (
+                f"{served.relative_to(REPO_ROOT)} is stale: re-run build_skills_manifest.py"
+            )
+        else:
+            assert name not in listed, f"{name} is listed while its service is not in prod"
+            assert not served.exists(), f"{name} is served while its service is not in prod"
+
+
+@monorepo_only
+def test_site_skill_publishes_exactly_when_its_prod_values_exist(tmp_path, monkeypatch):
+    """Point the skill's prod values at a temp path: present lists and serves
+    it, absent (the control) does neither, and the bundled entries are
+    identical in both. Proves the real existence check, not a stub."""
+    build = _load_build_script()
+    name = next(iter(build.SITE_SKILLS))
+    values = tmp_path / "values-prod.yaml"
+    monkeypatch.setitem(build.SITE_SKILLS, name, str(values))  # absolute: REPO_ROOT / abs == abs
+
+    assert not build.deployed_in_prod(str(values))
+    absent = build.build_manifest()
+    assert name not in [s["name"] for s in absent["skills"]]
+    assert build.render_site_skill_files() == {}
+
+    values.write_text("replicaCount: 1\n", encoding="utf-8")
+    assert build.deployed_in_prod(str(values))
+    present = build.build_manifest()
+    entry = SiteSkillEntry.model_validate(_one_entry(present["skills"], name))
+    assert str(entry.url) == f"https://usekeel.io/.well-known/skills/{name}/SKILL.md"
+    assert entry.files == ["SKILL.md"]
+    assert "`url` and `files`" in present["description"]
+    assert "`url`" not in absent["description"]
+    files = build.render_site_skill_files()
+    assert list(files) == [f"services/keel-site/public/.well-known/skills/{name}/SKILL.md"]
+    assert files[next(iter(files))] == build.site_skill_source(name)
+    # the bundled entries are identical whether or not the skill is published
+    assert [s for s in present["skills"] if s["name"] != name] == absent["skills"]
+
+
+def _one_entry(skills: list[dict], name: str) -> dict:
+    found = [s for s in skills if s["name"] == name]
+    assert len(found) == 1, f"{name} listed {len(found)} times"
+    return found[0]
 
 
 # ── Agent card ──────────────────────────────────────────────────────────
@@ -238,11 +323,17 @@ def test_agent_card_endpoints_exist_in_site_public():
         ("agent_instructions", "AGENTS.md", SITE_PUBLIC / "AGENTS.md"),
         ("llms_txt", "llms.txt", SITE_PUBLIC / "llms.txt"),
         ("pricing", "pricing.md", site / "src" / "app" / "pricing.md" / "route.ts"),
-        ("skills", ".well-known/skills/index.json", SITE_PUBLIC / ".well-known" / "skills" / "index.json"),
+        (
+            "skills",
+            ".well-known/skills/index.json",
+            SITE_PUBLIC / ".well-known" / "skills" / "index.json",
+        ),
     ]:
         assert endpoints[key] == f"https://usekeel.io/{rel}"
         assert served_by.exists(), f"{key} target missing: {served_by.relative_to(site)}"
-    assert (site / "src" / "content" / "pricing" / "pricing.md").exists(), "the route's pricing.md source is missing"
+    assert (site / "src" / "content" / "pricing" / "pricing.md").exists(), (
+        "the route's pricing.md source is missing"
+    )
 
 
 # ── Link checks (llms.txt / AGENTS.md) ─────────────────────────────────

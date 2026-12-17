@@ -206,3 +206,121 @@ def test_set_no_resolve_refuses_spot_and_leaves_the_file(runner, tmp_path):
     error = json.loads(result.output)
     assert (error["code"], error["message"]) == ("UNSUPPORTED_MARKET", _SPOT_SENTENCE)
     assert path.read_text() == STRATEGY
+
+
+# ── hip3-markets S06 §5.7: asset classes on the CLI (S06-AC13, SG5) ──────
+
+CLASS_STRATEGY = """\
+Globals(target_timeframe="1d")
+Universe(mode="top_volume", market="perp", top_n=3)
+Execution(rebalance="every_bar")
+Pipeline([
+    PriceDataLoader(timeframe="15min"),
+    ROC(period=8),
+])
+"""
+
+
+def _option(command_path: tuple[str, ...], name: str):
+    from keel.cli.commands.universe import universe
+
+    command = universe
+    for part in command_path:
+        command = command.commands[part]
+    [option] = [p for p in command.params if p.name == name]
+    return option
+
+
+@pytest.mark.parametrize("command", ["set", "instruments"])
+def test_the_class_choice_is_the_vocabulary(command):
+    """SG5 (CLI half): the choice IS ``ASSET_CLASSES``; a typed list missing a
+    class (seed: drop ``preipo``) reds here."""
+    from pipeline_engine.dsl.spec import ASSET_CLASSES
+
+    option = _option((command,), "asset_classes")
+    assert option.multiple is True
+    assert list(option.type.choices) == list(ASSET_CLASSES)
+    assert len(option.type.choices) >= 6, "non-vacuity: the vocabulary is read"
+
+
+def test_set_writes_the_classes_and_resolves_with_them(runner, tmp_path, stub_api):
+    from keel.tools.local import universe_get
+
+    path = tmp_path / "my.strategy"
+    path.write_text(CLASS_STRATEGY)
+    result = runner.invoke(
+        cli,
+        ["universe", "set", str(path), "--mode", "top_volume", "--top-n", "10"]
+        + ["--asset-classes", "stocks"],
+    )
+    assert result.exit_code == 0, result.output
+    assert stub_api["body"]["asset_classes"] == ["stocks"]
+    assert universe_get(path.read_text())["universe"]["asset_classes"] == ["stocks"]
+
+    # CS-39: a second set that names no class keeps the declared ones.
+    result = runner.invoke(
+        cli, ["universe", "set", str(path), "--mode", "top_volume", "--top-n", "20"]
+    )
+    assert result.exit_code == 0, result.output
+    assert stub_api["body"]["asset_classes"] == ["stocks"]
+    assert stub_api["body"]["top_n"] == 20
+    assert universe_get(path.read_text())["universe"]["asset_classes"] == ["stocks"]
+
+
+def test_set_with_crypto_alone_clears_the_classes(runner, tmp_path, stub_api):
+    from keel.tools.local import universe_get
+
+    path = tmp_path / "my.strategy"
+    path.write_text(CLASS_STRATEGY.replace("top_n=3", 'top_n=3, asset_classes=["stocks"]'))
+    result = runner.invoke(
+        cli,
+        ["universe", "set", str(path), "--mode", "top_volume", "--top-n", "3"]
+        + ["--asset-classes", "crypto"],
+    )
+    assert result.exit_code == 0, result.output
+    assert "asset_classes" not in stub_api["body"]
+    assert "asset_classes" not in universe_get(path.read_text())["universe"]
+
+
+def test_set_without_classes_sends_heads_body(runner, tmp_path, stub_api):
+    """Control (S00 §3.1): a crypto universe's request names no class."""
+    path = tmp_path / "my.strategy"
+    path.write_text(CLASS_STRATEGY)
+    result = runner.invoke(
+        cli, ["universe", "set", str(path), "--mode", "top_volume", "--top-n", "5"]
+    )
+    assert result.exit_code == 0, result.output
+    assert stub_api["body"] == {"mode": "top_volume", "market": "perp", "top_n": 5}
+
+
+def test_set_refuses_a_word_outside_the_vocabulary(runner, tmp_path):
+    path = tmp_path / "my.strategy"
+    path.write_text(CLASS_STRATEGY)
+    result = runner.invoke(
+        cli,
+        ["universe", "set", str(path), "--mode", "top_volume", "--asset-classes", "equities"],
+    )
+    assert result.exit_code == 2, result.output
+    assert path.read_text() == CLASS_STRATEGY
+
+
+def test_instruments_sends_the_class_parameters(runner, stub_get):
+    result = runner.invoke(
+        cli,
+        ["universe", "instruments", "--asset-classes", "stocks"]
+        + ["--asset-classes", "fx", "--include-unclassified"],
+    )
+    assert result.exit_code == 0, result.output
+    assert stub_get == [
+        (
+            "/v1/universe/instruments",
+            {"market": "perp", "asset_classes": "stocks,fx", "include_unclassified": "true"},
+        )
+    ]
+
+
+def test_classes_lists_what_the_server_returns(runner, stub_get):
+    result = runner.invoke(cli, ["universe", "classes"])
+    assert result.exit_code == 0, result.output
+    assert stub_get == [("/v1/universe/classes", {})]
+    assert json.loads(result.output) == [{"symbol": "BTC", "tags": [], "status": "active"}]

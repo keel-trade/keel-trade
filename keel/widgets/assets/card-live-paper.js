@@ -36,6 +36,9 @@
   "use strict";
   var H = window.KeelHost;
   if (!H) return;
+  // card-live.js leaves an all-paper portfolio's empty real-money block out
+  // only where this file is there to draw the paper section (F9, Q-9795).
+  H.drawsPaperSection = true;
   var F = H.fmt;
   var practice = false;
   var current = null;
@@ -82,6 +85,9 @@
     if (!practice || !env || String(env.view || "overview") !== "overview")
       return false;
     if (points(env.curve) >= 2) return false;
+    // D-09: a book with a mark since its start has a P&L (`pnl`, the SDK's
+    // one rule), even with no fill (it holds nothing): the overview draws it.
+    if (obj(env.pnl) && env.pnl.measured === true) return false;
     var stats = obj(env.stats);
     // The typed performance report draws its own empty state.
     if (stats && stats.contract_version === "account_performance.v1")
@@ -117,6 +123,15 @@
     return m + "min";
   }
 
+  // W2 (QD-112): "Every day", "Every 4 hours", "Every 15 minutes", never "Every 1d".
+  function runsWords(clock) {
+    var m = /^(\d+)(min|h|d)$/.exec(String(clock || ""));
+    if (!m) return "Every " + clock;
+    var n = +m[1];
+    var unit = { min: "minute", h: "hour", d: "day" }[m[2]];
+    return n === 1 ? "Every " + unit : "Every " + n + " " + unit + "s";
+  }
+
   // "Next run: 17 Nov 2026 at 14:00 UTC." → "17 Nov 2026 at 14:00 UTC"
   function after(text, lead) {
     if (typeof text !== "string" || !text) return null;
@@ -124,15 +139,22 @@
     return t.indexOf(lead) === 0 ? t.slice(lead.length) : t;
   }
 
-  // One line per write: where the run now stands, in plain words.
+  // One line per write: where the run now stands, in plain words. A start
+  // says D-09's words, as the answer's `first_trade.text` does
+  // (`paper_deploy.first_trade_block`), shortened for the card (Q-10720).
   var LINES = {
-    start: "Started. No fills yet; the first run is queued now.",
+    start:
+      "Started. First run: now, with fills simulated at live prices within about a minute.",
     pause: "Paused. No runs until it is resumed.",
     resume: "Running again.",
     stop: "Stopped for good. Its record is kept.",
     restart: "A fresh run of this version started.",
     update: "Now runs the newest saved version.",
   };
+  // D-09: a start that chose its next scheduled run (`render.paper.first_trade`,
+  // keel-api's `first_trade`) has no run queued; it says so and when.
+  var START_NEXT_RUN =
+    "Started. First run: its next scheduled run. Nothing runs or fills before it.";
 
   function renderReceipt(env) {
     var facts = paperFacts(env) || {};
@@ -148,7 +170,10 @@
     if (!body) return;
     body.textContent = "";
     var action = typeof env.action === "string" ? env.action : "start";
-    var line = LINES[action];
+    var line =
+      action === "start" && facts.first_trade === "next_scheduled_run"
+        ? START_NEXT_RUN
+        : LINES[action];
     if (line) body.appendChild(H.el("p", "note", line));
     var rows = [];
     var capital = facts.capital != null ? facts.capital : env.simulated_capital;
@@ -157,9 +182,35 @@
     if (facts.next_run && action !== "stop" && action !== "pause")
       rows.push(["Next run", facts.next_run]);
     if (rows.length) body.appendChild(H.kvTable(rows));
-    // Taking the plan's last paper slot (doc 07 §5): the SDK's own line.
-    if (typeof env.quota_notice === "string" && env.quota_notice)
-      body.appendChild(H.el("p", "note muted", env.quota_notice));
+    // Taking the plan's last paper slot (doc 07 §5): the fact only.
+    var slot = lastSlotLine(env);
+    if (slot) body.appendChild(H.el("p", "note muted", slot));
+  }
+
+  /**
+   * "Last paper slot in use (1 of 1)." from the served `quota` block, in
+   * errors.render_quota_sentence's words (card audit F6, Q-9791; founder
+   * QD-104: no plan name on any card, every host). The served
+   * `quota_notice` goes on to name the plans that run more; that clause is
+   * the agent's text, and ChatGPT's rules bar plans on a card.
+   */
+  function lastSlotLine(env) {
+    var q = env && env.quota;
+    var blocks = Array.isArray(q) ? q : obj(q) ? [q] : [];
+    for (var i = 0; i < blocks.length; i++) {
+      var b = obj(blocks[i]) || {};
+      if (b.unit !== "paper_strategies_max" || b.remaining !== 0) continue;
+      if (typeof b.limit !== "number") continue;
+      var used = typeof b.used === "number" ? b.used : b.limit;
+      return (
+        "Last paper slot in use (" +
+        F.count(used).text +
+        " of " +
+        F.count(b.limit).text +
+        ")."
+      );
+    }
+    return null;
   }
 
   // The run's clock: the SDK's words, else the row's evaluation grid.
@@ -182,9 +233,14 @@
     var body = document.getElementById("card-body");
     if (!body) return;
     body.textContent = "";
-    body.appendChild(
-      H.el("p", "note", "No fills yet, so there is no P&L or chart to show."),
-    );
+    // D-09: the served not-yet-measured line when the answer carries the
+    // rule (`pnl.card`), so the card and the agent say one thing.
+    var pnl = obj(env.pnl);
+    var waitLine =
+      pnl && pnl.measured === false && typeof pnl.card === "string" && pnl.card
+        ? pnl.card
+        : "No fills yet, so there is no P&L or chart to show.";
+    body.appendChild(H.el("p", "note", waitLine));
     var rows = [];
     var next = after(obj(env.next_run) && env.next_run.text, "Next run: ");
     if (next) rows.push(["Next run", next]);
@@ -240,12 +296,20 @@
       "note paper-section",
       env.paper_label || "Paper (simulated)",
     );
+    // R8C item 3: with level 1 on, two books of one name carry their version
+    // and start (`H.bookNameColumn`); off, the name as before.
+    var names =
+      typeof H.bookNameColumn === "function" ? H.bookNameColumn(rows) : null;
     var t = H.table(rows, {
       cols: [
         {
           key: "name",
           label: "Strategy",
-          format: function (v) {
+          format: function (v, row) {
+            if (v != null && names) {
+              var d = names.format(v, row);
+              if (d && d.text) return F.text(d.text);
+            }
             return F.text(v == null ? "Paper run" : String(v));
           },
         },
@@ -256,14 +320,10 @@
             return F.text(v == null ? null : String(v).toLowerCase());
           },
         },
-        {
-          key: "total_pnl",
-          label: "Simulated P&L",
-          num: true,
-          format: function (v) {
-            return F.money(v);
-          },
-        },
+        // F-C3: the book's P&L including open positions, "not yet
+        // measured" when the server has none; never the realised-only
+        // `total_pnl` (0 for a book with no closed positions) under a P&L name.
+        H.bookPnlColumn(rows),
       ],
       narrow: ["name", "status", "total_pnl"],
       cap: 12,
@@ -349,7 +409,7 @@
         pairs = pairs
           .map(function (p) {
             if (!Array.isArray(p) || p[0] !== "Schedule") return p;
-            if (clock) return ["Runs", "Every " + clock];
+            if (clock) return ["Runs", runsWords(clock)];
             return CRON.test(String(p[1])) ? null : p;
           })
           .filter(Boolean);

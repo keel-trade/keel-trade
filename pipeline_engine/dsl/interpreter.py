@@ -3105,19 +3105,25 @@ class Walk:
         v: R.Verdict,
         role: str | None = None,
     ) -> None:
-        """J-COMPOSER.field-check emission — strings are A3 row template data."""
+        """J-COMPOSER.field-check emission — strings are A3 row template data.
+
+        K3 (L2-72): a branch that carries the weight type gets the ``sizer`` fix member (the
+        move: the composer before the sizing), as TYPE_MISMATCH's bridge-reorder does; the detail
+        keeps its shape."""
         data = {
             "composer": nstep.name,
             "branch": bname,
             "actual": actual.name,
             "expected_display": expected_display,
             "role": role,
+            "sizer": actual.src or "the previous step",
         }
+        fix_shape = "sizer" if R.transition_key(actual.name) == _terminal_weight_key() else shape
         emit(
             self.issues,
             _CODE["J-COMPOSER.field-check"],
             location=loc,
-            suggestion=emit_template("composer-field-fix", shape).format(**data),
+            suggestion=emit_template("composer-field-fix", fix_shape).format(**data),
             detail=emit_template("composer-field-detail", shape).format(**data),
             row_staged_by=v.staged_by,
         )

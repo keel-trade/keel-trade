@@ -23,7 +23,6 @@ from ._base import (
     present_choice,
     present_param_schema,
 )
-from ._ownership import fetch_ownership_projection, ownership_envelope_fields
 from .backtest_summarize import _extract_summary_metrics
 from .open_in_app import app_url_for
 
@@ -31,7 +30,8 @@ from .open_in_app import app_url_for
 #: This tool's `present` default, as its parameter description states it.
 PRESENT_DEFAULT = "`receipt`"
 
-_TERMINAL_STATUSES = {"succeeded", "completed", "failed", "cancelled"}
+#: "timeout" is the worker's hard-timeout TIMEOUT (Q-2424): over, never watched until the call's own timeout.
+_TERMINAL_STATUSES = {"succeeded", "completed", "failed", "cancelled", "timeout"}
 _SUCCESS_STATUSES = {"succeeded", "completed"}
 _DEFAULT_INTERVAL_S = 5.0
 _DEFAULT_TIMEOUT_S = 120.0
@@ -89,9 +89,11 @@ def _snapshot_envelope(
         if notes:
             extra["notes"] = notes
     if include_ownership_hint and detail.get("strategy_id"):
-        extra.update(
-            ownership_envelope_fields(fetch_ownership_projection(ctx, str(detail["strategy_id"])))
-        )
+        # F44 (open list L1-30, 3C-27's other half): a readiness read that fails says so, as the run's answer does,
+        # rather than dropping the fields without a word.
+        from ._ownership import run_readiness_fields
+
+        extra.update(run_readiness_fields(ctx, str(detail["strategy_id"])))
 
     summary_metrics = _extract_summary_metrics(detail.get("metrics"))
 
@@ -101,7 +103,13 @@ def _snapshot_envelope(
 
         # No signed storage URL on the LISTED profile (Q-2268) — the same
         # rule as `keel_backtest_summarize`; `tearsheet_url` is the link.
-        if not is_listed_profile():
+        from .backtest_summarize import results_link_withheld, results_url_note
+
+        # 3C-26 (level 1): the signed link is asked for on the summary (`results_url`); a watch says so instead.
+        withheld = results_link_withheld({})
+        if withheld and not is_listed_profile():
+            extra["results_url_note"] = results_url_note()
+        if not is_listed_profile() and not withheld:
             try:
                 results = ctx.get_client().get(f"/v1/backtests/{seg(backtest_id)}/results")
                 if isinstance(results, dict) and results.get("presigned_url"):
@@ -110,7 +118,11 @@ def _snapshot_envelope(
             except KeelError:
                 pass
     elif terminal:
-        extra["info"] = f"Backtest terminated with status={status}."
+        from .backtest_run import TIMEOUT_INFO
+
+        extra["info"] = (
+            TIMEOUT_INFO if status == "timeout" else f"Backtest terminated with status={status}."
+        )
     else:
         extra["next_action"] = {
             "tool": "keel_backtest_watch",
@@ -220,9 +232,19 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         time.sleep(min(interval_s, max(0.0, deadline - now)))
 
 
+#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
+#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_BACKTEST_WATCH = (
+    "Waits on a running backtest until it succeeds, fails or is cancelled, or the timeout elapses; "
+    "the run comes from `keel_backtest_run`, and a finished run in full is `keel_backtest_summarize`. "
+    "Returns the latest snapshot either way (`terminal=false` while it runs): the status and, "
+    "when complete, the final metrics and the tearsheet link `hero_url`."
+)
+
 BACKTEST_WATCH = register(
     OutcomeTool(
         name="keel_backtest_watch",
+        listed_level1_description=_LISTED_LEVEL1_BACKTEST_WATCH,
         required_action="backtest.read",
         cli_path=("backtest", "watch"),
         toolset="backtest",
@@ -231,8 +253,9 @@ BACKTEST_WATCH = register(
         # non-terminal) + system/chat/tool_usage.md:17 (once a result exists, reason
         # about the mechanism — the hand-off to keel_backtest_summarize).
         description=(
-            "Wait on a running backtest (started by `keel_backtest_run`) until it finishes "
-            "or the timeout elapses — a finished run in full is `keel_backtest_summarize`. "
+            "Wait on a running backtest until it finishes or the timeout elapses — a "
+            "finished run in full is `keel_backtest_summarize`; the run is started by "
+            "`keel_backtest_run`. "
             "It polls to a terminal status (succeeded, failed, cancelled) and returns the "
             "latest snapshot even while the run is going (`terminal=false`: watch again). "
             "Returns the status, and when complete the final metrics and the tearsheet "
@@ -273,7 +296,7 @@ BACKTEST_WATCH = register(
             },
         },
         annotations={
-            "title": "Watch Backtest Progress",
+            "title": "Wait for a Backtest to Finish",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,

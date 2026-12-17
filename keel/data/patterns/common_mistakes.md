@@ -23,8 +23,8 @@ Path 1 (continuous forecast).
 
 ## M-11: Top-N Without a Hold
 
-**Wrong**: `ROC → TopNAssetSelector → EqualWeightAllocator` (re-selected every bar)
-**Right**: `ROC → TopNAssetSelector → EqualWeightAllocator → WeightCadence(duration="7d") → FillNaN(fill_value=0.0)`
+**Wrong**: `ROC → TopNAssetSelector → EqualWeightSizer(target_leverage=1.0)` (re-selected every bar)
+**Right**: `ROC → TopNAssetSelector → EqualWeightSizer(target_leverage=1.0) → WeightCadence(duration="7d") → FillNaN(fill_value=0.0)`
 
 TopNAssetSelector selects assets but doesn't manage exits; WeightCadence holds
 the targets for the calendar period (the `rank_select_patterns` topic).

@@ -22,6 +22,7 @@ from ._research_commands import (
     study_result,
 )
 from ._research_view import plan_text, project_text, study_text
+from ._share_ref import share_argument
 from .research_get import PROPERTIES as GET_PROPERTIES
 from .research_plan import PROPERTIES as PLAN_PROPERTIES
 from .research_plan import add_call, plan_body
@@ -119,14 +120,43 @@ def _run_draft(args, ctx):
 
 
 def _watch(args, ctx):
+    from ._toolsets import level1_on
+
     path = f"/v1/research/studies/{seg(args['study_id'])}"
     params = {"version": args.get("version"), **CARD_FULL}
+    if level1_on():
+        return _watch_level1(args, ctx, path)
     env = call(ctx, "get", path, params=params)
     started = time.monotonic()
     while state_of(env) not in TERMINAL and time.monotonic() - started < _poll_budget_s(ctx):
         time.sleep(2)
         env = call(ctx, "get", path, params=params)
     return _study_answer(env)
+
+
+def _watch_level1(args, ctx, path: str):
+    """L2-81 (A-18), level 1: ``research watch`` waits as the run call does (``research_run.wait_for``): it polls the
+    state alone and reads the study whole once, at the end (with what level 1 asks of a study read), within the
+    surface's bound (``research_run.study_wait_s``); a study still running then answers its state, progress, estimate
+    and the read that waits for it (``research_run.running_result``), not the whole study. Each poll used to read
+    the card too (AUDIT S3 #9's waste, fixed on the run call only)."""
+    from ._research_commands import asked_fields
+    from .research_run import running_result, study_wait_s
+
+    light = {"version": args.get("version")}
+    env = call(ctx, "get", path, params=light)
+    started = time.monotonic()
+    while state_of(env) not in TERMINAL and time.monotonic() - started < study_wait_s(ctx):
+        time.sleep(2)
+        env = call(ctx, "get", path, params=light)
+    asked = asked_fields("config_set", "tried", "next_call")
+    version = (env.get("study") or {}).get("version") or args.get("version")
+    full = {"version": version, **CARD_FULL, **({"include": asked} if asked else {})}
+    env = call(ctx, "get", path, params=full)
+    running = running_result(
+        env, waited_s=time.monotonic() - started, size="progress", mode="study"
+    )
+    return running if running is not None else _study_answer(env)
 
 
 #: 07 §3.5 (R-22): the API and CLI page 1–500 rows, default 100; MCP pages at most 25.
@@ -165,7 +195,52 @@ def _resubmit(mode):
     return handler
 
 
+#: L2-41 (T19, A-24): the capability the steps index and its ``--all`` ride (level 1's study reads, lane R3b-G2's).
+STEPS_INDEX_CAPABILITY = "study_next_calls"
+
+
+def _steps_index(env: dict, ctx) -> object:
+    """L2-41 (T19, A-24), level 1 on: ``keel research steps`` with no name answered the whole catalogue, every step's
+    inputs, settings, outputs and example (313 KB; J04 m1 and m1b, W09: 939,147 characters in three reads), when the
+    reader wanted the names to pick one. The index is each step's name, label and one line (``about``, the catalogue's
+    own sentence), the count, and the commands that read one step or every step in full. Nothing leaves the
+    catalogue: ``--name`` reads one step whole and ``--all`` prints today's answer; the grammar's counts stay in the
+    text, and ``keel_help(topic="research_steps")`` reads it."""
+    rows = [
+        {k: step.get(k) for k in ("name", "label", "about") if step.get(k) is not None}
+        for step in env.get("steps") or []
+        if isinstance(step, dict)
+    ]
+    names = [str(r["name"]) for r in rows if r.get("name")]
+    total = env.get("steps_total", len(rows))
+    lines = [
+        f"Steps ({total}): "
+        + ", ".join(names)
+        + ". Each one's label and what it does are in steps.",
+        "One step in full (its inputs, settings, outputs and an example): "
+        "keel research steps --name <name>, e.g. --name CostStress.",
+        "Every step in full: keel research steps --all.",
+    ]
+    grammar = env.get("grammar")
+    if isinstance(grammar, dict):
+        lines.append(
+            f"The study document's grammar ({len(grammar.get('references') or [])} reference forms and "
+            f"{len(grammar.get('rules') or {})} rules with their fixes): "
+            'keel_help(topic="research_steps") reads it.'
+        )
+    lines.append(f"View in Keel: {_app_link(ctx, None)}")
+    index = {k: v for k, v in env.items() if k not in ("steps", "grammar")}
+    index.update({"steps": rows, "steps_total": total})
+    return study_result(index, "\n".join(lines), size="view")
+
+
 def _steps(args, ctx):
+    from ._toolsets import level1_on
+
+    if not args.get("name") and not args.get("all") and level1_on(STEPS_INDEX_CAPABILITY):
+        # L2-41: with no name the index; --all (a level 1 input) is today's whole catalogue
+        env = call(ctx, "get", "/v1/research/steps", params={"name": None})
+        return _steps_index(env, ctx)
     env = call(ctx, "get", "/v1/research/steps", params={"name": args.get("name")})
     # AUDIT S3 #8 (07 §3.2 rule 11): no internals: the catalog's id ("keel.research.steps/1#43") is not the
     # reader's; the count is
@@ -196,7 +271,8 @@ def _copy(args, ctx):
     env = call(
         ctx,
         "post",
-        f"/v1/research/shares/{seg(args['share_id'])}/copies",
+        # Round 3b item 14: a pasted share link is read as its id while level 1 is on (`share_argument`).
+        f"/v1/research/shares/{seg(share_argument(args['share_id']))}/copies",
         body={"name": args.get("name")},
     )
     return _receipt(env, "words", ctx=ctx)
@@ -219,6 +295,17 @@ def _item_body(args) -> dict:
         # AUDIT-WORDS M31: the flag's values as values
         invalid("Send --ref-kind for this ref: study, strategy, output, screen or paper_run.")
     return {"ref_kind": kind, "ref": ref}
+
+
+#: A new project's one line on how items join it, written for the surface (the CLI's command, else the call).
+PROJECT_EMPTY_CLI = (
+    "It holds nothing yet. keel research project add --project-id {project_id} --ref <a stu_, str_ or dep_ id> "
+    "adds a study, a strategy or a paper run."
+)
+PROJECT_EMPTY_MCP = (
+    'It holds nothing yet. keel_research_project(action="add", project_id="{project_id}", ref=<a stu_, str_ or '
+    "dep_ id>) adds a study, a strategy or a paper run."
+)
 
 
 def _project(args, ctx):
@@ -245,9 +332,17 @@ def _project(args, ctx):
         from .research_get import project_url
 
         link = project_url(env["project_id"], ctx)
+        text = project_text(env, app_url=link)
+        if action == "create" and not env.get("items"):
+            # Q-9737 (J09, both Sonnet waves: the new project stayed empty): how an item joins it, as a fact
+            from ._surface_hints import usage_hint
+
+            text += "\n" + usage_hint(PROJECT_EMPTY_CLI, PROJECT_EMPTY_MCP).format(
+                project_id=env["project_id"]
+            )
         return study_result(
             {**env, "links": {"app": link}},
-            project_text(env, app_url=link),
+            text,
             size="receipt",
             mode="project",
         )
@@ -414,7 +509,13 @@ CLI_VERBS = (
             "name": {
                 "type": "string",
                 "description": "One step in full, by the name a study document uses (e.g. CostStress).",
-            }
+            },
+            # L2-41 (level 1): with no name the answer is each step's name and one line; --all is the whole catalogue
+            "all": {
+                "type": "boolean",
+                "description": "Every step in full: the whole catalogue.",
+                "x-level1": STEPS_INDEX_CAPABILITY,
+            },
         },
         [],
         READ,

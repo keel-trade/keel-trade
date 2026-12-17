@@ -102,6 +102,47 @@
     return t;
   }
 
+  /**
+   * Which of an axis's three ticks (low/start, middle, high/end) to label so
+   * that no two labels read the same (Q-10722): every one when all differ,
+   * else the two ends when they differ, else the middle alone.
+   */
+  function distinctTicks(labels) {
+    var a = labels[0];
+    var m = labels[1];
+    var b = labels[2];
+    if (a !== m && m !== b && a !== b) return [true, true, true];
+    if (a !== b) return [true, false, true];
+    return [false, true, false];
+  }
+
+  function hhmm(t) {
+    var d = new Date(t);
+    var h = d.getUTCHours();
+    var m = d.getUTCMinutes();
+    return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
+  }
+
+  /**
+   * The time axis's three labels. A curve within one UTC day (a book's first
+   * hours) says its times, the day once in the middle and "UTC" on the last
+   * ("13:02 · Dec 17, 2026 · 13:20 UTC"); it read "Dec 17, 2026 · Dec 17 ·
+   * Dec 17, 2026" (Q-10722). A longer curve keeps its dates, the year on
+   * the ends; a middle naming an end's day is dropped by `distinctTicks`.
+   */
+  function timeLabels(xs) {
+    var lab = function (t) {
+      return H.fmtDate(new Date(t), true);
+    };
+    var a = lab(xs[0]);
+    var m = lab(xs[1]);
+    var b = lab(xs[2]);
+    if (a === b) return [hhmm(xs[0]), a, hhmm(xs[2]) + " UTC"];
+    // The middle without its year, unless it names an end's day: then it
+    // reads as that end's label, so `distinctTicks` drops it.
+    return [a, m === a || m === b ? m : H.fmtDate(new Date(xs[1]), false), b];
+  }
+
   function drawSpark(container, pts, baseline, width) {
     container.textContent = "";
     var W = Math.max(240, Math.floor(width || container.clientWidth || 600));
@@ -148,10 +189,14 @@
     });
     var grid = svg("g", null, "grid");
     var axis = svg("g", null, "axis");
-    // One format for the whole value axis (Q-1802).
+    // One format for the whole value axis (Q-1802), and no label twice
+    // (Q-10722): the axis states at most two decimals of its unit, so a
+    // $10,000 book down $9.60 read "10.00k · 10.00k · 9.99k".
     var yt = [lo + pad, (lo + hi) / 2, hi - pad];
     var yl = H.fmtAxisValues(yt);
+    var yKeep = distinctTicks(yl);
     yt.forEach(function (v, j) {
+      if (!yKeep[j]) return;
       var y = Y(v);
       grid.appendChild(svg("line", { x1: padL, x2: W - padR, y1: y, y2: y }));
       axis.appendChild(
@@ -159,9 +204,12 @@
       );
     });
     var xs = [t0, (t0 + t1) / 2, t1];
+    var xl = timeLabels(xs);
+    var xKeep = distinctTicks(xl);
     xs.forEach(function (t, i) {
+      if (!xKeep[i]) return;
       axis.appendChild(
-        text(X(t), Hgt - 4, H.fmtDate(new Date(t), i !== 1), {
+        text(X(t), Hgt - 4, xl[i], {
           "text-anchor": i === 0 ? "start" : i === 2 ? "end" : "middle",
         }),
       );
@@ -376,6 +424,119 @@
     "schedule",
   ];
 
+  // A book's P&L column (F-C3, level 3 walk 2026-12-15). `total_pnl` is
+  // realised profit on closed positions only, and keel-api sends 0 for a book
+  // with none closed (live.py's COALESCE), so a column labelled "P&L" drew
+  // "$0.00" for books whose P&L including open positions was not measured,
+  // or was not zero. Rows that carry `book_return` show its
+  // `pnl_including_open` under that name, and a null there reads "not yet
+  // measured", never a number; rows without it show the realised figure
+  // under its own name. The paper section (card-live-paper.js) uses the
+  // same column, through `H.bookPnlColumn`.
+  var NOT_MEASURED = "not yet measured";
+  function bookPnlColumn(rows) {
+    var withReturn = (rows || []).some(function (r) {
+      return r && r.book_return && typeof r.book_return === "object";
+    });
+    if (!withReturn) {
+      return {
+        key: "total_pnl",
+        label: "Realized P&L",
+        num: true,
+        format: function (v) {
+          return F.money(v);
+        },
+      };
+    }
+    return {
+      key: "total_pnl",
+      label: "P&L incl. open",
+      num: true,
+      format: function (_v, row) {
+        var br = row && row.book_return;
+        var v = br && typeof br === "object" ? br.pnl_including_open : null;
+        // D-09: the SDK's one rule (`_paper_pnl`) serves `measured: false`
+        // while no mark since the book's start exists (its $0.00 is the
+        // start, not a measure).
+        if (v == null || v === "" || (br && br.measured === false))
+          return { text: NOT_MEASURED, tone: "", missing: true };
+        return F.money(v);
+      },
+    };
+  }
+  H.bookPnlColumn = bookPnlColumn;
+
+  // R8C item 3: two books with one name read as one book (the claude.ai walk
+  // of 2026-12-16 drew two rows of one strategy's name with nothing to tell
+  // them apart). With level 1 on, a row whose name another row shares
+  // carries its version and its start ("… · v2 · since Dec 15"); the start's
+  // time is added only where name, version and day all match. Level 1 off,
+  // every name is drawn as before (QD-86). The paper section
+  // (card-live-paper.js) names its rows the same way, through
+  // `H.bookNameColumn`.
+  function bookNameColumn(rows) {
+    var label = COLS.name ? COLS.name.label : "Name";
+    var on = typeof H.level1 === "function" && H.level1();
+    var named = typeof Map === "function" && on ? bookNames(rows) : null;
+    return {
+      key: "name",
+      label: label,
+      format: function (v, row) {
+        var n = named && row ? named.get(row) : null;
+        return asText(n || v);
+      },
+    };
+  }
+  function bookNames(rows) {
+    var out = new Map();
+    var list = (rows || []).filter(function (r) {
+      return r && typeof r === "object" && r.name;
+    });
+    var count = function (key) {
+      var seen = {};
+      list.forEach(function (r) {
+        var k = key(r);
+        seen[k] = (seen[k] || 0) + 1;
+      });
+      return seen;
+    };
+    var byName = count(function (r) {
+      return String(r.name);
+    });
+    var version = function (r) {
+      var v = r.deployed_version_string;
+      return v == null || v === "" ? "" : "v" + String(v).replace(/^v/i, "");
+    };
+    var day = function (r) {
+      return F.since(r.deployed_at) || "";
+    };
+    var byDay = count(function (r) {
+      return [r.name, version(r), day(r)].join("|");
+    });
+    list.forEach(function (r) {
+      if (byName[String(r.name)] < 2) return;
+      var parts = [String(r.name)];
+      if (version(r)) parts.push(version(r));
+      if (day(r)) {
+        var d = day(r);
+        if (byDay[[r.name, version(r), d].join("|")] > 1) {
+          var t = H.parseDate ? H.parseDate(r.deployed_at) : null;
+          if (t)
+            d +=
+              ", " +
+              String(t.getUTCHours()).padStart(2, "0") +
+              ":" +
+              String(t.getUTCMinutes()).padStart(2, "0") +
+              " UTC";
+        }
+        parts.push(d);
+      }
+      out.set(r, parts.join(" · "));
+    });
+    return out;
+  }
+  H.bookNameColumn = bookNameColumn;
+
   // The three columns a phone gets, per view — the ones that answer the
   // question the view was opened for.
   var NARROW_COLS = {};
@@ -429,6 +590,8 @@
       return COLS[k] && present(k);
     });
     return keys.slice(0, 7).map(function (k) {
+      if (view === "portfolio" && k === "total_pnl") return bookPnlColumn(rows);
+      if (view === "portfolio" && k === "name") return bookNameColumn(rows);
       return {
         key: k,
         label: COLS[k].label,
@@ -465,33 +628,110 @@
     return value && value.contract_version === "account_performance.v1";
   }
 
-  function measured(body, report, history) {
+  // Card audit F9 (Q-9795): a measured value is a tile; a value nobody has
+  // measured yet is never one. The tiles read "Unavailable · unavailable"
+  // (the word twice) for a day-old book and for a portfolio with no
+  // real-money book at all.
+  var NOT_MEASURED_LINE = "Not yet measured · no return is recorded yet";
+
+  /** R10A item 4: a young paper book's answer serves when its first
+      measure can land (`first_measure`, from its schedule); the line says
+      it rather than "no return is recorded yet". */
+  function firstMeasureLine(env) {
+    var first = env && env.first_measure;
+    var when = first && typeof first.when === "string" ? first.when : "";
+    return when ? "Not yet measured · first measure after " + when : null;
+  }
+
+  /** D-09: a paper book's P&L by the SDK's one rule (`pnl`, `_paper_pnl`):
+      while no mark since its start exists the served card line, never a
+      figure. */
+  function pnlNotMeasuredLine(env) {
+    var pnl = env && env.pnl;
+    if (!pnl || typeof pnl !== "object" || pnl.measured !== false) return null;
+    return typeof pnl.card === "string" && pnl.card ? pnl.card : null;
+  }
+
+  /** The one line for what is not measured, and what is known: the
+      starting balance and the next run, as the answer serves them. */
+  function notMeasured(body, env, missing) {
+    body.appendChild(
+      H.el(
+        "p",
+        "note not-measured",
+        missing
+          ? missing + ": not yet measured"
+          : pnlNotMeasuredLine(env) ||
+              firstMeasureLine(env) ||
+              NOT_MEASURED_LINE,
+      ),
+    );
+    if (missing) return;
+    var rows = [];
+    var carry = env && env.graduation && env.graduation.carry_over;
+    var cash = carry ? Number(carry.simulated_capital) : NaN;
+    if (carry && carry.simulated_capital != null && isFinite(cash))
+      rows.push(["Starting balance", F.price(cash).text]);
+    var next = env && env.next_run && env.next_run.text;
+    if (typeof next === "string" && next)
+      rows.push([
+        "Next run",
+        next.replace(/^Next run:\s*/, "").replace(/\.$/, ""),
+      ]);
+    if (rows.length) body.appendChild(H.kvTable(rows));
+  }
+
+  /** A portfolio report over no real-money book (keel-api's `empty_scope`)
+      beside paper books: the paper section leads, with no real-money block. */
+  function noRealBook(report, env) {
+    var codes = Array.isArray(report.reason_codes) ? report.reason_codes : [];
+    if (codes.indexOf("empty_scope") < 0 || !H.drawsPaperSection) return false;
+    var paper = env && env.paper;
+    if (!paper || typeof paper !== "object") return false;
+    if (paper.contract_version === "account_performance.v1") return true;
+    var list = paper[K.running];
+    return Array.isArray(list) && list.length > 0;
+  }
+
+  function measured(body, report, history, env) {
     var p = report.perps_performance || {};
     function metric(value, quality, percent) {
-      if (value == null) return F.text("Unavailable · " + quality);
       return F.text(value + (percent ? "%" : " USDC") + " · " + quality);
+    }
+    var nav =
+      report.return_quality === "valuation_linked"
+        ? report.exact_twr_pct
+        : report.estimated_return_pct;
+    var all = [
+      ["Main perps profit", p.pnl, p.quality, false],
+      ["Main perps return", p.return_pct, p.return_quality, true],
+      [
+        report.scope.kind === "portfolio"
+          ? "Portfolio NAV return"
+          : "Account NAV return",
+        nav,
+        report.return_quality,
+        true,
+      ],
+    ];
+    var shown = all.filter(function (m) {
+      return m[1] != null;
+    });
+    if (!shown.length) {
+      notMeasured(body, env, null);
+      return;
     }
     body.appendChild(
       H.tiles(
-        [
-          ["Main perps profit", metric(p.pnl, p.quality, false)],
-          ["Main perps return", metric(p.return_pct, p.return_quality, true)],
-          [
-            report.scope.kind === "portfolio"
-              ? "Portfolio NAV return"
-              : "Account NAV return",
-            metric(
-              report.return_quality === "valuation_linked"
-                ? report.exact_twr_pct
-                : report.estimated_return_pct,
-              report.return_quality,
-              true,
-            ),
-          ],
-        ],
+        shown.map(function (m) {
+          return [m[0], metric(m[1], m[2], m[3])];
+        }),
         { inline: 3 },
       ),
     );
+    all.forEach(function (m) {
+      if (m[1] == null) notMeasured(body, env, m[0]);
+    });
     body.appendChild(
       H.el("p", "note", "Measured results · " + report.performance_quality),
     );
@@ -602,17 +842,36 @@
       : canonicalPerformance(stats)
         ? stats
         : null;
-    if (report) {
+    if (report && view === "portfolio" && noRealBook(report, env)) {
+      // F9 (Q-9795): no real-money book, so no real-money block; the paper
+      // section (card-live-paper.js) leads with each book's P&L.
+    } else if (report) {
       // A correction replaces the entire report on render, including old curves.
       measured(
         body,
         report,
         canonicalPerformance(env.curve) ? env.curve : report,
+        env,
       );
+    } else if (view === "overview" && pnlNotMeasuredLine(env)) {
+      // D-09: a paper book with no mark since its start: one line and what is
+      // known, never a row of tiles reading zero.
+      notMeasured(body, env, null);
     } else if (view === "overview") {
       var s = stats || {};
+      // D-09: a paper book's P&L is its P&L including open positions, labelled
+      // (`pnl`, measured); `net_pnl` leaves its open positions out.
+      var pnl =
+        env.pnl &&
+        typeof env.pnl === "object" &&
+        env.pnl.measured === true &&
+        env.pnl.pnl_including_open != null
+          ? env.pnl
+          : null;
       entries = [
-        ["Net P&L", F.money(stats ? s.net_pnl : data.total_pnl)],
+        pnl
+          ? ["P&L incl. open", F.money(pnl.pnl_including_open)]
+          : ["Net P&L", F.money(stats ? s.net_pnl : data.total_pnl)],
         ["Today", F.money(s.today_pnl)],
         ["Max drawdown", F.drawdown(s.max_drawdown_pct), "Max DD"],
         ["Positions", F.count(data.position_count)],
@@ -762,7 +1021,7 @@
 
     if (canonicalPerformance(env.paper)) {
       body.appendChild(H.el("p", "note", env.paper_label || "Paper results"));
-      measured(body, env.paper, env.paper);
+      measured(body, env.paper, env.paper, env);
     }
 
     // The receipt line: what state these numbers are, and how old.

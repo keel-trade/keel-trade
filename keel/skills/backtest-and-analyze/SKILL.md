@@ -35,14 +35,39 @@ references:
   - step: 4
     topic: mistakes
     why: "structural mistakes behind a zero-trade or wrong-direction result"
+level1:
+  description: >
+    Read a Keel backtest so the person sees what a strategy did and why: the
+    window, return, drawdown and costs, the result by coin and month by month,
+    funding apart from price, and the mechanism behind it. Use when someone asks
+    what a strategy would have done, how it performs, what its Sharpe or
+    drawdown is, "what do you get?", "my own backtest says it does very well,
+    what do you get?", "with and without", "against just holding BTC", to run or
+    test it, or to try it on a period or coins it has not seen. Not for writing
+    or changing the strategy (strategy-creation).
+  references:
+    - step: 0
+      topic: platform_operations
+      why: "the backtest window rule: the default window per clock, warm-up and the data floor"
+    - step: 0
+      topic: backtest_costs
+      why: "the fee and slippage model every run applies"
+    - step: 0
+      topic: research_recipes
+      why: "which study answers is it real, are costs eating it, split it by X, is it getting weaker"
+    - step: 0
+      topic: trading_domain
+      why: "trend against mean-reversion behaviour, too few trades on a short bar"
 ---
 
 # Method
 
+<!-- level1: off -->
+
 ## Step 1 — Confirm inputs and read prior context
 
 - A `strategy_id` from the user, else `keel_strategy_search(limit=5)` and
-  confirm which one.
+  the match the request names.
 - `keel_strategy_notes_read(strategy_id=<id>)` — prior runs and notes may already
   answer the question or say what to look at.
 - Window: omit `start_date` / `end_date` unless the user named a period; the
@@ -50,7 +75,7 @@ references:
   window it used.
 - More than one run planned (a grid, several windows)? Each run uses one
   backtest of the plan's backtest allowance; say how many runs the batch needs
-  before starting, and let the user scope it.
+  before starting.
 
 ## Step 2 — Run and wait
 
@@ -133,3 +158,39 @@ return, max DD, window, one-line interpretation. End the reply with the
 1. "Run a backtest on str_K9p2Lz from <start> to today."
 2. "What's the Sharpe of my funding carry strategy?"
 3. "Test the strategy I just created."
+   <!-- /level1 -->
+   <!-- level1: on -->
+
+## Gotchas
+
+- **Read before you run.** A stored run of the version and window asked about
+  is read with `keel_backtest_summarize(backtest_id=...)`; run a backtest when
+  none matches or the person asks. With no dates a run takes the strategy
+  clock's default window. Several runs are read with one
+  `keel_backtest_compare`.
+- **The window, always.** Name the dates; results over different windows do not
+  compare. When a new period is read, set it beside the period the strategy was
+  built on.
+- **By coin and month by month.** `keel_backtest_summarize` with
+  `series="totals"` splits the P&L by coin and by source (price, funding, fees,
+  slippage), and with `periods="monthly"` adds each month's return and
+  drawdown; `keel_backtest_positions` lists each position from entry to exit.
+  Say whether one coin or one month carries the result or it is spread across
+  many.
+- **Costs** are the answer's `fee_share`: the share of the gross profit fees
+  took.
+- **The mechanism, not the outcome.** Say why it made or lost money ("two-thirds
+  of the gain comes from being out of the market more", "it rests on one
+  rally"), not only when. A warning is reported as the answer words it, never
+  turned into an edit on its own.
+- **"Is it real?", "are costs eating it?", "does it hold on other coins?"** The
+  `research_recipes` topic names the study for each; planning one spends
+  nothing.
+
+## Output
+
+One sentence with the version, the window, the return, the max drawdown and
+the Sharpe; then the by-coin and month-by-month read, costs and funding, and
+why, as a mechanism.
+
+<!-- /level1 -->

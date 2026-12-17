@@ -43,6 +43,8 @@ _CANONICAL_CLASSES: dict[str, ToolClass] = {
     "keel_view_describe": "discovery",
     "keel_screener_action": "build",
     "keel_screener_copy": "build",
+    # L1-25 (Q-10382): a screen run's look saved as the caller's own screen, CLI only like keel_screener_copy.
+    "keel_screener_save": "build",
     "keel_screener_view_set": "build",
     "keel_use_detach": "build",
     "keel_use_upgrade": "build",
@@ -108,6 +110,7 @@ _CANONICAL_CLASSES: dict[str, ToolClass] = {
     "keel_auth_logout": "orientation",
     "keel_accounts_list": "orientation",
     "keel_audit_list_last": "orientation",
+    "keel_overview": "orientation",  # lane D7: the account in one read (level 1)
     # discovery: components, library, search
     "keel_components_search": "discovery",
     "keel_components_get": "discovery",
@@ -115,6 +118,7 @@ _CANONICAL_CLASSES: dict[str, ToolClass] = {
     "keel_library_list": "discovery",
     "keel_library_get": "discovery",
     "keel_strategy_search": "discovery",
+    "keel_markets": "discovery",  # lane D7: the markets, and a rule's coins as of a day (level 1)
     # build: create or change a strategy
     "keel_strategy_compose": "build",
     "keel_library_fork": "build",
@@ -125,12 +129,14 @@ _CANONICAL_CLASSES: dict[str, ToolClass] = {
     "keel_strategy_push": "build",
     "keel_strategy_upgrade": "build",
     "keel_strategy_discard": "build",
+    "keel_record": "build",  # lane D7: one append-only record (level 1; hosted)
     # run: start a backtest, or run a strategy forward on paper. Paper is
     # simulated, so it is never `live`; the funnel's "started paper" stage
     # reads deploy rows, not this class (paper-trading-v2 S07 §3.13).
     "keel_backtest_run": "run",
     "keel_paper_deploy": "run",
     "keel_paper_control": "run",
+    "keel_backtest_cancel": "run",  # lane D4: the run's lifecycle, as keel_research_cancel (level 1)
     # inspect: read results or saved work
     "keel_backtest_summarize": "inspect",
     "keel_backtest_positions": "inspect",
@@ -146,8 +152,13 @@ _CANONICAL_CLASSES: dict[str, ToolClass] = {
     "keel_strategy_pull": "inspect",
     "keel_strategy_workspaces": "inspect",
     "keel_app_link": "inspect",
+    "keel_series": "inspect",  # lane D4: a run's daily series (level 1)
+    "keel_find": "inspect",  # lane D7: one question about the account's things (level 1; hosted)
+    "keel_get": "inspect",  # lane D7: things by reference (level 1)
     # share
     "keel_share_create": "share",
+    "keel_shares_list": "share",  # lane S2: the account's share links (level 1, local only)
+    "keel_shares_end": "share",  # round 3b item 14: end a share link (level 1, local only)
     # live: deploy, monitor, control, and the exchange account it trades on
     "keel_live_deploy": "live",
     "keel_live_control": "live",

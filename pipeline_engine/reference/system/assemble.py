@@ -70,7 +70,7 @@ MCP slot, so the assembler cannot emit it by accident.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Mapping, Sequence
@@ -314,13 +314,21 @@ __all__ = [
     "AIM_DESCRIPTION_CHARS",
     "AIM_LISTED_TOTAL_CHARS",
     "CHAT_VOCABULARY",
-    "DESCRIPTION_MAX_BYTES",
+    "CLAIMS_PHASES",
+    "DEFAULT_CLAIMS_PHASE",
+    "LIVE_EDITS",
+    "live_edits",
+    "LIVE_HEAD_FACTS",
+    "LIVE_SECTION_EDITS",
+    "MARKETS_TEXT",
+    "MARKETS_TOPIC",
+    "DESCRIPTION_MAX_CHARS",
     "DIRECTIVE_PATTERNS",
     "DESCRIPTION_CLASSES",
     "HEAD_FACTS",
     "HEAD_MAX_CHARS",
     "IMPERATIVE_RE",
-    "INSTRUCTIONS_MAX_BYTES",
+    "INSTRUCTIONS_MAX_CHARS",
     "LISTED_INSTRUCTIONS_MAX_CHARS",
     "LISTED_TOTAL_CEILING_CHARS",
     "MIN_DESCRIPTION_CHARS",
@@ -345,6 +353,7 @@ __all__ = [
     "base_document",
     "base_sections",
     "chat_head",
+    "check_claims_phase",
     "chat_layer",
     "chat_only_paths",
     "core_twin_violations",
@@ -358,20 +367,30 @@ __all__ = [
     "forward_reference_violations",
     "head",
     "head_fact_positions",
+    "head_facts",
+    "host_chars",
     "instructions",
+    "instructions_cut_violations",
+    "instruction_variants",
     "is_chat_path",
     "layer_violations",
     "layers_path",
     "load_layers",
     "load_sections",
     "parse_layers",
+    "live_claims_from_doc",
+    "markets_text",
+    "phase_section",
+    "phase_text",
     "reference_root",
     "served_paths",
     "missing_anchors",
     "missing_index_entries",
     "register_violations",
+    "render_claims",
     "rule_owner_violations",
     "section",
+    "sections_for_phase",
     "staleness_violations",
     "unknown_tool_violations",
 ]
@@ -383,13 +402,44 @@ __all__ = [
 # limit is a guard. Everything else is an aim — measured and printed,
 # never asserted.
 
-#: Claude Code truncates a tool description at 2 KB. "2 KB" is BYTES.
-DESCRIPTION_MAX_BYTES = 2048
-#: Claude Code truncates server instructions at the same 2 KB.
-INSTRUCTIONS_MAX_BYTES = 2048
+#: Claude Code cuts a server's instructions at 4,096 CHARACTERS, counted as
+#: its JavaScript string length (UTF-16 code units, `host_chars`), and puts
+#: "… [truncated]" after the cut. Its docs say 4,096 characters; its code
+#: (2.1.319) is `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH ?? 4096` for a stdio
+#: server. Measured 2026-12-15 (round L2, L2-59): one `claude -p` session
+#: received the local server's 2,694-byte string whole
+#: (`keel-artifacts/.../level-2-runs/_lane-D-instructions-received/`). The
+#: 2,048-byte figure this replaced was never the instructions' cut.
+INSTRUCTIONS_MAX_CHARS = 4096
+#: Claude Code cuts a tool description where it cuts the instructions (F134, L4-29): the same
+#: `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH ?? 4096` (16,384 once a tool is loaded through tool search), counted
+#: the same way (`host_chars`). It replaced a 2,048-byte bound ("2 KB is BYTES"), L2-59's mistake made for the
+#: descriptions: the wrong unit at half the size. The figure is the CLI's code, as the instructions' is; a cut seen
+#: on a toy server (F135) needs a paid `claude -p` session and was not run.
+DESCRIPTION_MAX_CHARS = INSTRUCTIONS_MAX_CHARS
 #: OpenAI: ChatGPT and Codex read the first 512 CHARACTERS first, so the
 #: head must be self-contained inside them.
 HEAD_MAX_CHARS = 512
+
+
+def host_chars(text: str) -> int:
+    """``text``'s length as Claude Code counts it against
+    :data:`INSTRUCTIONS_MAX_CHARS`: UTF-16 code units, a JavaScript string's
+    ``length``. Equal to ``len(text)`` unless a character lies outside the
+    Basic Multilingual Plane (an emoji counts two)."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def instructions_cut_violations(strings: Mapping[str, str]) -> list[str]:
+    """The named instructions strings Claude Code would cut: each one longer
+    than :data:`INSTRUCTIONS_MAX_CHARS` by :func:`host_chars`, with its size.
+    The verdict the instructions-size guards run (L2-59)."""
+    return [
+        f"{name}: {host_chars(text)} characters (> {INSTRUCTIONS_MAX_CHARS}, Claude Code's cut)"
+        for name, text in strings.items()
+        if host_chars(text) > INSTRUCTIONS_MAX_CHARS
+    ]
+
 
 #: AIM — a description with no skeleton or table of contents to carry.
 AIM_DESCRIPTION_CHARS = 1200
@@ -478,6 +528,15 @@ _VALID_LAYERS = frozenset({"head", "body", "skill", "reference"})
 #:   profile only beside the screens line (Research is a peer of Screens
 #:   there): off, every instructions string is the pre-Research one byte for
 #:   byte (gate E).
+#: * ``level1_local`` — emitted only on the ``full-local`` profile while its
+#:   one caller's level 1 is on (``level1.rollout``, that caller's
+#:   ``/v1/me``; round L2's L2-79); ``level1_local_research`` — the same, and
+#:   only while that caller is served Research; ``level1_local_absent`` —
+#:   every other case, so a section it marks is today's everywhere but there.
+#:   Never in the served document (``_served``): a level 1 line is an
+#:   instructions variant of a section the document already serves. With
+#:   level 1 off, and on every hosted and listed string, the instructions
+#:   are today's byte for byte.
 WHEN_CONDITIONS = frozenset(
     {
         "live_write_absent",
@@ -486,8 +545,15 @@ WHEN_CONDITIONS = frozenset(
         "paper_listed_absent",
         "screens",
         "research_served",
+        "level1_local",
+        "level1_local_research",
+        "level1_local_absent",
     }
 )
+
+#: The `when:` values a level 1 instructions line carries: never served in
+#: the base document (it is an instructions variant of a served section).
+_LEVEL1_ONLY_WHENS = frozenset({"level1_local", "level1_local_research"})
 
 #: The two registers (spec 01 §2.1). No default: a silently-defaulted
 #: register is a sentence emitted on the wrong surface.
@@ -630,17 +696,21 @@ class HeadFact:
 #: agent-surface-cleanup spec 01 §2.2 — the facts, in the order they
 #: appear. Fact 3 is scoped to what a result actually names (review 06
 #: M-5 #4: the `config:` line is the strategy's declarations — no result
-#: names the cost model), and fact 4 is reply conduct in the base register,
-#: ratified as proposals §7 row 12 — recorded so nobody "fixes" it.
+#: names the cost model). Fact 4 was reply conduct in the base register
+#: ("explain it rather than repeat it", proposals §7 row 12) until QD-103
+#: (2026-12-15: shipped text describes, it never directs the agent): it is
+#: now the fact the conduct followed from, what the drawn card already
+#: shows (Q-10187). Fact 1 names the category without a "use it for ..."
+#: trigger, which read to a host as any crypto task (audit P8, Q-10187).
 #: The sixth fact, `Method: keel_help(topic="skill:strategy-creation")`,
 #: left the head (mcp-conversion 05 §3.2, R-L3: nothing we serve tells the
 #: model to fetch guidance); the chat keeps its rendering of that sentence
 #: as the opinion section `chat-route-method`.
 HEAD_FACTS: tuple[HeadFact, ...] = (
-    HeadFact("category", "use it for crypto strategy, backtest or portfolio tasks"),
+    HeadFact("category", "Keel builds strategies for Hyperliquid's crypto perps"),
     HeadFact("status-first", "keel_account_status reports identity, quota and capabilities"),
     HeadFact("defaults-stated", "a run's result names its window and declarations"),
-    HeadFact("explain-not-repeat", "explain it rather than repeat it"),
+    HeadFact("explain-not-repeat", "already shows names, ids and links"),
     HeadFact(
         "summarize-or-compare",
         "One run: keel_backtest_summarize; several: keel_backtest_compare once",
@@ -658,11 +728,20 @@ CHAT_VOCABULARY: Mapping[str, str] = {
     "keel_account_status reports identity, quota and capabilities when a task needs them.": (
         "The per-turn context carries identity, plan and quota."
     ),
+    # Fact 1: the connector's head names the category as a fact (a host picks
+    # a connector by it, so it carries no "use it for ..." trigger, Q-10187);
+    # the chat is not picked by a host, and keeps its own sentence byte for
+    # byte, so no in-app digest moves.
+    "Keel builds strategies for Hyperliquid's crypto perps.": (
+        "Keel builds crypto strategies on Hyperliquid; use it for crypto strategy, backtest or "
+        "portfolio tasks."
+    ),
     # Fact 4 has no chat twin: no chat tool result carries a `view`, and the
     # editor renders the strategy and the run beside the conversation. The
     # head is a TEMPLATE, so the chat states its own mechanism (decision #29).
-    "When a result carries `view`, the card the host draws already shows names, ids and links — "
-    "explain it rather than repeat it.": (
+    # The connector's sentence is a fact (Q-10187: what the card shows, no
+    # reply rule); the chat's is unchanged.
+    "When a result carries `view`, the card the host draws already shows names, ids and links.": (
         "The editor renders the strategy and the run beside this chat; "
         "explain what they show in your own words."
     ),
@@ -676,14 +755,19 @@ CHAT_VOCABULARY: Mapping[str, str] = {
 }
 
 
-def head() -> str:
-    """The MCP head — `layer: head`, one paragraph, ≤ 512 characters."""
-    return section("head").terse
+def head(live_claims: Mapping[str, str] | None = None) -> str:
+    """The MCP head — `layer: head`, one paragraph, ≤ 512 characters.
+
+    ``live_claims`` is the caller's live claims text (hip3-markets S00
+    §3.8), or ``None`` where xyz is not active for the org: then the head is
+    HEAD's byte for byte; live, it opens with the ``identity`` claim alone
+    (S06 §5.3)."""
+    return phase_section("head", live_claims).terse
 
 
-def chat_head() -> str:
+def chat_head(live_claims: Mapping[str, str] | None = None) -> str:
     """The head rendered in the chat's vocabulary (template parity)."""
-    return render_vocabulary(head())
+    return render_vocabulary(head(live_claims))
 
 
 def render_vocabulary(text: str) -> str:
@@ -692,10 +776,596 @@ def render_vocabulary(text: str) -> str:
     return text
 
 
-def head_fact_positions(text: str | None = None) -> dict[str, int]:
+def head_fact_positions(
+    text: str | None = None, live_claims: Mapping[str, str] | None = None
+) -> dict[str, int]:
     """Map each head fact id → the index where its anchor begins (-1 if absent)."""
-    rendered = head() if text is None else text
-    return {f.id: rendered.find(f.anchor) for f in HEAD_FACTS}
+    rendered = head(live_claims) if text is None else text
+    return {f.id: rendered.find(f.anchor) for f in head_facts(live_claims)}
+
+
+# ── The two claim texts (hip3-markets S00 §3.8; S06 §5.2, §5.3) ─────────
+#
+# Every surface that renders per request follows the requesting org: the
+# ``live`` text where xyz is active for it, ``crypto_only`` otherwise (S00
+# §2, §3.8). For this corpus ``crypto_only`` is HEAD's text byte for byte
+# (HM-42, S00 §3.1: nothing that runs today changes), so the corpus files
+# stay as they are and ``live`` is built from them by the edits below: one
+# exact anchor each, applied only in ``live``, the way `CHAT_VOCABULARY`
+# renders the chat head. A missing or repeated anchor raises, never a
+# silent no-op. ``{key}`` in an edit's new text (and in a ``live``-only
+# file) is S07a's claim ``key``: the caller passes the live claims as
+# ``live_claims`` (``{key: text}`` for the variable-free keys), read from the
+# generated ``market_claims.json`` by its own reader (``db.market_claims`` in
+# chat-api, ``keel.data.claims`` in the wheel; this module stays stdlib-only
+# and reads no file of another package). ``live_claims=None`` is the
+# ``crypto_only`` text, HEAD's. Every support sentence stays a claim (I-3).
+
+#: The two texts (``db.market_claims.PHASES``; S00 §4: no middle phase).
+CLAIMS_PHASES: tuple[str, ...] = ("crypto_only", "live")
+
+#: The phase a caller that does not say is served: HEAD's text (S00 §3.1).
+DEFAULT_CLAIMS_PHASE = "crypto_only"
+
+_CLAIM_KEY_RE = re.compile(r"\{([a-z_]+)\}")
+
+
+def check_claims_phase(phase: str) -> str:
+    """``phase`` when it is one of :data:`CLAIMS_PHASES`; raises otherwise."""
+    if phase not in CLAIMS_PHASES:
+        raise ValueError(f"claims phase must be one of {list(CLAIMS_PHASES)}, got {phase!r}")
+    return phase
+
+
+def live_claims_from_doc(doc: Mapping[str, object]) -> dict[str, str]:
+    """``{key: live text}`` for every variable-free claim of a claims document
+    (S07a's version-3 JSON: ``doc["claims"][key]["live"]``)."""
+    claims = doc["claims"]
+    if not isinstance(claims, Mapping):
+        raise ValueError("a claims document's 'claims' must be a mapping")
+    return {key: str(texts["live"]) for key, texts in claims.items()}
+
+
+def render_claims(text: str, live_claims: Mapping[str, str], *, source: str) -> str:
+    """``text`` with every ``{key}`` replaced by its live claim.
+
+    An unknown key raises naming ``source``: a placeholder that reaches a
+    prompt verbatim is a defect, never a fallback."""
+
+    def _one(match: re.Match[str]) -> str:
+        key = match.group(1)
+        if key not in live_claims:
+            raise KeyError(f"{source}: no variable-free claim {key!r}")
+        return live_claims[key]
+
+    return _CLAIM_KEY_RE.sub(_one, text)
+
+
+#: The ``markets`` topic (S06 §5.2.3): what a run does with stock, index,
+#: commodity and FX markets. It is served ONLY in ``live`` (a chat pull, the
+#: MCP's ``keel_help topic=markets``), so it is not a corpus file: every file
+#: under ``reference/`` is reachable by HEAD's chat and listed in
+#: ``LAYERS.yaml``, and a ``crypto_only`` caller is served HEAD's corpus with
+#: no such topic (S00 §3.1). It lives here, the one module both the chat and
+#: the wheel read, and renders through :func:`markets_text`.
+MARKETS_TOPIC = "markets"
+
+MARKETS_TEXT = (
+    "<!-- topic: markets -->\n"
+    "\n"
+    "## Markets beyond crypto\n"
+    "\n"
+    "{what_works}\n"
+    "\n"
+    "A strategy holds these markets through its Universe: `asset_classes` in a `top_volume`"
+    " universe, or their symbols in a manual basket (`xyz:NVDA`, `xyz:GOLD`). Universe "
+    "Selection has the grammar; this section says what a run does with them.\n"
+    "\n"
+    "### History\n"
+    "\n"
+    "{history} A run whose window opens before a market's first day says so once per market"
+    ' and input (`SYMBOL_HISTORY_STARTS`, for example "xyz:SP500: Hyperliquid history '
+    'starts 2026-03-18 — not traded before it"), and the market holds no position before '
+    "that day. Nothing is borrowed from the stock's home exchange. A short history is a "
+    "fact to tell the user, never a reason to refuse: say where it starts, and compare a "
+    "mixed run with a crypto run over the same window.\n"
+    "\n"
+    "### Fees\n"
+    "\n"
+    "Each of these markets has its own Hyperliquid fee: the usual perp rate times the market's "
+    "multiplier, below it while the market is in growth mode and above it outside (0.2 and 2 at "
+    'a fee scale of 1; Backtest costs, "Fees on markets from other dexes"). Backtests and paper '
+    "fills charge it per market and record what they charged.\n"
+    "\n"
+    "### Hours and prices outside them\n"
+    "\n"
+    "{off_hours} A run that held one of these markets says so once (`OFF_HOURS_PRICING`). "
+    "A daily bar closes at 00:00 UTC, after the US session closes, so a stock or index "
+    "market's daily close is Hyperliquid's own price at that hour, not the exchange's "
+    "closing price. "
+    'Keel adds no session filter. Stock markets: "Holders of this market are not paid '
+    "dividends. On the ex-dividend date its price drops by the dividend, and funding "
+    'usually pays longs part of it back in the days before."\n'
+    "\n"
+    "### Splits, halts, relists and delistings\n"
+    "\n"
+    "- **A stock split.** Hyperliquid closes every position in the market at the split. A "
+    "backtest closes it too (`SPLIT_SETTLED`). The strategy's inputs see earlier prices "
+    "divided by the split ratio, so a split is never a fake drop, while fills and P&L stay "
+    "on the prices that traded.\n"
+    "- **A halt by the market's deployer.** Hyperliquid closes every position at the halt. "
+    "A backtest closes it and trades the market again from when Keel had checked the halt "
+    "(`HALT_SETTLED`).\n"
+    "- **A relist Keel is still checking.** When Hyperliquid relists a market, Keel holds "
+    "it until it has checked whether the venue halted it. A held market gets no order of "
+    "any kind on paper or live, no increase and no close, and the position stays as the "
+    "venue left it. A backtest run meanwhile assumes the venue settled the market "
+    "(`RELIST_PENDING`); run it again later for the final answer. If the check finds no "
+    "halt, a later backtest shows the hold window instead (`RELIST_HOLD`).\n"
+    "- **A halt, then a price jump no recorded split explains.** The market stays held "
+    "until a person records what happened (`SPLIT_REVIEW_PENDING` in a backtest).\n"
+    "- **A large move with no relist.** It never holds a market. A backtest notes it "
+    "(`SPLIT_SUSPECTED`), and the strategy's inputs show the move as it happened.\n"
+    "- **A delisting.** A backtest exits at the last listed bar, and paper and live stop "
+    "trading the market, as for a delisted crypto perp.\n"
+    "\n"
+    "A paper position the venue settled (a split, a deployer halt, a delisting) closes "
+    "once, at the last price Keel recorded, and the run's history says so. If Keel records "
+    "a split only after a paper run traded the market, it corrects the run's balance as if "
+    "the earlier position had settled at its pre-split price.\n"
+    "\n"
+    "### Margin, leverage and the exposure cap\n"
+    "\n"
+    "Each market has Hyperliquid's margin mode for it: cross where the market allows it, "
+    "isolated where it does not, and many of these markets are isolated only. Paper records"
+    " the margin type and leverage a live run would use for each fill, without simulating "
+    "isolated margin or liquidation. Hyperliquid caps each market's leverage, and "
+    "`PortfolioMarginCap` reads every market's cap from the resolved universe.\n"
+    "\n"
+    "Keel keeps the total size of positions on markets from the xyz dex at no more than the"
+    " account's value, the same in backtests, paper and live, and leaves crypto positions "
+    "alone. "
+    "A run that was scaled says so (`BUILDER_DEX_EXPOSURE_SCALED`, with "
+    "`metrics.builder_dex_cap`).\n"
+    "\n"
+    "### Open-interest limits\n"
+    "\n"
+    "Hyperliquid caps the open interest of each of these markets. At the cap nobody can add"
+    " to a position there, and reducing one still works. Paper does not send the increase "
+    "and says so; a backtest does not model the cap.\n"
+    "\n"
+    "### Fixed markets in components\n"
+    "\n"
+    "Some components name fixed markets: the benchmarks of `BenchmarkDemean` (BTC, ETH and "
+    "SOL by default), `ResidualMomentum` (BTC and ETH) and `BetaEstimator` (BTC), the "
+    "benchmark column of `RollingBeta`, and the weights of `ManualWeightAllocator`. In a "
+    "universe without those markets the validator warns (`FIXED_MEMBER_NOT_IN_UNIVERSE`), "
+    "and the run either changes nothing on those bars, stops with an error, or leaves those"
+    " weights unused, as the warning says. Name markets the universe holds.\n"
+    # S06 §5.2.7 (A3), with HM-49 (2026-11-26): Keel sets an isolated market's
+    # leverage at open and never adds margin afterwards.
+    "\n"
+    "### Live runs on these markets\n"
+    "\n"
+    "Every live deployment that starts trading these markets, on any account, is started or "
+    "updated in the Keel web app: a deploy, an update that adds them, a managed activation, "
+    "or a strategy save that a live deployment follows. A chat, MCP or CLI request that "
+    "would start them is refused with a sentence that points to the app "
+    "(`BUILDER_DEX_START_NEEDS_APP`); relay it as written, with its link. The app asks to "
+    "turn on Hyperliquid's unified account when the wallet uses a standard one, and asks for"
+    " one acknowledgment for each dex a deployment starts: that the user does not trade "
+    "from a restricted territory, and that Keel will manage the account's positions on that"
+    " dex, including ones the user opened by hand, while the strategy trades there. Tell "
+    "the user that before you hand off. An update that only removes these markets can be "
+    "made from here; Keel then closes only the positions it opened there.\n"
+    "\n"
+    "A live run trades each market in its margin mode. On an isolated market it sets the "
+    "leverage before it opens a position and never adds margin afterwards: an isolated "
+    "position that runs out of its own margin is liquidated on its own, and Keel never moves"
+    " funds into it from the rest of the account. Say so before a live deploy with these "
+    "markets. If the wallet stops being a unified account, Keel closes its own positions on"
+    " these markets and the deployment trades crypto only until it is updated in the app "
+    "(`BUILDER_DEX_CLOSED_NOT_UNIFIED`). A market in the strategy that the deployment does "
+    "not trade shows `BUILDER_DEX_NOT_TRADED`. When a run did not send an order, its history"
+    " names a word and a sentence; relay the sentence. The words are `not_unified` (the "
+    "wallet is not a unified account), `oi_cap` (the market is at its open-interest limit),"
+    " `margin_type` (the user holds the market in isolated margin and Keel trades it in "
+    "cross), `leverage` (the market's leverage or margin tier did not allow the order), "
+    "`price_band` (the price was outside what Hyperliquid accepts at that moment), "
+    "`no_liquidity` (no one to trade with near the price) and `delisted`. A position the "
+    "market's deployer closed shows as settled, with its price.\n"
+)
+
+
+def markets_text(live_claims: Mapping[str, str]) -> str:
+    """The ``markets`` topic with its claims rendered (``live`` only)."""
+    if live_claims is None:
+        raise TypeError("the markets topic is served only in the live claims phase")
+    return render_claims(MARKETS_TEXT, live_claims, source="assemble.MARKETS_TEXT")
+
+
+_UNIVERSE_SELECTION_MARKET = (
+    '**Market**: Keel trades Hyperliquid perpetual futures only, so `"perp"` is the only valid '
+    '`market` value and the default — omit `market=` or write `market="perp"`. Spot is not '
+    'supported: `market="spot"`, or any other value, is refused with `UNSUPPORTED_MARKET`. '
+    'There is NO `"hl_perp"` market type — when users say "HL perps", "Hyperliquid perps", or '
+    '"Hyperliquid perpetuals", use `market="perp"`. The platform trades exclusively on '
+    'Hyperliquid, so `"perp"` already means Hyperliquid perpetual futures.'
+)
+
+_UNIVERSE_SELECTION_MARKETS_HEAD = (
+    '**Markets and asset classes**: Keel trades Hyperliquid perps, so `market="perp"` stays the '
+    'only valid `market` value and the default: omit `market=` or write `market="perp"`. Spot '
+    'is not supported, and `market="spot"` or any other value is refused with '
+    '`UNSUPPORTED_MARKET`; there is no `"hl_perp"` market type, and "HL perps" or '
+    '"Hyperliquid perpetuals" is `market="perp"`. {what_works} A `top_volume` universe picks '
+    "its markets with `asset_classes`: `crypto` (Hyperliquid's native perps, the default), "
+    "`stocks`, `indices`, `commodities`, `fx` and `preipo`. With no `asset_classes` the "
+    'universe is crypto, so "top 30 by volume" means the 30 most traded crypto perps, and '
+    "every strategy saved before the field existed keeps exactly its markets. `universe_set` "
+    'keeps the classes when you leave `asset_classes` out, and `["crypto"]` clears them. A '
+    "source you write is saved as written, so keep `asset_classes` in it when you edit a "
+    "universe that has them. Several classes share one ranking by dollar volume: "
+    '`asset_classes=["crypto", "stocks"], top_n=30` is the 30 most traded across both, and '
+    "the split between them is whatever that ranking gives, so tell the user the split before "
+    "saving. Category mode picks crypto sectors and a manual basket names its markets, so "
+    "`asset_classes` belongs to `top_volume` alone. A market outside crypto is written with "
+    "its dex prefix (`xyz:NVDA`, `xyz:GOLD`, `xyz:SP500`), never as a bare ticker: a basket "
+    "that names `NVDA` drops it with a did-you-mean note, and the save still goes through "
+    "with the rest. Two bare tickers are traps, because they are native crypto perps: `SPX` "
+    "is a memecoin, not the S&P 500 (`xyz:SP500`), and `PAXG` is a gold token, not "
+    "`xyz:GOLD`. {history} A saved list keeps its markets until the universe is resolved "
+    "again. A list holding a market outside its declared classes draws a validator warning "
+    "(`UNIVERSE_CLASS_EXCLUDED`), and its runs leave that market out and say so "
+    "(`SYMBOL_NOT_IN_CLASS`). Resolving again changes the strategy's markets, and on a ranked "
+    "universe it can change all of them, so do it only when the user asks for it: say what "
+    "it would change and ask first. Stock, index, commodity and FX markets: see the "
+    "`markets` section for history notes, fees, hours, splits, halts, margin and the "
+    "exposure cap."
+)
+
+#: The picks paragraph (design §4.4): part of the live markets paragraph only while
+#: ``KEEL_UNIVERSE_PICKS`` is on; off, the live text is main's byte for byte.
+_UNIVERSE_SELECTION_PICKS = (
+    "\n\n"
+    "**Picks: counts per class, all of a class, a share, a history floor**. A `top_volume` "
+    "universe is one or more picks. A pick is its classes plus exactly one size: `top_n`, "
+    "`top_fraction` (a share of the class, `0.5` is the top half, `0.25` the top quarter) or "
+    "`all=True` (every market of the class; a word, never a large `top_n`, so the count follows "
+    'the venue\'s listings), plus an optional `min_history` (a duration such as `"180d"`: only '
+    "markets listed on Hyperliquid at least that long). One pick is written flat, as today: "
+    '`Universe(mode="top_volume", top_n=30)` (the 30 most traded crypto perps), '
+    '`Universe(mode="top_volume", asset_classes=["stocks"], all=True)` (all stocks), '
+    '`Universe(mode="top_volume", asset_classes=["commodities"], top_fraction=0.5)` (the top '
+    'half of commodities), `Universe(mode="top_volume", top_n=20, asset_classes=["stocks"], '
+    'min_history="180d")` (the 20 most traded stocks listed at least six months). Two or more '
+    'picks give each class its own count: `Universe(mode="top_volume", picks=[{"classes": '
+    '["crypto"], "top_n": 50}, {"classes": ["stocks"], "top_n": 10, "min_history": "180d"}])`. '
+    "A class belongs to one pick; the classes inside one pick share one ranking; `picks` is "
+    "never written beside `asset_classes`, `top_n`, `top_fraction`, `all` or `min_history`. "
+    "`exclude_tags` leaves a kind of market out of every pick's pool before it is ranked: "
+    "`etf`, `leveraged_etf`, `inverse_etf`, `preipo` (top 10 stocks with no leveraged ETFs is "
+    "the 10 most traded stocks that are not leveraged ETFs). `inclusions` add named markets "
+    "after everything, unranked. "
+    "`volume_quartiles` is the old spelling of a share: never write it beside `top_fraction`. "
+    'What the user says and what you write: "top 30 by volume", "the 30 biggest coins" is '
+    '`top_n=30` (crypto); "top 50 crypto and the top 10 stocks" is `picks=[{"classes": '
+    '["crypto"], "top_n": 50}, {"classes": ["stocks"], "top_n": 10}]`; "all stocks", "every '
+    'commodity" is `asset_classes=["stocks"], all=True`; "top half of commodities" is '
+    '`asset_classes=["commodities"], top_fraction=0.5`; "stocks that have been around a '
+    'while", "established stocks", or any non-crypto pick backtested over more than a year, is '
+    '`min_history="180d"` on that pick, and say why in one line; "the 60 most traded markets '
+    'of any kind" is `asset_classes=["crypto", "stocks", "indices", "commodities", "fx"], '
+    'top_n=60` (one pooled pick); "no ETFs", "no leveraged stuff", "no pre-IPO" is '
+    '`exclude_tags=["etf"]`, `["leveraged_etf"]`, `["preipo"]`; "top 30 crypto plus gold and '
+    'the S&P" is a crypto pick plus `inclusions=["xyz:GOLD", "xyz:SP500"]`, and say the two '
+    'are named, not ranked; "only US stocks" cannot be written yet: say Keel cannot filter by '
+    "listing country and offer a named basket from `universe_instruments` keywords. Every "
+    'resolve result carries `label` (the words the app shows, such as "Top 50 crypto + Top 10 '
+    'stocks · 6+ months listed"), `pick_counts` (per pick: `pool`, `after_history_floor`, '
+    "`taken`) and `total` (the resolved count): before saving, state the split from "
+    '`pick_counts` ("Stocks: 10 of 84 with six months of history; 107 listed"). A pick whose '
+    "history floor empties its class is refused; shorten the floor or remove the class. "
+    "Crypto stays the default: nothing outside crypto appears unless the user names it."
+)
+
+
+def _as_fact(text: str, old: str, new: str) -> str:
+    """``text`` with ``old`` (exactly once) replaced by ``new``; anything else is a build error."""
+    if text.count(old) != 1:
+        raise ValueError(f"expected one {old[:60]!r} in the paragraph, found {text.count(old)}")
+    return text.replace(old, new)
+
+
+#: The served markets paragraph (``KEEL_UNIVERSE_PICKS`` on, prod and staging). QD-112 (founder, 2026-12-16;
+#: Q-9824): its resolve-again and split sentences are facts, the same facts the ``refresh_universe`` input states
+#: (sheet row A5). ``_UNIVERSE_SELECTION_MARKETS_HEAD`` stays main's words byte for byte
+#: (``universe_picks_main_text.json``), so the off arm still serves main's text.
+_UNIVERSE_SELECTION_MARKETS = (
+    _as_fact(
+        _as_fact(
+            _UNIVERSE_SELECTION_MARKETS_HEAD,
+            "the split between them is whatever that ranking gives, so tell the user the split before "
+            "saving.",
+            "the split between them is whatever that ranking gives; `class_counts` names it.",
+        ),
+        "Resolving again changes the strategy's markets, and on a ranked "
+        "universe it can change all of them, so do it only when the user asks for it: say what "
+        "it would change and ask first.",
+        "Resolving again can change every market of a ranked universe; the save is a new version "
+        "and the earlier list stays in its history.",
+    )
+    + _UNIVERSE_SELECTION_PICKS
+)
+
+_CHAT_SYMBOL_TRUTH = (
+    "**Symbol truth**: `universe_instruments` is the ground truth for what trades on "
+    "Hyperliquid — it lists every market, including delisted ones with their status. Check it "
+    "(pass `symbols=[...]` for specific symbols) before asserting a symbol trades on the "
+    "venue or writing any symbol into `symbols=[...]` that you have not seen in a resolver or "
+    "instruments result this session. Assets with no listing (e.g. most FX pairs) do not "
+    "exist on the venue no matter how common they are elsewhere — the tool's `not_found` list "
+    "is the proof. Stocks, indices and commodities such as oil and gold ARE listed, on "
+    "Hyperliquid's HIP-3 builder markets, which Keel does not support yet: the tool returns "
+    "them under `listed_not_supported`; they are on Hyperliquid and coming soon to Keel."
+)
+
+_CHAT_SYMBOL_TRUTH_LIVE = (
+    "**Symbol truth**: `universe_instruments` is the ground truth for what trades on "
+    "Hyperliquid: it lists every market Keel trades, crypto and the other classes, delisted "
+    "ones included with their status, and each row outside crypto carries its class. Check "
+    "it (pass `symbols=[...]` for specific symbols) before asserting a symbol trades on the "
+    "venue or writing any symbol into `symbols=[...]` that you have not seen in a resolver or "
+    "instruments result this session. A name the user types that is listed under another "
+    "symbol comes back under `listed_as` (`NVDA` is `xyz:NVDA`): write the listed symbol; more "
+    "than one listed symbol means more than one market. A market listed on a dex Keel trades that has "
+    "never traded comes back under `listed_without_trades`: it has no history to backtest. "
+    "Assets with no listing (most FX pairs, most single stocks) do not exist on the venue "
+    "however common they are elsewhere; the tool's `not_found` list is the proof. A market on "
+    "another Hyperliquid dex comes back under `listed_not_supported` with its reason: it is "
+    "on Hyperliquid, on a dex Keel does not trade, and it never goes in a Universe. When the "
+    "entry names `also_listed_as`, the same ticker is on a dex Keel trades, and it is a "
+    "different market from the one named."
+)
+
+#: Main's chat paragraphs (served while ``KEEL_UNIVERSE_PICKS`` is off).
+_CHAT_MIXED_AND_RESOLVING_HEAD = (
+    "**Mixed universes in the chat**. Before you set a universe that mixes classes, run "
+    "`universe_resolve` on the edited source and tell the user how many markets each class "
+    'got (`class_counts`). One ranking by dollar volume decides the split, so "crypto and '
+    'stocks, top 30" can come back mostly stocks. The save resolves at its own moment, and '
+    "its result says what it got.\n\n"
+    "**Resolving again in the chat**. A saved list keeps its markets until it is resolved "
+    "again, and resolving again can change every market in a ranked list. When the user asks "
+    "for it (to refresh a list, or to add markets a basket dropped when it was saved), save "
+    "the strategy with `update_strategy` and `refresh_universe=true`; the save resolves the "
+    "declaration and reports what it got. `universe_resolve` only previews: never save the "
+    "source it returns as a way to resolve again. Saving the source unchanged keeps the list "
+    "it has.\n\n"
+)
+
+#: The served chat paragraphs (``KEEL_UNIVERSE_PICKS`` on). QD-112 (Q-9824): the class counts, the history floor and
+#: the refresh are facts; the HEAD paragraphs above stay main's words (the off arm).
+_CHAT_MIXED_AND_RESOLVING = (
+    "**Mixed universes in the chat**. Before you set a universe that mixes classes, run "
+    "`universe_resolve` on the edited source: its `class_counts` says how many markets each "
+    'class got. One ranking by dollar volume decides the split, so "crypto and '
+    'stocks, top 30" can come back mostly stocks. The save resolves at its own moment, and '
+    "its result says what it got. When the user wants a count per class, write `picks` "
+    "(Universe Selection, Picks) and state each pick's line from the result's `pick_counts` "
+    'before saving: "Stocks: 10 of 84 with six months of history; 107 listed". A backtest '
+    "window longer than a year over a non-crypto pick with no `min_history` ranks today's "
+    "listings back through years some of them did not trade; `min_history='180d'` keeps the "
+    "pick to markets that existed through the window, and adding it changes the universe the "
+    "user asked for. A save that adds named markets (`inclusions`) to a ranked "
+    "list keeps the ranking and says so (`kept_ranking`): relay its note as written; named "
+    "markets are added to the ranking, never ranked into it.\n\n"
+    "**Resolving again in the chat**. A saved list keeps its markets until it is resolved "
+    "again, and resolving again can change every market in a ranked list. A refresh (of a "
+    "list, or to add markets a basket dropped when it was saved) is a save of the strategy "
+    "with `update_strategy` and `refresh_universe=true`; the save resolves the "
+    "declaration and reports what it got. `universe_resolve` only previews: never save the "
+    "source it returns as a way to resolve again. Saving the source unchanged keeps the list "
+    "it has.\n\n"
+)
+
+_FEES_OTHER_DEXES = (
+    "### Fees on markets from other dexes\n\n"
+    "Hyperliquid charges each market on a builder dex its own fee: the account's perp rate "
+    "times a multiplier from the market's deployer fee scale (twice the scale, or the scale "
+    "plus 1 below 1), times 0.1 while the market is in growth mode. With a scale of 1, that "
+    "is 0.2 in growth mode (0.9 bps against the 4.5 bps taker rate) and 2 outside it (9 "
+    "bps). A backtest charges each market `fees` times its multiplier as it stands today and "
+    "records every multiplier it used in `data_info.fees`; a `fees=` override scales every "
+    "market the way a fee tier would. Slippage stays one number for every market. A market "
+    "whose fee terms Keel does not have is not traded in that run (`FEE_TERMS_MISSING`). Read "
+    "a market's multiplier from the run's `data_info.fees` or its market info, never from a "
+    "table.\n\n"
+)
+
+_MAKER_SCENARIO_HEADING = "### A maker-fee backtest is a scenario, not the live default"
+
+#: The ``live`` text of each corpus file: ``(old, new)`` pairs, each ``old``
+#: exactly once in the file (S06 §5.2.1, §5.2.2, §5.2.4 to §5.2.6).
+LIVE_EDITS: Mapping[str, tuple[tuple[str, str], ...]] = {
+    "system/universe_selection.md": (
+        (
+            "`market` (`perp` only — the default), ",
+            "`market` (`perp` only — the default), `asset_classes` (`top_volume` mode: the "
+            "classes its ranking draws from; see Markets below), ",
+        ),
+        (_UNIVERSE_SELECTION_MARKET, _UNIVERSE_SELECTION_MARKETS),
+    ),
+    "system/chat/universe_selection.md": (
+        (_CHAT_SYMBOL_TRUTH, _CHAT_SYMBOL_TRUTH_LIVE),
+        (
+            "**Resolved universe in the reply**.",
+            _CHAT_MIXED_AND_RESOLVING + "**Resolved universe in the reply**.",
+        ),
+    ),
+    "system/backtest_costs.md": (
+        (_MAKER_SCENARIO_HEADING, _FEES_OTHER_DEXES + _MAKER_SCENARIO_HEADING),
+    ),
+    "system/trading_domain.md": (
+        (
+            "**Trend-following as the default style**: Crypto has structural momentum bias — "
+            "trend strategies are more robust by default. Mean-reversion intent",
+            "**Trend-following as the default style**: trend strategies are the default. Crypto "
+            "has a structural momentum bias, which makes them more robust there; for stocks, "
+            "indices, commodities and FX the default holds, but do not give the crypto reason "
+            "for it. Mean-reversion intent",
+        ),
+    ),
+    "system/chat/trading_domain.md": (
+        (
+            "Crypto has structural momentum bias — trend strategies are more robust by default. "
+            "Mean reversion should only be used",
+            "On crypto, a structural momentum bias makes trend strategies more robust by "
+            "default; on other classes keep the default without that reason. Mean reversion "
+            "should only be used",
+        ),
+    ),
+    "system/strategy_paths.md": (
+        (
+            "Crypto has structural long bias and long-only is simpler to reason about.",
+            "Long-only is simpler to reason about, and on crypto there is a structural long "
+            "bias as well.",
+        ),
+    ),
+    "system/chat/collaboration.md": (
+        (
+            "Simpler, less risk, crypto long bias.",
+            "Simpler and less risk, and on crypto it follows the long bias.",
+        ),
+    ),
+    "system/capability_boundaries.md": (
+        (
+            "which covers every\n  Hyperliquid market, delisted ones included, with their status.",
+            "which covers every\n  Hyperliquid market Keel can hold in a strategy, crypto and "
+            "the other classes,\n  delisted ones included, with their status.",
+        ),
+    ),
+    "system/chat/costs_and_fees.md": (
+        (
+            "all-in maker is\n1.5 bps plus the builder fee.\n",
+            "all-in maker is\n1.5 bps plus the builder fee. {keel_fee_note}\n",
+        ),
+    ),
+}
+
+#: The ``live`` text of two `operating_core.md` sections (S06 §5.3): the
+#: head's first sentence is the ``identity`` claim alone, and the identity
+#: section drops "crypto". ``(section id, ((old, new), ...))``.
+LIVE_SECTION_EDITS: Mapping[str, tuple[tuple[str, str], ...]] = {
+    "head": (
+        (
+            "Keel builds strategies for Hyperliquid's crypto perps.",
+            "{identity}",
+        ),
+    ),
+    "identity": (
+        (
+            "Keel is a quantitative crypto research platform for Hyperliquid:",
+            "Keel is a quantitative research platform for Hyperliquid perps:",
+        ),
+    ),
+}
+
+#: The ``live`` head's category fact: a phrase in every phase's ``identity``
+#: claim (S06 §5.3, SG9); the other four facts are the head's own.
+LIVE_HEAD_FACTS: tuple[HeadFact, ...] = (
+    HeadFact("category", "Keel builds strategies for Hyperliquid"),
+) + HEAD_FACTS[1:]
+
+
+def head_facts(live_claims: Mapping[str, str] | None = None) -> tuple[HeadFact, ...]:
+    """The five facts the head carries: HEAD's, or the live head's."""
+    return HEAD_FACTS if live_claims is None else LIVE_HEAD_FACTS
+
+
+def _apply_edits(
+    text: str, edits: Sequence[tuple[str, str]], live_claims: Mapping[str, str], *, source: str
+) -> str:
+    for old, new in edits:
+        count = text.count(old)
+        if count != 1:
+            raise ValueError(
+                f"{source}: a live edit's anchor occurs {count} times (must be once): {old[:80]!r}"
+            )
+        text = text.replace(old, render_claims(new, live_claims, source=source))
+    return text
+
+
+def live_edits() -> Mapping[str, tuple[tuple[str, str], ...]]:
+    """The live edits as served: :data:`LIVE_EDITS` while ``KEEL_UNIVERSE_PICKS``
+    is on, else the same edits with the markets paragraph as main serves it
+    (no picks paragraph), so an agent is never taught a field the API refuses.
+
+    The switch module is stdlib-only and vendored beside this builder
+    (``build_data.py``), at the same place in both trees
+    (``pipeline_engine/universe_picks_switch.py``), so it is read through the
+    package, relatively: the vendoring contract allows this file no absolute
+    import outside the standard library (``assemble_test``)."""
+    from ...universe_picks_switch import universe_picks_enabled
+
+    if universe_picks_enabled():
+        return LIVE_EDITS
+    return {
+        path: tuple(
+            (
+                old,
+                new.replace(_UNIVERSE_SELECTION_MARKETS, _UNIVERSE_SELECTION_MARKETS_HEAD).replace(
+                    _CHAT_MIXED_AND_RESOLVING, _CHAT_MIXED_AND_RESOLVING_HEAD
+                ),
+            )
+            for old, new in edits
+        )
+        for path, edits in LIVE_EDITS.items()
+    }
+
+
+def phase_text(path: str, text: str, live_claims: Mapping[str, str] | None = None) -> str:
+    """The corpus file ``path``'s ``text`` as served.
+
+    ``live_claims=None`` (``crypto_only``) returns ``text`` itself, HEAD's
+    bytes; a mapping (``live``) applies :func:`live_edits` (:data:`LIVE_EDITS`
+    with the picks paragraph while the switch is on)."""
+    if live_claims is None:
+        return text
+    return _apply_edits(text, live_edits().get(path, ()), live_claims, source=path)
+
+
+def sections_for_phase(live_claims: Mapping[str, str] | None = None) -> tuple[Section, ...]:
+    """The corpus's sections as served (``None``: HEAD's, the very tuple
+    :func:`load_sections` returns; a mapping: the live sections)."""
+    if live_claims is None:
+        return load_sections()
+    return _live_sections(tuple(sorted(live_claims.items())))
+
+
+@lru_cache(maxsize=4)
+def _live_sections(claim_items: tuple[tuple[str, str], ...]) -> tuple[Section, ...]:
+    live_claims = dict(claim_items)
+    sections = load_sections()
+    out = []
+    for sec in sections:
+        edits = LIVE_SECTION_EDITS.get(sec.id, ())
+        body = _apply_edits(sec.body, edits, live_claims, source=f"operating_core.md:{sec.id}")
+        out.append(sec if body == sec.body else replace(sec, body=body))
+    missing = set(LIVE_SECTION_EDITS) - {s.id for s in sections}
+    if missing:
+        raise KeyError(f"live section edits name no section: {sorted(missing)}")
+    return tuple(out)
+
+
+def phase_section(section_id: str, live_claims: Mapping[str, str] | None = None) -> Section:
+    """One section as served (``None``: HEAD's)."""
+    if live_claims is None:
+        return section(section_id)
+    for s in sections_for_phase(live_claims):
+        if s.id == section_id:
+            return s
+    raise KeyError(f"no section '{section_id}' in operating_core.md")
 
 
 # ── Instructions assembly ───────────────────────────────────────────────
@@ -709,8 +1379,16 @@ def _when_holds(
     paper_listed: bool = False,
     screens: bool = False,
     research_served: bool = False,
+    level1_local: bool = False,
 ) -> bool:
-    """Whether a section's `when:` condition holds (absent = always)."""
+    """Whether a section's `when:` condition holds (absent = always).
+    ``level1_local`` is already "the full-local profile and level 1 on"."""
+    if sec.when == "level1_local":
+        return level1_local
+    if sec.when == "level1_local_research":
+        return level1_local and research_served
+    if sec.when == "level1_local_absent":
+        return not level1_local
     if sec.when == "research_served":
         return research_served
     if sec.when == "screens":
@@ -735,6 +1413,7 @@ def _included(
     paper_listed: bool = False,
     screens_listed: bool = False,
     research_served: bool = False,
+    level1: bool = False,
 ) -> bool:
     if "mcp" not in sec.surfaces:
         return False
@@ -754,6 +1433,7 @@ def _included(
         paper_listed=paper_listed,
         screens=screens_listed or profile != "listed",
         research_served=research_served and (screens_listed or profile != "listed"),
+        level1_local=level1 and profile == "full-local",
     )
 
 
@@ -765,7 +1445,9 @@ def instructions(
     paper_listed: bool = False,
     screens_listed: bool = False,
     research_served: bool = False,
+    level1: bool = False,
     include_ids: bool = False,
+    live_claims: Mapping[str, str] | None = None,
 ) -> str:
     """Assemble the server instructions for one profile.
 
@@ -779,7 +1461,12 @@ def instructions(
     is the listed screens flag: a `when: screens` section is emitted on the
     full profiles always and on `listed` only with it on. ``research_served``
     is whether this server's caller is served Research: a `when:
-    research_served` section is emitted only with it on.
+    research_served` section is emitted only with it on. ``level1`` is
+    whether the caller's level 1 is on; it moves only the ``full-local``
+    string (the `level1_local*` conditions, L2-79), so off, and on every
+    other profile, the string is today's. ``live_claims``
+    is the caller's live claims text (hip3-markets S00 §3.8); ``None``, the
+    default, is HEAD's string, and a mapping serves the live head (S06 §5.3).
     """
     if profile not in PROFILE_TAGS:
         raise ValueError(f"unknown profile {profile!r}; valid: {sorted(PROFILE_TAGS)}")
@@ -789,13 +1476,42 @@ def instructions(
         "paper_listed": paper_listed,
         "screens_listed": screens_listed,
         "research_served": research_served,
+        "level1": level1,
     }
-    blocks = [s.terse for s in load_sections() if _included(s, profile, **flags)]
+    sections = sections_for_phase(live_claims)
+    blocks = [s.terse for s in sections if _included(s, profile, **flags)]
     if include_ids:  # pragma: no cover - debugging aid
         return "\n\n".join(
-            f"[{s.id}] {s.terse}" for s in load_sections() if _included(s, profile, **flags)
+            f"[{s.id}] {s.terse}" for s in sections if _included(s, profile, **flags)
         )
     return "\n\n".join(blocks)
+
+
+#: The flags each profile's assembly reads (`_included`): listed reads the
+#: listed paper and screens flags and Research; the full profiles read the
+#: live-write toolset, the loaded paper tool and Research.
+_PROFILE_FLAGS: Mapping[str, tuple[str, ...]] = {
+    "listed": ("paper_listed", "screens_listed", "research_served"),
+    "full-hosted": ("live_write_loaded", "paper_loaded", "research_served"),
+    "full-local": ("live_write_loaded", "paper_loaded", "research_served"),
+}
+
+
+def instruction_variants(
+    live_claims: Mapping[str, str] | None = None, *, level1: bool = False
+) -> dict[str, str]:
+    """Every instructions string the builder assembles for one claims text
+    and one level 1 state: each profile under every combination of the flags
+    it reads, keyed ``"<profile> <flag>=<0|1> ..."``. What the size and
+    golden guards measure (L2-59), so a flag added to a profile is measured
+    without a guard edit."""
+    out: dict[str, str] = {}
+    for profile, names in _PROFILE_FLAGS.items():
+        for bits in range(1 << len(names)):
+            flags = {name: bool(bits >> i & 1) for i, name in enumerate(names)}
+            key = " ".join([profile] + [f"{name}={int(on)}" for name, on in flags.items()])
+            out[key] = instructions(profile, live_claims=live_claims, level1=level1, **flags)
+    return out
 
 
 def instruction_section_ids(
@@ -841,6 +1557,7 @@ def base_document(
     paper_loaded: bool = False,
     paper_listed: bool = False,
     screens_listed: bool = False,
+    live_claims: Mapping[str, str] | None = None,
 ) -> str:
     """The SERVED form of the corpus (spec 01 §2.1.1, R-5).
 
@@ -867,16 +1584,29 @@ def base_document(
     `when: paper_listed_absent` section only with it off, so the flag-off
     served document is HEAD's. A `when: screens` section follows
     ``screens_listed`` on `listed` and is served on every other profile.
+
+    ``live_claims`` (hip3-markets S00 §3.8) picks the sections' text when
+    ``sections`` is not given: ``None`` (the default) is HEAD's.
+
+    A level 1 instructions line (`when: level1_local` or
+    `level1_local_research`, L2-79) is never served, on any profile or
+    none: it is an instructions variant of a section this document already
+    serves, so the document is today's whatever a caller's level 1 says.
     """
     if profile is not None and profile not in PROFILE_TAGS:
         raise ValueError(f"unknown profile {profile!r}; valid: {sorted(PROFILE_TAGS)}")
+    if sections is None and live_claims is not None:
+        sections = sections_for_phase(live_claims)
     return "\n\n".join(
         s.body.strip()
         for s in base_sections(sections)
-        if profile is None
-        or (
-            _in_profile(s, profile)
-            and _served(s, paper_loaded, paper_listed, screens_listed or profile != "listed")
+        if s.when not in _LEVEL1_ONLY_WHENS
+        and (
+            profile is None
+            or (
+                _in_profile(s, profile)
+                and _served(s, paper_loaded, paper_listed, screens_listed or profile != "listed")
+            )
         )
     )
 
@@ -897,6 +1627,8 @@ def _served(sec: Section, paper_loaded: bool, paper_listed: bool, screens: bool 
         # A pointer to Research's own topic (keel_help topic=research), not a
         # fact about configuration: the served document stays pre-Research.
         return False
+    if sec.when in _LEVEL1_ONLY_WHENS:
+        return False  # an instructions variant (L2-79); `base_document` drops it first
     return True
 
 
@@ -980,7 +1712,7 @@ class RuleOwner:
 #: ERROR on the tree being built (R-30): a dormant rule is no carrier, so
 #: its prose keeps the fact. For a `rule:` owner the canonical is the code.
 RULE_OWNERS: tuple[RuleOwner, ...] = (
-    RuleOwner("R-CATEGORY", "core:head", "Keel builds crypto strategies on Hyperliquid"),
+    RuleOwner("R-CATEGORY", "core:head", "Keel builds strategies for Hyperliquid's crypto perps"),
     RuleOwner(
         "R-STATUS-FIRST",
         "core:head",
@@ -992,7 +1724,7 @@ RULE_OWNERS: tuple[RuleOwner, ...] = (
         "Omitted arguments take platform defaults; a run's result names its window and "
         "declarations.",
     ),
-    RuleOwner("R-EXPLAIN-NOT-REPEAT", "core:head", "explain it rather than repeat it"),
+    RuleOwner("R-EXPLAIN-NOT-REPEAT", "core:head", "already shows names, ids and links"),
     RuleOwner(
         "R-SUMMARIZE-OR-COMPARE",
         "core:head",
@@ -1015,10 +1747,12 @@ RULE_OWNERS: tuple[RuleOwner, ...] = (
     RuleOwner(
         "R-DEFAULTS-NOT-ASK", "core:chat-method", "Use sensible platform defaults and keep moving"
     ),
+    # QD-112 (founder, 2026-12-16): the rule keeps its id; its fact is that the architecture is the request's to set
+    # (sheet row B1), no longer an instruction to ask.
     RuleOwner(
         "R-ONE-QUESTION",
         "core:chat-method",
-        "ask one question only on real architecture ambiguity",
+        "the request is the only source for them",
     ),
     RuleOwner("R-MECHANISM", "core:chat-method", "the mechanism, not the outcome"),
     # The composition facts moved to the validator (Q-1947, 2026-09-25):
@@ -1216,14 +1950,14 @@ def _a(id_: str, sentence: str, rules: str, *twins: tuple[tuple[str, ...], str])
 
 #: spec 01 §2.6, as anchors: the sentences of the LISTED instructions
 #: (H*, S*, Q*, L*; H6 and L3 left with mcp-conversion 05 §3.3), then the full profiles' own sentences
-#: (A*, T*, V*, N*, SH*, SL*), which claude.ai never sees but Codex and
-#: Claude Code truncate at 2 KB. At least ONE twin per sentence must
+#: (A*, T*, V*, N*, SH*, SL*), which claude.ai never sees and Claude Code
+#: receives whole (it cuts at 4,096 characters). At least ONE twin per sentence must
 #: resolve verbatim; the guard reports which, so a sentence down to its
 #: last twin is visible before it becomes a sole carrier.
 SOLE_CARRIER: tuple[Anchor, ...] = (
     _a(
         "H1",
-        "Keel builds crypto strategies on Hyperliquid; use it for … tasks",
+        "Keel builds strategies for Hyperliquid's crypto perps",
         "R-CATEGORY",
         (("core", "identity"), "quantitative crypto research platform"),
     ),
@@ -1245,7 +1979,7 @@ SOLE_CARRIER: tuple[Anchor, ...] = (
     ),
     _a(
         "H4",
-        "when a result carries `view`, a drawn card is visible — explain it rather than repeat it",
+        "when a result carries `view`, the drawn card already shows names, ids and links",
         "R-EXPLAIN-NOT-REPEAT",
         (("skill", "strategy-creation"), "explain it in your own words"),
     ),
@@ -1413,7 +2147,27 @@ SOLE_CARRIER: tuple[Anchor, ...] = (
         "RS1",
         "a question about a strategy or signal the user already has is a study: plan, then run",
         "",
-        (("tool", "keel_research_plan"), "check, study, compare or map a strategy or signal"),
+        # QD-112 (sheet row C2): the description opens with what the tool does; the routing words moved later.
+        (("tool", "keel_research_plan"), "a study of a strategy or signal the user already has"),
+    ),
+    # ── the local level 1 lines (L2-79; `screens-local-level1` in screens_core.md, `study-local-level1` in
+    # research_core.md: outside `system/`, every file of which is a chat strategy prompt carrier) ──
+    _a(
+        "LL1",
+        "local, level 1: a signal is built the same way as a screen (Outputs in place of Execution), "
+        "then keel_screener_run",
+        "",
+        (("tool", "keel_screener_run"), "`Outputs(...)` in place of `Execution(...)`"),
+    ),
+    _a(
+        "LL2",
+        "local, level 1, Research served: a study is planned from a template with show_source, its "
+        "source edited and planned again, then run",
+        "",
+        (
+            ("param", "keel_research_plan", "show_source"),
+            "as the starting point for an edit sent back as source",
+        ),
     ),
 )
 
@@ -1566,8 +2320,8 @@ IMPERATIVE_RE = re.compile(
 
 #: The opinion register's own words — method and posture that no
 #: IMPERATIVE_RE match catches because they read as description. Head
-#: fact 4 ("explain it rather than repeat it") is ratified base-register
-#: reply conduct (proposals §7 row 12) and is deliberately NOT listed.
+#: fact 4 was "explain it rather than repeat it" (proposals §7 row 12),
+#: deliberately NOT listed; since Q-10187 it is a fact about the card.
 REGISTER_WORD_RE = re.compile(
     r"\b(keep moving|be proactive|proactively|smallest change|rearchitect|hand-roll(?:ing)?)\b",
     re.IGNORECASE,
@@ -1677,22 +2431,27 @@ def description_shape_violations(
     return out, scanned
 
 
-# ── Description size (HARD bytes; chars REPORTED) ───────────────────────
+# ── Description size (HARD: the host's cut; chars REPORTED) ──────────────
 
 
 def description_size_report(descriptions: Mapping[str, str]) -> dict[str, object]:
-    """Measure every description. Only `over_hard_bytes` is a failure."""
+    """Measure every description. Only `over_host_cut` is a failure: past :data:`DESCRIPTION_MAX_CHARS`, counted as
+    Claude Code counts it (:func:`host_chars`), the host cuts the description."""
     sizes = {
-        name: {"chars": len(text or ""), "bytes": len((text or "").encode("utf-8"))}
+        name: {
+            "chars": len(text or ""),
+            "bytes": len((text or "").encode("utf-8")),
+            "host_chars": host_chars(text or ""),
+        }
         for name, text in descriptions.items()
     }
     return {
         "count": len(sizes),
         "sizes": sizes,
-        "over_hard_bytes": sorted(
-            f"{name}: {v['bytes']} bytes (> {DESCRIPTION_MAX_BYTES})"
+        "over_host_cut": sorted(
+            f"{name}: {v['host_chars']} characters (> {DESCRIPTION_MAX_CHARS})"
             for name, v in sizes.items()
-            if v["bytes"] > DESCRIPTION_MAX_BYTES
+            if v["host_chars"] > DESCRIPTION_MAX_CHARS
         ),
         "over_aim_chars": sorted(
             f"{name}: {v['chars']} chars (aim {AIM_DESCRIPTION_CHARS})"

@@ -10,6 +10,8 @@ from datetime import timedelta
 
 import click
 
+from keel.tools.outcomes._cli_adapter import HandWrittenCardGroup
+
 from keel.cli.main import _get_format
 from keel.output import emit
 
@@ -33,7 +35,7 @@ def _parse_ttl(s: str | None) -> timedelta | None:
     return timedelta(seconds=seconds)
 
 
-@click.group()
+@click.group(cls=HandWrittenCardGroup)
 def arm() -> None:
     """Local live-trading arming layer (per machine / per project)."""
 

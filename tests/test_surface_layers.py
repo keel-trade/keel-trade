@@ -132,7 +132,7 @@ def test_g2_keel_help_serves_exactly_the_pinned_topics(surface):
     # file (control) is present in it.
     screen_topics = {"screener", "view_language", "screen_recipes"}
     assert screen_topics <= SERVED_DOC_TOPICS
-    assert len(SERVED_DOC_TOPICS - screen_topics) == 31
+    assert len(SERVED_DOC_TOPICS - screen_topics) == 32  # round L2: composition_patterns (K5)
     assert "types" in docs and "operating_core" in docs
     assert not (SERVED_DOC_TOPICS & NOT_SERVED_TOPICS)
 
@@ -195,7 +195,13 @@ def test_g2_vendored_corpus_is_exactly_the_shared_layer():
     expected = {_vendored_path_for(rel) for rel in shared}
     # Research's help topics are bundled beside the layer from libs/research
     # (07 §4.10; outside the engine roots, RL-28); test_research_data pins them.
-    research = {"reference/research.md", "reference/research_steps.md"}
+    research = {
+        "reference/research.md",
+        "reference/research_steps.md",
+        "reference/research_recipes.md",
+        "reference/preferences.md",
+        "reference/shares.md",  # R8W (Q-9804): the shares help topic, bundled beside preferences
+    }
     vendored = _vendored_relpaths()
     assert research <= vendored
     vendored = vendored - research
@@ -296,6 +302,10 @@ _OPINION_SENTENCES = (
     "Proactively inform the user about available updates when relevant",
     "Suggest that ONE change, explain why, and let the user test it.",
     "Reply in the language the user wrote in, using the writing system they used.",
+    # QD-87, J01 wave 2: the served clauses that held the agent for a yes.
+    "This band is the nearest, named as the nearest, and a build on it waits for the person's yes.",
+    "Build the composition first; only when it cannot be built, build the nearest version, name what it lacks and why, and ask.",
+    "Say these plainly, with why, and build the nearest only when asked:",
 )
 _REFERENCE_SENTENCES = (
     "Every strategy MUST end with a sizer that produces WeightSeries.",
@@ -304,6 +314,9 @@ _REFERENCE_SENTENCES = (
     "Bar-close semantics: a weight change takes effect at the close of the bar that triggered it.",
     "Never use future data: every signal is computed from bars that have closed.",
     "Use `VolTargetWeightConstructor` to scale positions to a volatility target.",
+    "After an exit the next trade waits for the entry signal to reset; the exit bar's own value counts.",
+    "A saved version has no values until it runs, so the order is save, run, then read.",
+    "This band is the nearest composable version, and it differs in two ways.",
 )
 
 

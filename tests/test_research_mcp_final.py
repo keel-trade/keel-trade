@@ -156,7 +156,7 @@ def _refused(status: int, detail: dict, args: dict, tool: str) -> dict:
 
 def test_the_map_size_wall_says_narrow_not_wait() -> None:
     """run-trader-mapwall.json. SEED (reversed): drop the RESEARCH_SIZE_UNITS arm -> "before a slot frees" (this
-    reds); control: a studies wall (research_studies, consumable) still says wait for the reset."""
+    reds); control: a studies wall (research_studies, consumable) still names the reset."""
     wall = {
         "code": "quota_cap_reached",
         "unit": "research_backtests_max",
@@ -164,15 +164,17 @@ def test_the_map_size_wall_says_narrow_not_wait() -> None:
     }
     env = _refused(403, wall, {"plan_id": "pln_a"}, "keel_research_run")
     assert (
-        "slot frees" not in env["what_was_expected"]
-        and "narrow an axis" in env["what_was_expected"]
+        "slot frees" not in env["what_was_expected"] and "narrower axis" in env["what_was_expected"]
     ), env
     studies = {
         "code": "quota_exhausted",
         "unit": "research_studies",
         "message": "You have used 3 of 3 studies.",
     }
-    assert "the reset" in _refused(403, studies, {}, "keel_research_run")["what_was_expected"]
+    # round 7 W2 (QD-103): the meter's head is a fact, "a call before the allowance resets is refused the same way"
+    assert (
+        "allowance resets" in _refused(403, studies, {}, "keel_research_run")["what_was_expected"]
+    )
 
 
 def test_an_unpinned_subject_read_keeps_its_study_code() -> None:
@@ -231,14 +233,17 @@ def test_polish_a_bad_run_id_names_a_run_and_a_direct_run_without_max_runs_names
     from keel.errors import KeelError
     from keel.tools.outcomes import research_run
 
-    form = {"template": "check", "subjects": ['Strategy("str_a@1")']}
+    # Q-8430: a direct run without max_runs now answers with its plan (test_research_tools covers it); the call that
+    # names no study at all is the refusal whose next call is a plan, never {"tool": null}.
     try:
-        research_run._handler(dict(form), None)
+        research_run._handler({}, None)
     except KeelError as err:
         action = err.to_envelope()["suggested_next_action"]
     else:  # pragma: no cover - the handler must refuse
-        raise AssertionError("a direct run without max_runs ran")
-    assert action["tool"] == "keel_research_plan" and action["args"] == form, action
+        raise AssertionError("a run naming no study ran")
+    assert action["tool"] == "keel_research_plan" and action["args"] == research_run.START_ONE, (
+        action
+    )
 
 
 def _plan_refused(issue: dict, subjects: list[str]) -> dict:

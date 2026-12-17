@@ -837,6 +837,19 @@
       svg.appendChild(t);
     });
     var xs = n > 2 ? [0, Math.floor((n - 1) / 2), n - 1] : [0, n - 1];
+    // R8C item 1: at 320 px the plot between the y ticks and the end labels
+    // is narrower than three dates, and the middle date ran into the last.
+    // The middle date is drawn only where it clears both ends; the first and
+    // the last always stand.
+    if (xs.length === 3) {
+      var half = textW(timeTick(env, xs[1])) / 2;
+      var mid = X(xs[1]);
+      if (
+        mid - half < X(0) + textW(timeTick(env, 0)) + 8 ||
+        mid + half > X(n - 1) - textW(timeTick(env, n - 1)) - 8
+      )
+        xs = [0, n - 1];
+    }
     xs.forEach(function (j, e) {
       var t = svgEl("text", {
         class: "sc-tick sc-xtick",
@@ -913,23 +926,39 @@
     }
     body.appendChild(head);
   }
-  /** The count: "15 of 179 coins · 10 more in Expand" (or "+N more in Keel"
-      where the host offers no fullscreen), then what moved, as chips. */
-  function footLine(body, env, shown, full) {
+  /** The count: "5 of 20 in the screen (179 coins) · 15 more in Expand" (or
+      "N more in Keel" where the host offers no fullscreen, or the face has no
+      Expand: `noExpand`), then what moved, as chips. */
+  function footLine(body, env, shown, full, noExpand) {
     var plan = viewPlan(env);
     var set = setRows(env, plan);
     var fi = set.filter;
     var foot = el("div", "sc-foot");
-    var count = fi.filtered
-      ? tpl(env, "pass_now", { passing: fi.count, of: fi.total })
-      : fi.total != null
-        ? tpl(env, "coins", { n: fi.total })
-        : null;
-    var more = null;
     var rest = set.size - shown;
+    // One count (Q-10712): what the face shows of what, then what is left;
+    // the set's size alone when nothing is left out or in Expand.
+    var count =
+      !full && shown > 0 && rest > 0
+        ? fi.filtered
+          ? fi.total != null
+            ? tpl(env, "shown_of_pass", {
+                shown: shown,
+                passing: fi.count,
+                of: fi.total,
+              })
+            : null
+          : tpl(env, "shown_of", { shown: shown, n: set.size })
+        : null;
+    if (count == null)
+      count = fi.filtered
+        ? tpl(env, "pass_now", { passing: fi.count, of: fi.total })
+        : fi.total != null
+          ? tpl(env, "coins", { n: fi.total })
+          : null;
+    var more = null;
     if (!full && rest > 0)
       more =
-        H.availableDisplayModes.indexOf("fullscreen") >= 0
+        !noExpand && H.availableDisplayModes.indexOf("fullscreen") >= 0
           ? tpl(env, "more_in_expand", { k: rest })
           : tpl(env, "more_in_keel", { k: rest });
     var words = joinWords([count, more]);
@@ -1250,6 +1279,17 @@
       faceHead(body, env, false);
       var run = env.run || {};
       var copy = env.copy || {};
+      // A completed run read as a receipt draws its result: the set's top
+      // rows and the count, as the text receipt names them (Q-10713). The
+      // status line is for a run with no row to show.
+      if (env.manifest && !run.error_words) {
+        var drawn = heroRows(body, env, identity(env));
+        if (drawn) {
+          footLine(body, env, drawn, false, true);
+          if (b) b.setAttribute("data-no-expand", "1");
+          return finish(env, false);
+        }
+      }
       var words =
         run.error_words ||
         run.status_words ||
@@ -1342,10 +1382,27 @@
     if (b) b.setAttribute("data-layout", limit ? "limit" : "error");
     var text = String(env.message);
     if (!limit) {
+      // F4 (Q-9793): a level 1 refusal's served person line.
+      text = (H.cardWords && H.cardWords(env)) || text;
       body.appendChild(el("p", "sc-err", text));
       return;
     }
     var row = el("p", "sc-limit");
+    // F6 (QD-104): the served card words of a plan wall name no plan; the
+    // message the agent reads does ("… on Free. Trader includes more.").
+    var lv = env.limit_view;
+    if (lv && typeof lv === "object" && typeof lv.headline === "string") {
+      row.appendChild(el("b", "sc-limit-h", lv.headline + "."));
+      var rest = [lv.reset, lv.note].filter(function (t) {
+        return typeof t === "string" && t;
+      });
+      if (rest.length) {
+        row.appendChild(document.createTextNode(" "));
+        row.appendChild(el("span", "sc-limit-r", rest.join(" ")));
+      }
+      body.appendChild(row);
+      return;
+    }
     var cut = text.search(/;\s|\.\s/);
     if (cut > 0) {
       row.appendChild(el("b", "sc-limit-h", text.slice(0, cut + 1)));

@@ -885,7 +885,8 @@
             }
           ]
         }
-      }
+      },
+      "level1": true
     },
     "ui": {
       "resourceUri": "ui://keel/cards/study.html"
@@ -893,7 +894,7 @@
   },
   "content": [
     {
-      "text": "card: where the host draws Keel cards, the user sees what follows as a card carrying its name, links and ids, so a reply can call it by name; the ids and links here serve tool calls and hosts without cards.\n\nCompare · Signals, side by side · version 1 · Done · Oct 29\nEffective number of different results: 1.77\nDays May 4, 2026 to Oct 30, 2026 · 60 coins: top 60 by 30-day volume, picked Oct 31, kept fixed · no costs · data as of Oct 30, 2026\nIn short:\n- Effective number of different results: 1.77, no interval; May 4 to Oct 29, 2026\n- How well it ranks, next day, 7-day momentum: −0.018, −0.039 to 0.002; 157 days · 157 effective days · 60 coins\n- How well it ranks, next day, Skill-weighted mix of Size, by 30-day dollar volume, 28-day momentum, 7-day funding carry: 0.014, −0.005 to 0.032; 173 days · 173 effective days · 60 coins\n- How well it ranks, next day, Size, by 30-day dollar volume: −0.015, −0.036 to 0.006; 150 days · 150 effective days · 60 coins\nRuns: 0 runs, 0 reused, none failed\nCharts (7): How alike they are · Ranking skill, 1 to 14 days ahead · Which led, and when · Side by side · What each adds beyond the others · How they move together over time · Your mix against its parts. keel_research_get(study_id=\"stu_000003\", view=0) reads the numbers behind any of them.\nMeasured with how alike they are and how well it ranks, by days ahead. Returns include funding.\nView in Keel: https://app.usekeel.io/research/stu_000003",
+      "text": "Compare · Signals, side by side · version 1 · Done · Oct 29\nEffective number of different results: 1.77\nDays May 4, 2026 to Oct 29, 2026; the end, Oct 30, 2026, is not included · 60 coins: top 60 by 30-day volume, picked Oct 31, kept fixed · no costs · data as of Oct 29, 2026\nIn short:\n- Effective number of different results: 1.77, no interval; May 4 to Oct 29, 2026\n- How well it ranks, next day, 7-day momentum: −0.018, −0.039 to 0.002; 157 days · 157 effective days · 60 coins\n- How well it ranks, next day, Skill-weighted mix of Size, by 30-day dollar volume, 28-day momentum, 7-day funding carry: 0.014, −0.005 to 0.032; 173 days · 173 effective days · 60 coins\n- How well it ranks, next day, Size, by 30-day dollar volume: −0.015, −0.036 to 0.006; 150 days · 150 effective days · 60 coins\nRuns: 0 runs, 0 reused, none failed\nTried: Across your account: 0 versions tried.\nHow alike they are (rank correlation), by Compared with down and Result across 28-day momentum, 7-day funding carry, 7-day momentum, Size, by 30-day dollar volume: 1-day reversal: −0.579 −0.504 −0.447 −0.380; 28-day momentum: not measured not measured 0.751 not measured; 7-day funding carry: 0.844 not measured 0.870 not measured; Size, by 30-day dollar volume: 0.632 0.732 0.827 not measured.\nCharts (7); keel_research_get(study_id=\"stu_000003\", view=0) reads the numbers behind one (its index as view):\n- 0 How alike they are\n- 1 Ranking skill, 1 to 14 days ahead\n- 2 Which led, and when\n- 3 Side by side\n- 4 What each adds beyond the others\n- 5 How they move together over time\n- 6 Your mix against its parts\nMeasured with how alike they are and how well it ranks, by days ahead. Returns include funding.\nView in Keel: https://app.usekeel.io/research/stu_000003",
       "type": "text"
     }
   ],
@@ -1065,7 +1066,7 @@
         "units": [
           {
             "limit": 400,
-            "resets_at": "2026-12-22",
+            "resets_at": "2027-01-16",
             "unit": "research_studies",
             "used": 0
           }
@@ -1095,7 +1096,7 @@
       "costs": "none",
       "costs_words": "No costs",
       "data": "snap_6c1f0e8a2b9d4f37",
-      "data_words": "Data as of Oct 30, 2026",
+      "data_words": "Data as of Oct 29, 2026",
       "days": {
         "end": "2026-10-30",
         "start": "2026-05-04"
@@ -1110,6 +1111,15 @@
       "app": "https://app.usekeel.io/research/stu_000003"
     },
     "locked": [],
+    "next_call": {
+      "args": {
+        "study_id": "stu_000003",
+        "version": 1,
+        "view": 0
+      },
+      "reason": "The study is done; this reads its first view, the rows behind its headline. Its views: 0 How alike they are; 1 Ranking skill, 1 to 14 days ahead; 2 Which led, and when; 3 Side by side; 4 What each adds beyond the others; 5 How they move together over time; 6 Your mix against its parts. Read any with view=N.",
+      "tool": "keel_research_get"
+    },
     "not_measured": [],
     "notes": {
       "notes_total": 0
@@ -1166,6 +1176,23 @@
     "subjects": {
       "total": 7
     },
+    "tried": {
+      "account": {
+        "backtest_configs": 0,
+        "backtests": 0,
+        "by": {
+          "keel_grid": 0,
+          "old_rule": 0,
+          "person": 0,
+          "source": 0
+        },
+        "configs": 0,
+        "study_rows": 0
+      },
+      "elsewhere": "unknown",
+      "rule": "level1",
+      "sentence": "Across your account: 0 versions tried."
+    },
     "url_line": "View in Keel: https://app.usekeel.io/research/stu_000003",
     "view": {
       "at": "2026-11-17T00:00:05.000Z",
@@ -1177,6 +1204,36 @@
       "version": 1
     },
     "views": {
+      "rows": [
+        {
+          "index": 0,
+          "title": "How alike they are"
+        },
+        {
+          "index": 1,
+          "title": "Ranking skill, 1 to 14 days ahead"
+        },
+        {
+          "index": 2,
+          "title": "Which led, and when"
+        },
+        {
+          "index": 3,
+          "title": "Side by side"
+        },
+        {
+          "index": 4,
+          "title": "What each adds beyond the others"
+        },
+        {
+          "index": 5,
+          "title": "How they move together over time"
+        },
+        {
+          "index": 6,
+          "title": "Your mix against its parts"
+        }
+      ],
       "total": 7
     },
     "words": {

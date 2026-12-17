@@ -195,10 +195,11 @@ class KeelClient:
             return self._request("POST", path, json=json, params=params or None, headers=headers)
         return self._request("POST", path, json=json, params=params or None)
 
-    def patch(self, path: str, json: dict | None = None) -> Any:
-        """PATCH request with retries and error handling."""
+    def patch(self, path: str, json: dict | None = None, **params: Any) -> Any:
+        """PATCH request with retries and error handling. ``params`` are the query, as on :meth:`post`
+        (level 1: the save's ``include=similar``, lane D3)."""
         self._require_auth()
-        return self._request("PATCH", path, json=json)
+        return self._request("PATCH", path, json=json, params=params or None)
 
     def put(self, path: str, json: dict | None = None) -> Any:
         """PUT request with retries and error handling."""
@@ -265,6 +266,13 @@ class KeelClient:
             for k, v in kwargs.pop("headers", {}).items()
             if k.lower() != performance.HEADER.lower()
         }
+        if performance.practice_read(kwargs.get("params")):
+            # Q-9507: the contract reports real accounts only. A practice
+            # (paper) read never negotiates, whatever this origin selected:
+            # sent without the header and read as keel-api's ordinary body.
+            # Until 2026-12-10 a selected origin sent the header here too, and
+            # every paper portfolio read failed once the contract was active.
+            return self._request_http(method, path, headers=headers, **kwargs)
         if not performance.selected(self._config.api_url):
             try:
                 value = self._request_http(
@@ -287,7 +295,7 @@ class KeelClient:
             )
             return performance.validate(value)
         except KeelError as error:
-            error.retryable = False
+            performance.finite(error)
             raise
 
     def _request_http(

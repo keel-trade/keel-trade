@@ -121,19 +121,19 @@
               "legend": null,
               "marks": [
                 {
-                  "at": 3916,
+                  "at": 3594,
                   "kind": "hline",
                   "w": null
                 },
                 {
-                  "at": 3656,
+                  "at": 2864,
                   "kind": "hline",
                   "w": "As run −0.44"
                 },
                 {
                   "at": 0,
                   "kind": "vline",
-                  "w": "Break-even · 0"
+                  "w": "No profit · 0×"
                 },
                 {
                   "at": 4095,
@@ -152,7 +152,7 @@
                 "sel_rows": null,
                 "withheld": null,
                 "x": "0|1|2|3|4|6",
-                "y": ["−0.079|−0.44|−1.49|−3.06|−4.66|−6.58"]
+                "y": ["−0.079|−0.44|−0.79|−1.15|−1.49|−2.15"]
               },
               "series": [
                 {
@@ -161,7 +161,7 @@
                   "lo": null,
                   "name": null,
                   "ref": false,
-                  "y": "8d5IvWgyR2AA"
+                  "y": "2GswjeaTRTAA"
                 }
               ],
               "title": "Sharpe as costs rise",
@@ -202,19 +202,15 @@
                 "pos": null,
                 "ticks": [
                   {
-                    "at": 346,
-                    "w": "−6.00"
-                  },
-                  {
-                    "at": 1536,
-                    "w": "−4.00"
-                  },
-                  {
-                    "at": 2726,
+                    "at": 256,
                     "w": "−2.00"
                   },
                   {
-                    "at": 3916,
+                    "at": 1925,
+                    "w": "−1.00"
+                  },
+                  {
+                    "at": 3594,
                     "w": "0.00"
                   }
                 ]
@@ -807,16 +803,16 @@
                 "sel_rows": null,
                 "withheld": null,
                 "x": "Up|Down",
-                "y": ["−1.9% (−30.5% to 36.9%)|−29.3% (−59.9% to 27.1%)"]
+                "y": ["−5.7% (−32.1% to 32.5%)|−19.7% (−54.6% to 38.9%)"]
               },
               "series": [
                 {
                   "c": 0,
-                  "hi": "__5i",
-                  "lo": "TcAA",
+                  "hi": "7p__",
+                  "lo": "PcAA",
                   "name": null,
                   "ref": false,
-                  "y": "mVUN"
+                  "y": "hgX7"
                 }
               ],
               "title": "Up and down markets",
@@ -841,24 +837,24 @@
                 "pos": null,
                 "ticks": [
                   {
-                    "at": 418,
+                    "at": 203,
                     "w": "−50.0%"
                   },
                   {
-                    "at": 1477,
+                    "at": 1298,
                     "w": "−25.0%"
                   },
                   {
-                    "at": 2535,
+                    "at": 2393,
                     "w": "0.0%"
                   },
                   {
-                    "at": 3593,
+                    "at": 3488,
                     "w": "25.0%"
                   }
                 ]
               },
-              "zero": 2535
+              "zero": 2393
             },
             "family": "Bars",
             "form": "chart",
@@ -952,7 +948,7 @@
           "more_words": null,
           "rows": [
             {
-              "bar_words": "your bar ≥ 75.0%",
+              "bar_words": "Keel's bar ≥ 75.0%",
               "interval_words": null,
               "label": "Share of 150 random books below yours",
               "locked": false,
@@ -963,7 +959,7 @@
               "view": 7
             },
             {
-              "bar_words": "your bar ≥ 0.30",
+              "bar_words": "Keel's bar ≥ 0.30",
               "interval_words": null,
               "label": "Share of Sharpe after the split",
               "locked": false,
@@ -974,7 +970,7 @@
               "view": 2
             },
             {
-              "bar_words": "your bar ≥ 0.40",
+              "bar_words": "Keel's bar ≥ 0.40",
               "interval_words": null,
               "label": "Nearby settings as a share of yours",
               "locked": false,
@@ -985,18 +981,18 @@
               "view": null
             },
             {
-              "bar_words": "your bar ≥ 0.30",
-              "interval_words": "−2.99 to 0.04; change from the strategy as it stands −1.20 to −0.93",
+              "bar_words": "Keel's bar ≥ 0.30",
+              "interval_words": "−2.30 to 0.78; change from the strategy as it stands −0.41 to −0.31",
               "label": "Sharpe at twice the costs",
               "locked": false,
               "met": false,
               "sample_words": "Mar 23, 2025 to Oct 28, 2026",
               "sel": "bar:3",
-              "value_words": "−1.49",
+              "value_words": "−0.79",
               "view": 3
             },
             {
-              "bar_words": "your bar ≥ 0.30",
+              "bar_words": "Keel's bar ≥ 0.30",
               "interval_words": "−2.30 to 0.69; change from the strategy as it stands −1.20 to 0.41",
               "label": "Sharpe a day late",
               "locked": false,
@@ -1007,7 +1003,7 @@
               "view": 4
             },
             {
-              "bar_words": "your bar ≥ 0.30",
+              "bar_words": "Keel's bar ≥ 0.30",
               "interval_words": "−0.80 to 2.47; change from the strategy as it stands −1.13 to 3.60",
               "label": "Sharpe on the top 30 coins",
               "locked": false,
@@ -1018,7 +1014,7 @@
               "view": 5
             },
             {
-              "bar_words": "your bar ≥ 0.30",
+              "bar_words": "Keel's bar ≥ 0.30",
               "interval_words": "−2.65 to 0.38; change from the strategy as it stands −1.43 to 0.02",
               "label": "Sharpe without its best 5 coins",
               "locked": false,
@@ -1029,9 +1025,9 @@
               "view": 6
             },
             {
-              "bar_words": "your bar ≥ 0.30",
+              "bar_words": "Keel's bar ≥ 0.30",
               "interval_words": null,
-              "label": "Sharpe re-picking the settings every 30 days",
+              "label": "Sharpe re-picking the settings every 30 days on the prior 90 days",
               "locked": false,
               "met": false,
               "sample_words": "Mar 23, 2025 to Oct 28, 2026",
@@ -1040,14 +1036,14 @@
               "view": null
             },
             {
-              "bar_words": "your bar ≥ 0.50",
+              "bar_words": "Keel's bar ≥ 0.50",
               "interval_words": null,
               "label": "Sharpe discounted for versions tried",
               "locked": false,
               "met": false,
               "sample_words": "Mar 23, 2025 to Oct 28, 2026",
               "sel": "bar:8",
-              "value_words": "0.18 chance the edge is real after 9 versions on the same days, about 2 separate",
+              "value_words": "0.18 chance the edge is real (below even odds) after 9 versions on the same days, about 2 separate",
               "view": null
             }
           ]
@@ -1087,7 +1083,7 @@
         "hero": {
           "label": "bars met",
           "state": null,
-          "title": "Meets 1 of 9 of your bars; not met: Share of 150 random books below yours and 6 more",
+          "title": "Meets 1 of 9 bars; 1 not measured; not met: Share of 150 random books below yours and 6 more",
           "value": "1 of 9"
         },
         "key": {
@@ -1202,30 +1198,89 @@
         "thumbs": [2, 3, 4],
         "tiles": [
           {
-            "label": "At 2× costs",
-            "state": "not_met",
-            "sub": "your bar ≥ 0.30",
-            "title": "Sharpe at twice the costs · −1.49 · your bar ≥ 0.30",
-            "value": "−1.49"
-          },
-          {
             "label": "Without best 5",
             "state": "not_met",
-            "sub": "your bar ≥ 0.30",
-            "title": "Sharpe without its best 5 coins · −1.13 · your bar ≥ 0.30",
+            "sub": "Keel's bar ≥ 0.30",
+            "title": "Sharpe without its best 5 coins · −1.13 · Keel's bar ≥ 0.30",
             "value": "−1.13"
           },
           {
             "label": "A day late",
             "state": "not_met",
-            "sub": "your bar ≥ 0.30",
-            "title": "Sharpe a day late · −0.83 · your bar ≥ 0.30",
+            "sub": "Keel's bar ≥ 0.30",
+            "title": "Sharpe a day late · −0.83 · Keel's bar ≥ 0.30",
             "value": "−0.83"
+          },
+          {
+            "label": "At 2× costs",
+            "state": "not_met",
+            "sub": "Keel's bar ≥ 0.30",
+            "title": "Sharpe at twice the costs · −0.79 · Keel's bar ≥ 0.30",
+            "value": "−0.79"
           }
         ],
         "top": null
       },
       "card_summary": {
+        "numbers": [
+          {
+            "label": "Sharpe over the window",
+            "measure": "sharpe",
+            "ref": "base.summary",
+            "sample": {
+              "days": 585,
+              "first_day": "2025-03-23",
+              "last_day": "2026-10-28"
+            },
+            "sample_words": "585 days",
+            "unit": "ratio",
+            "value": -0.43734292881405434,
+            "value_words": "−0.44"
+          },
+          {
+            "interval_words": "−2.30 to 0.78",
+            "label": "Sharpe at twice the costs",
+            "measure": "sharpe",
+            "ref": "costs",
+            "sample": {
+              "days": 585,
+              "first_day": "2025-03-23",
+              "last_day": "2026-10-28"
+            },
+            "sample_words": "585 days",
+            "unit": "ratio",
+            "value": -0.7934481808084805,
+            "value_words": "−0.79"
+          },
+          {
+            "label": "Share of random books below yours",
+            "measure": "share_below",
+            "ref": "luck.summary",
+            "sample": {
+              "books": 150,
+              "first_day": "2025-03-23",
+              "last_day": "2026-10-28"
+            },
+            "sample_words": "150 books",
+            "unit": "fraction",
+            "value": 0.04666666666666667,
+            "value_words": "4.7%"
+          },
+          {
+            "label": "Sharpe discounted for versions tried",
+            "measure": "deflated_sharpe",
+            "ref": "deflated",
+            "sample": {
+              "days": 585,
+              "first_day": "2025-03-23",
+              "last_day": "2026-10-28"
+            },
+            "sample_words": "585 days",
+            "unit": "probability",
+            "value": 0.18438052887077372,
+            "value_words": "0.18 chance the edge is real (below even odds) after 9 versions on the same days, about 2 separate"
+          }
+        ],
         "thumb": {
           "facts": {
             "enc": "b64",
@@ -1241,23 +1296,58 @@
           "view_index": 1
         },
         "top5": {
+          "kind": "checks",
           "rows": [
             {
-              "spark": null
+              "bar_words": "Keel's bar ≥ 75.0%",
+              "label": "Share of 150 random books below yours",
+              "met": false,
+              "slot": 0,
+              "spark": null,
+              "unit": "fraction",
+              "value": 0.04666666666666667,
+              "value_words": "4.7%"
             },
             {
-              "spark": null
+              "bar_words": "Keel's bar ≥ 0.30",
+              "label": "Share of Sharpe after the split",
+              "slot": 0,
+              "spark": null,
+              "unit": "ratio",
+              "value_words": "not measured"
             },
             {
-              "spark": null
+              "bar_words": "Keel's bar ≥ 0.40",
+              "label": "Nearby settings as a share of yours",
+              "met": false,
+              "slot": 0,
+              "spark": null,
+              "unit": "ratio",
+              "value": 0.24085861053329147,
+              "value_words": "0.24 (nearby 0.082 against yours 0.34)"
             },
             {
-              "spark": null
+              "bar_words": "Keel's bar ≥ 0.30",
+              "label": "Sharpe at twice the costs",
+              "met": false,
+              "slot": 0,
+              "spark": null,
+              "unit": "ratio",
+              "value": -0.7934481808084805,
+              "value_words": "−0.79"
             },
             {
-              "spark": null
+              "bar_words": "Keel's bar ≥ 0.30",
+              "label": "Sharpe a day late",
+              "met": false,
+              "slot": 0,
+              "spark": null,
+              "unit": "ratio",
+              "value": -0.8269070748929542,
+              "value_words": "−0.83"
             }
-          ]
+          ],
+          "total": 9
         }
       },
       "checks": {
@@ -1268,7 +1358,7 @@
             "interval": null,
             "looser": {
               "bar": 0.375,
-              "bar_words": "your bar ≥ 37.5%",
+              "bar_words": "bar ≥ 37.5%",
               "met": false
             },
             "op": ">=",
@@ -1290,7 +1380,7 @@
             "sample_line": "Mar 23, 2025 to Oct 28, 2026",
             "stricter": {
               "bar": 1.125,
-              "bar_words": "your bar ≥ 112.5%",
+              "bar_words": "bar ≥ 112.5%",
               "met": false
             }
           },
@@ -1300,7 +1390,7 @@
             "interval": null,
             "looser": {
               "bar": 0.15,
-              "bar_words": "your bar ≥ 0.15",
+              "bar_words": "bar ≥ 0.15",
               "met": null
             },
             "op": ">=",
@@ -1322,10 +1412,9 @@
             "sample_line": "Mar 23, 2025 to Apr 16, 2026 against Apr 17 to Oct 28, 2026",
             "stricter": {
               "bar": 0.44999999999999996,
-              "bar_words": "your bar ≥ 0.45",
+              "bar_words": "bar ≥ 0.45",
               "met": null
-            },
-            "withheld_reason": "Withheld: your setting's Sharpe is not positive, so a share of it has no meaning."
+            }
           },
           {
             "bar": 0.4,
@@ -1333,7 +1422,7 @@
             "interval": null,
             "looser": {
               "bar": 0.2,
-              "bar_words": "your bar ≥ 0.20",
+              "bar_words": "bar ≥ 0.20",
               "met": true
             },
             "op": ">=",
@@ -1355,7 +1444,7 @@
             "sample_line": "Mar 23, 2025 to Oct 28, 2026",
             "stricter": {
               "bar": 0.6000000000000001,
-              "bar_words": "your bar ≥ 0.60",
+              "bar_words": "bar ≥ 0.60",
               "met": false
             }
           },
@@ -1363,14 +1452,14 @@
             "bar": 0.3,
             "bar_default_words": "default ≥ 0.30",
             "interval": {
-              "hi": 0.037857194494790594,
+              "hi": 0.7810425246883154,
               "level": 0.95,
-              "lo": -2.988021841023226,
+              "lo": -2.2984443994044197,
               "method": "paired_bootstrap"
             },
             "looser": {
               "bar": 0.15,
-              "bar_words": "your bar ≥ 0.15",
+              "bar_words": "bar ≥ 0.15",
               "met": false
             },
             "op": ">=",
@@ -1392,7 +1481,7 @@
             "sample_line": "Mar 23, 2025 to Oct 28, 2026",
             "stricter": {
               "bar": 0.44999999999999996,
-              "bar_words": "your bar ≥ 0.45",
+              "bar_words": "bar ≥ 0.45",
               "met": false
             }
           },
@@ -1407,7 +1496,7 @@
             },
             "looser": {
               "bar": 0.15,
-              "bar_words": "your bar ≥ 0.15",
+              "bar_words": "bar ≥ 0.15",
               "met": false
             },
             "op": ">=",
@@ -1429,11 +1518,190 @@
             "sample_line": "Mar 23, 2025 to Oct 28, 2026",
             "stricter": {
               "bar": 0.44999999999999996,
-              "bar_words": "your bar ≥ 0.45",
+              "bar_words": "bar ≥ 0.45",
+              "met": false
+            }
+          },
+          {
+            "bar": 0.3,
+            "bar_default_words": "default ≥ 0.30",
+            "interval": {
+              "hi": 2.4676431123488882,
+              "level": 0.95,
+              "lo": -0.8014397230773144,
+              "method": "paired_bootstrap"
+            },
+            "looser": {
+              "bar": 0.15,
+              "bar_words": "bar ≥ 0.15",
+              "met": true
+            },
+            "op": ">=",
+            "sample": {
+              "books": null,
+              "coins": null,
+              "coins_max": null,
+              "coins_median": null,
+              "coins_min": null,
+              "coverage": null,
+              "days": null,
+              "effective_days": null,
+              "excluded": null,
+              "first_day": "2025-03-23",
+              "last_day": "2026-10-28",
+              "shared_days": null,
+              "trades": null
+            },
+            "sample_line": "Mar 23, 2025 to Oct 28, 2026",
+            "stricter": {
+              "bar": 0.44999999999999996,
+              "bar_words": "bar ≥ 0.45",
+              "met": true
+            }
+          },
+          {
+            "bar": 0.3,
+            "bar_default_words": "default ≥ 0.30",
+            "interval": {
+              "hi": 0.3782079168118897,
+              "level": 0.95,
+              "lo": -2.6469266460121803,
+              "method": "paired_bootstrap"
+            },
+            "looser": {
+              "bar": 0.15,
+              "bar_words": "bar ≥ 0.15",
+              "met": false
+            },
+            "op": ">=",
+            "sample": {
+              "books": null,
+              "coins": null,
+              "coins_max": null,
+              "coins_median": null,
+              "coins_min": null,
+              "coverage": null,
+              "days": null,
+              "effective_days": null,
+              "excluded": null,
+              "first_day": "2025-03-23",
+              "last_day": "2026-10-28",
+              "shared_days": null,
+              "trades": null
+            },
+            "sample_line": "Mar 23, 2025 to Oct 28, 2026",
+            "stricter": {
+              "bar": 0.44999999999999996,
+              "bar_words": "bar ≥ 0.45",
+              "met": false
+            }
+          },
+          {
+            "bar": 0.3,
+            "bar_default_words": "default ≥ 0.30",
+            "interval": null,
+            "looser": {
+              "bar": 0.15,
+              "bar_words": "bar ≥ 0.15",
+              "met": false
+            },
+            "op": ">=",
+            "sample": {
+              "books": null,
+              "coins": null,
+              "coins_max": null,
+              "coins_median": null,
+              "coins_min": null,
+              "coverage": null,
+              "days": null,
+              "effective_days": null,
+              "excluded": null,
+              "first_day": "2025-03-23",
+              "last_day": "2026-10-28",
+              "shared_days": null,
+              "trades": null
+            },
+            "sample_line": "Mar 23, 2025 to Oct 28, 2026",
+            "stricter": {
+              "bar": 0.44999999999999996,
+              "bar_words": "bar ≥ 0.45",
+              "met": false
+            }
+          },
+          {
+            "bar": 0.5,
+            "bar_default_words": "default ≥ 0.50",
+            "interval": null,
+            "looser": {
+              "bar": 0.25,
+              "bar_words": "bar ≥ 0.25",
+              "met": false
+            },
+            "op": ">=",
+            "sample": {
+              "books": null,
+              "coins": null,
+              "coins_max": null,
+              "coins_median": null,
+              "coins_min": null,
+              "coverage": null,
+              "days": null,
+              "effective_days": null,
+              "excluded": null,
+              "first_day": "2025-03-23",
+              "last_day": "2026-10-28",
+              "shared_days": null,
+              "trades": null
+            },
+            "sample_line": "Mar 23, 2025 to Oct 28, 2026",
+            "stricter": {
+              "bar": 0.75,
+              "bar_words": "bar ≥ 0.75",
               "met": false
             }
           }
         ]
+      },
+      "footing": {
+        "coins": {
+          "chosen": "The coins Momentum rotation trades",
+          "count": 100,
+          "names_sha256": "6892dc8e601171fcb382e7a0d253cf7c697378343e093731f8e5efcd580a72bd"
+        },
+        "costs": {
+          "fee": 0.00045,
+          "slippage": 0.00045
+        },
+        "costs_words": "9 bp a fill (fee 4.5 bp, slippage 4.5 bp)",
+        "data": "snap_6c1f0e8a2b9d4f37",
+        "data_words": "Data as of Oct 28, 2026",
+        "days": {
+          "end": "2026-10-29",
+          "start": "2025-03-23"
+        },
+        "delay": 0,
+        "engine": "eng_000000000000000000000000000000000000000000000000000000000000",
+        "engine_words": "This version of the engine",
+        "leverage": 1.0,
+        "split": "2026-04-17",
+        "split_words": "Split on Apr 17, 2026: 390 days before, 195 after"
+      },
+      "level1": true,
+      "progress": {
+        "by_status": {
+          "completed": 24,
+          "failed": 2
+        },
+        "children": 26,
+        "done": 24,
+        "progress_seq": 0,
+        "receipt": "Done · 24 of 26 runs finished",
+        "stopped": "Stopped after 30 seconds: the run took too long. Use fewer coins or days, then run it again. 2 runs can be retried in Keel.",
+        "words": "Done · 24 of 26 runs finished"
+      },
+      "words": {
+        "method": "Measured with the backtest, costs from none to six times, random books of the same size and Sharpe discounted for versions tried.",
+        "stopped": "Stopped after 30 seconds: the run took too long. Use fewer coins or days, then run it again. 2 runs can be retried in Keel."
       }
     },
     "ui": {
@@ -1442,7 +1710,7 @@
   },
   "content": [
     {
-      "text": "card: where the host draws Keel cards, the user sees what follows as a card carrying its name, links and ids, so a reply can call it by name; the ids and links here serve tool calls and hosts without cards.\n\nCheck a strategy · Momentum rotation v3 · version 1 · Done · Oct 29 · 2 didn't finish\n1 of 9 bars met\nDays Mar 23, 2025 to Oct 29, 2026, split Apr 17, 2026 · 100 coins: the coins Momentum rotation trades · costs 9 bp a fill · data as of Oct 29, 2026\nIn short:\n- Total return over the window: −14.2%, no interval; 585 days\n- Sharpe over the window: −0.44, no interval; 585 days\n- Max drawdown over the window: −28.6%, no interval; 585 days\nYour checks (9; 1 met):\n- Share of 150 random books below yours: 4.7%, no interval; 150 books; your bar ≥ 75.0%; not met\n- Share of Sharpe after the split: not measured: your setting's Sharpe is not positive, so a share of it has no meaning; Mar 23, 2025 to Apr 16, 2026 against Apr 17 to Oct 28, 2026; your bar ≥ 0.30\n- Nearby settings as a share of yours: 0.24 (nearby 0.082 against yours 0.34), no interval; Mar 23, 2025 to Oct 28, 2026; your bar ≥ 0.40; not met\n- Sharpe at twice the costs: −1.49, −2.99 to 0.04; change from the strategy as it stands −1.20 to −0.93; 585 days; your bar ≥ 0.30; not met\n- Sharpe a day late: −0.83, −2.30 to 0.69; change from the strategy as it stands −1.20 to 0.41; Mar 23, 2025 to Oct 28, 2026; your bar ≥ 0.30; not met\n- Sharpe on the top 30 coins: 0.86, −0.80 to 2.47; change from the strategy as it stands −1.13 to 3.60; Mar 23, 2025 to Oct 28, 2026; your bar ≥ 0.30; met\n- Sharpe without its best 5 coins: −1.13, −2.65 to 0.38; change from the strategy as it stands −1.43 to 0.02; Mar 23, 2025 to Oct 28, 2026; your bar ≥ 0.30; not met\n- Sharpe re-picking the settings every 30 days: −0.0084, no interval; Mar 23, 2025 to Oct 28, 2026; your bar ≥ 0.30; not met\n- Sharpe discounted for versions tried: 0.18 chance the edge is real after 9 versions on the same days, about 2 separate, no interval; 585 days; your bar ≥ 0.50; not met\nStopped after 30 seconds: the run took too long. Use fewer coins or days, then run it again. 2 runs can be retried in Keel.\nRuns: 24 runs, 0 reused, 2 didn't finish on our side\nCharts (13): Your checks · Growth of 1 · Before and after the split · Sharpe as costs rise · Sharpe when trading late · Sharpe on the top coins · Sharpe without the best coins · 150 random books · A year ahead, resampled · Re-picking the settings · Where the return came from · Up and down markets · How it moves with what you run. keel_research_get(study_id=\"stu_000012\", view=0) reads the numbers behind any of them.\nMeasured with the backtest, costs from none to six times, random books of the same size and Sharpe discounted for versions tried.\nMomentum rotation v3 has a newer version, v4. Plan it in the app: keel_app_link(id=\"stu_000012\")\nView in Keel: https://app.usekeel.io/research/stu_000012",
+      "text": "Check a strategy · Momentum rotation v3 · version 1 · Done · Oct 29 · 2 didn't finish\n1 of 9 bars met: 7 not met, 1 not measured\nDays Mar 23, 2025 to Oct 28, 2026, split Apr 17, 2026; the end, Oct 29, 2026, is not included · 100 coins: the coins Momentum rotation trades · costs 9 bp a fill (fee 4.5 bp, slippage 4.5 bp) · data as of Oct 28, 2026\nIn short:\n- Total return over the window: −14.2%, no interval; 585 days\n- Sharpe over the window: −0.44, no interval; 585 days\n- Max drawdown over the window: −28.6%, no interval; 585 days\nYour checks (9; 1 met, 1 not measured):\n- Share of 150 random books below yours: 4.7%, no interval; 150 books; Keel's bar ≥ 75.0%; not met\n- Share of Sharpe after the split: not measured: your setting's Sharpe is not positive, so a share of it has no meaning; Mar 23, 2025 to Apr 16, 2026 against Apr 17 to Oct 28, 2026; Keel's bar ≥ 0.30\n- Nearby settings as a share of yours: 0.24 (nearby 0.082 against yours 0.34), no interval; Mar 23, 2025 to Oct 28, 2026; Keel's bar ≥ 0.40; not met\n- Sharpe at twice the costs: −0.79, −2.30 to 0.78; change from the strategy as it stands −0.41 to −0.31; 585 days; Keel's bar ≥ 0.30; not met\n- Sharpe a day late: −0.83, −2.30 to 0.69; change from the strategy as it stands −1.20 to 0.41; Mar 23, 2025 to Oct 28, 2026; Keel's bar ≥ 0.30; not met\n- Sharpe on the top 30 coins: 0.86, −0.80 to 2.47; change from the strategy as it stands −1.13 to 3.60; Mar 23, 2025 to Oct 28, 2026; Keel's bar ≥ 0.30; met\n- Sharpe without its best 5 coins: −1.13, −2.65 to 0.38; change from the strategy as it stands −1.43 to 0.02; Mar 23, 2025 to Oct 28, 2026; Keel's bar ≥ 0.30; not met\n- Sharpe re-picking the settings every 30 days on the prior 90 days: −0.0084, no interval; Mar 23, 2025 to Oct 28, 2026; Keel's bar ≥ 0.30; not met\n- Sharpe discounted for versions tried: 0.18 chance the edge is real (below even odds) after 9 versions on the same days, about 2 separate, no interval; 585 days; Keel's bar ≥ 0.50; not met\nStopped after 30 seconds: the run took too long. Use fewer coins or days, then run it again. 2 runs can be retried in Keel.\nRuns: 24 runs, 0 reused, 2 didn't finish on our side\nCharts (13); keel_research_get(study_id=\"stu_000012\", view=0) reads the numbers behind one (its index as view):\n- 0 Your checks\n- 1 Growth of 1: Share of Sharpe after the split: not measured\n- 2 Before and after the split: Share of Sharpe after the split: not measured\n- 3 Sharpe as costs rise: Sharpe at twice the costs: −0.79\n- 4 Sharpe when trading late: Sharpe a day late: −0.83\n- 5 Sharpe on the top coins: Sharpe on the top 30 coins: 0.86\n- 6 Sharpe without the best coins: Sharpe without its best 5 coins: −1.13\n- 7 150 random books: Share of 150 random books below yours: 4.7%\n- 8 A year ahead, resampled\n- 9 Re-picking the settings: Sharpe re-picking the settings every 30 days on the prior 90 days: −0.0084\n- 10 Where the return came from\n- 11 Up and down markets\n- 12 How it moves with what you run\nMeasured with the backtest, costs from none to six times, random books of the same size and Sharpe discounted for versions tried.\nMomentum rotation v3 has a newer version, v4. Plan it in the app: keel_app_link(id=\"stu_000012\")\nView in Keel: https://app.usekeel.io/research/stu_000012",
       "type": "text"
     }
   ],
@@ -1457,75 +1725,16 @@
       "footing_line": "585 days · 100 coins · 9 bp a fill",
       "headline": {
         "chips": [],
-        "text": "1 of 9 bars met"
+        "text": "1 of 9 bars met: 7 not met, 1 not measured"
       },
       "kind_label": {
         "key": "check",
         "name": "Check a strategy",
         "short": "Check"
       },
-      "lead": "Meets 1 of 9 of your bars; not met: Share of 150 random books below yours and 6 more",
+      "lead": "Meets 1 of 9 bars; 1 not measured; not met: Share of 150 random books below yours and 6 more",
       "maker": "you",
       "maker_words": "by you",
-      "numbers": [
-        {
-          "label": "Sharpe over the window",
-          "measure": "sharpe",
-          "ref": "base.summary",
-          "sample": {
-            "days": 585,
-            "first_day": "2025-03-23",
-            "last_day": "2026-10-28"
-          },
-          "sample_words": "585 days",
-          "unit": "ratio",
-          "value": -0.43734292881405434,
-          "value_words": "−0.44"
-        },
-        {
-          "interval_words": "−2.99 to 0.04",
-          "label": "Sharpe at twice the costs",
-          "measure": "sharpe",
-          "ref": "costs",
-          "sample": {
-            "days": 585,
-            "first_day": "2025-03-23",
-            "last_day": "2026-10-28"
-          },
-          "sample_words": "585 days",
-          "unit": "ratio",
-          "value": -1.4905110283713174,
-          "value_words": "−1.49"
-        },
-        {
-          "label": "Share of random books below yours",
-          "measure": "share_below",
-          "ref": "luck.summary",
-          "sample": {
-            "books": 150,
-            "first_day": "2025-03-23",
-            "last_day": "2026-10-28"
-          },
-          "sample_words": "150 books",
-          "unit": "fraction",
-          "value": 0.04666666666666667,
-          "value_words": "4.7%"
-        },
-        {
-          "label": "Sharpe discounted for versions tried",
-          "measure": "deflated_sharpe",
-          "ref": "deflated",
-          "sample": {
-            "days": 585,
-            "first_day": "2025-03-23",
-            "last_day": "2026-10-28"
-          },
-          "sample_words": "585 days",
-          "unit": "probability",
-          "value": 0.18438052887077372,
-          "value_words": "0.18 chance the edge is real after 9 versions on the same days, about 2 separate"
-        }
-      ],
       "schema": "keel.research.card/2",
       "short": {
         "chip": "8 below",
@@ -1534,55 +1743,6 @@
       "state": "completed_partial",
       "state_words": "Done · Oct 29 · 2 didn't finish",
       "title": "Momentum rotation v3",
-      "top5": {
-        "kind": "checks",
-        "rows": [
-          {
-            "bar_words": "your bar ≥ 75.0%",
-            "label": "Share of 150 random books below yours",
-            "met": false,
-            "slot": 0,
-            "unit": "fraction",
-            "value": 0.04666666666666667,
-            "value_words": "4.7%"
-          },
-          {
-            "bar_words": "your bar ≥ 0.30",
-            "label": "Share of Sharpe after the split",
-            "slot": 0,
-            "unit": "ratio",
-            "value_words": "not measured"
-          },
-          {
-            "bar_words": "your bar ≥ 0.40",
-            "label": "Nearby settings as a share of yours",
-            "met": false,
-            "slot": 0,
-            "unit": "ratio",
-            "value": 0.24085861053329147,
-            "value_words": "0.24 (nearby 0.082 against yours 0.34)"
-          },
-          {
-            "bar_words": "your bar ≥ 0.30",
-            "label": "Sharpe at twice the costs",
-            "met": false,
-            "slot": 0,
-            "unit": "ratio",
-            "value": -1.4905110283713174,
-            "value_words": "−1.49"
-          },
-          {
-            "bar_words": "your bar ≥ 0.30",
-            "label": "Sharpe a day late",
-            "met": false,
-            "slot": 0,
-            "unit": "ratio",
-            "value": -0.8269070748929542,
-            "value_words": "−0.83"
-          }
-        ],
-        "total": 9
-      },
       "version": 1
     },
     "checks": {
@@ -1591,7 +1751,7 @@
       "rows": [
         {
           "bar_index": 0,
-          "bar_words": "your bar ≥ 75.0%",
+          "bar_words": "Keel's bar ≥ 75.0%",
           "evidence": "measured",
           "label": "Share of 150 random books below yours",
           "locked": false,
@@ -1605,7 +1765,7 @@
         },
         {
           "bar_index": 1,
-          "bar_words": "your bar ≥ 0.30",
+          "bar_words": "Keel's bar ≥ 0.30",
           "evidence": "measured",
           "label": "Share of Sharpe after the split",
           "locked": false,
@@ -1613,11 +1773,12 @@
           "ref": "base.split",
           "sample_words": "Mar 23, 2025 to Apr 16, 2026 against Apr 17 to Oct 28, 2026",
           "unit": "ratio",
-          "value_words": "not measured"
+          "value_words": "not measured",
+          "withheld_reason": "Withheld: your setting's Sharpe is not positive, so a share of it has no meaning."
         },
         {
           "bar_index": 2,
-          "bar_words": "your bar ≥ 0.40",
+          "bar_words": "Keel's bar ≥ 0.40",
           "evidence": "measured",
           "label": "Nearby settings as a share of yours",
           "locked": false,
@@ -1634,9 +1795,9 @@
             "cost_multiple": 2
           },
           "bar_index": 3,
-          "bar_words": "your bar ≥ 0.30",
+          "bar_words": "Keel's bar ≥ 0.30",
           "evidence": "measured",
-          "interval_words": "−2.99 to 0.04; change from the strategy as it stands −1.20 to −0.93",
+          "interval_words": "−2.30 to 0.78; change from the strategy as it stands −0.41 to −0.31",
           "label": "Sharpe at twice the costs",
           "locked": false,
           "measure": "sharpe",
@@ -1644,15 +1805,15 @@
           "ref": "costs",
           "sample_words": "Mar 23, 2025 to Oct 28, 2026",
           "unit": "ratio",
-          "value": -1.4905110283713174,
-          "value_words": "−1.49"
+          "value": -0.7934481808084805,
+          "value_words": "−0.79"
         },
         {
           "at": {
             "days_late": 1
           },
           "bar_index": 4,
-          "bar_words": "your bar ≥ 0.30",
+          "bar_words": "Keel's bar ≥ 0.30",
           "evidence": "measured",
           "interval_words": "−2.30 to 0.69; change from the strategy as it stands −1.20 to 0.41",
           "label": "Sharpe a day late",
@@ -1664,8 +1825,71 @@
           "unit": "ratio",
           "value": -0.8269070748929542,
           "value_words": "−0.83"
+        },
+        {
+          "bar_index": 5,
+          "bar_words": "Keel's bar ≥ 0.30",
+          "evidence": "measured",
+          "interval_words": "−0.80 to 2.47; change from the strategy as it stands −1.13 to 3.60",
+          "label": "Sharpe on the top 30 coins",
+          "locked": false,
+          "measure": "sharpe",
+          "met": true,
+          "ref": "top",
+          "sample_words": "Mar 23, 2025 to Oct 28, 2026",
+          "unit": "ratio",
+          "value": 0.8575271855669341,
+          "value_words": "0.86"
+        },
+        {
+          "bar_index": 6,
+          "bar_words": "Keel's bar ≥ 0.30",
+          "evidence": "measured",
+          "interval_words": "−2.65 to 0.38; change from the strategy as it stands −1.43 to 0.02",
+          "label": "Sharpe without its best 5 coins",
+          "locked": false,
+          "measure": "sharpe",
+          "met": false,
+          "ref": "without",
+          "sample_words": "Mar 23, 2025 to Oct 28, 2026",
+          "unit": "ratio",
+          "value": -1.1328930909062038,
+          "value_words": "−1.13"
+        },
+        {
+          "bar_index": 7,
+          "bar_words": "Keel's bar ≥ 0.30",
+          "evidence": "measured",
+          "label": "Sharpe re-picking the settings every 30 days on the prior 90 days",
+          "locked": false,
+          "measure": "sharpe",
+          "met": false,
+          "ref": "repick.summary",
+          "sample_words": "Mar 23, 2025 to Oct 28, 2026",
+          "unit": "ratio",
+          "value": -0.00835497608671006,
+          "value_words": "−0.0084"
+        },
+        {
+          "bar_index": 8,
+          "bar_words": "Keel's bar ≥ 0.50",
+          "deflated_words": {
+            "label": "9 versions tried, about 2 separate, as counted when it ran; versions tried outside Keel: unknown",
+            "sentence": "Compared with the best of 9 versions on the same days, by luck: 0.18. With one version it would be 0.29."
+          },
+          "evidence": "measured",
+          "label": "Sharpe discounted for versions tried",
+          "locked": false,
+          "measure": "deflated_sharpe",
+          "met": false,
+          "ref": "deflated",
+          "sample_words": "Mar 23, 2025 to Oct 28, 2026",
+          "unit": "probability",
+          "value": 0.18438052887077372,
+          "value_words": "0.18 chance the edge is real (below even odds) after 9 versions on the same days, about 2 separate"
         }
-      ]
+      ],
+      "rows_total": 9
     },
     "counts": {
       "allowance": {
@@ -1673,7 +1897,7 @@
         "units": [
           {
             "limit": 400,
-            "resets_at": "2026-12-22",
+            "resets_at": "2027-01-16",
             "unit": "research_studies",
             "used": 0
           }
@@ -1694,35 +1918,20 @@
         "why": ""
       }
     },
-    "footing": {
-      "coins": {
-        "chosen": "The coins Momentum rotation trades",
-        "count": 100,
-        "names_sha256": "6892dc8e601171fcb382e7a0d253cf7c697378343e093731f8e5efcd580a72bd"
-      },
-      "costs": {
-        "fee": 0.00045,
-        "slippage": 0.00045
-      },
-      "costs_words": "9 bp a fill (fee 4.5 bp, slippage 4.5 bp)",
-      "data": "snap_6c1f0e8a2b9d4f37",
-      "data_words": "Data as of Oct 29, 2026",
-      "days": {
-        "end": "2026-10-29",
-        "start": "2025-03-23"
-      },
-      "delay": 0,
-      "engine": "eng_000000000000000000000000000000000000000000000000000000000000",
-      "engine_words": "This version of the engine",
-      "leverage": 1.0,
-      "split": "2026-04-17",
-      "split_words": "Split on Apr 17, 2026: 390 days before, 195 after"
-    },
     "hero_url": "https://app.usekeel.io/research/stu_000012",
     "links": {
       "app": "https://app.usekeel.io/research/stu_000012"
     },
     "locked": [],
+    "next_call": {
+      "args": {
+        "retry": true,
+        "study_id": "stu_000012",
+        "version": 1
+      },
+      "reason": "Part of the study did not run; this plans a retry of what failed (planning spends nothing).",
+      "tool": "keel_research_plan"
+    },
     "not_measured": [],
     "notes": {
       "notes_total": 0
@@ -1752,18 +1961,6 @@
         }
       ],
       "switch": [0, 1, 2]
-    },
-    "progress": {
-      "by_status": {
-        "completed": 24,
-        "failed": 2
-      },
-      "children": 26,
-      "done": 24,
-      "progress_seq": 0,
-      "receipt": "Done · 24 of 26 runs finished",
-      "stopped": "Stopped after 30 seconds: the run took too long. Use fewer coins or days, then run it again. 2 runs can be retried in Keel.",
-      "words": "Done · 24 of 26 runs finished"
     },
     "quota": [],
     "stale": [
@@ -1805,7 +2002,7 @@
       "presentation_hash": "a083fb140a6abdc66daa55e6701a2a316f92e62885bbbb140b14107904c36d28",
       "question": "How does v3 do against costs, delay, luck and later data?",
       "revision": 1,
-      "run_set_id": "rus_000012",
+      "run_set_id": "rus_000010",
       "set_aside": false,
       "state": "completed_partial",
       "study_id": "stu_000012",
@@ -1826,11 +2023,69 @@
       "version": 1
     },
     "views": {
+      "rows": [
+        {
+          "index": 0,
+          "title": "Your checks"
+        },
+        {
+          "holds": "Share of Sharpe after the split: not measured",
+          "index": 1,
+          "title": "Growth of 1"
+        },
+        {
+          "holds": "Share of Sharpe after the split: not measured",
+          "index": 2,
+          "title": "Before and after the split"
+        },
+        {
+          "holds": "Sharpe at twice the costs: −0.79",
+          "index": 3,
+          "title": "Sharpe as costs rise"
+        },
+        {
+          "holds": "Sharpe a day late: −0.83",
+          "index": 4,
+          "title": "Sharpe when trading late"
+        },
+        {
+          "holds": "Sharpe on the top 30 coins: 0.86",
+          "index": 5,
+          "title": "Sharpe on the top coins"
+        },
+        {
+          "holds": "Sharpe without its best 5 coins: −1.13",
+          "index": 6,
+          "title": "Sharpe without the best coins"
+        },
+        {
+          "holds": "Share of 150 random books below yours: 4.7%",
+          "index": 7,
+          "title": "150 random books"
+        },
+        {
+          "index": 8,
+          "title": "A year ahead, resampled"
+        },
+        {
+          "holds": "Sharpe re-picking the settings every 30 days on the prior 90 days: −0.0084",
+          "index": 9,
+          "title": "Re-picking the settings"
+        },
+        {
+          "index": 10,
+          "title": "Where the return came from"
+        },
+        {
+          "index": 11,
+          "title": "Up and down markets"
+        },
+        {
+          "index": 12,
+          "title": "How it moves with what you run"
+        }
+      ],
       "total": 13
-    },
-    "words": {
-      "method": "Measured with the backtest, costs from none to six times, random books of the same size and Sharpe discounted for versions tried.",
-      "stopped": "Stopped after 30 seconds: the run took too long. Use fewer coins or days, then run it again. 2 runs can be retried in Keel."
     }
   }
 }

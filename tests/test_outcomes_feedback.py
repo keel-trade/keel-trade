@@ -110,7 +110,8 @@ def test_round_trip_server_500_returns_success_with_note(_api_env):
     assert env["delivered"] is False
     assert env["feedback_id"] is None
     assert "could not be delivered" in env["note"]
-    assert "do not block" in env["note"]
+    # round 7 W2 (QD-103): a fact, not "do not retry and do not block on this"
+    assert "no other call depends on it" in env["note"] and "do not" not in env["note"]
     assert "code" not in env
 
 

@@ -1,0 +1,576 @@
+{
+  "hero_url": "https://app.example.test/research/stu_01aaaaaaaaaaaaaaaaaaaaaaaa",
+  "url_line": "View in Keel: https://app.example.test/research/stu_01aaaaaaaaaaaaaaaaaaaaaaaa",
+  "study": {
+    "study_id": "stu_01aaaaaaaaaaaaaaaaaaaaaaaa",
+    "version": 1,
+    "revision": 1,
+    "title": "Check of Grid B: Donchian breakout (cross-sectional)",
+    "kind_label": {
+      "key": "check",
+      "name": "Check a strategy",
+      "short": "Check"
+    },
+    "state": "completed",
+    "linked_to": [],
+    "linked_to_total": 0,
+    "evidence_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "presentation_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "run_set_id": "rus_01aaaaaaaaaaaaaaaaaaaaaaaa",
+    "set_aside": false,
+    "archived": false,
+    "can_delete": true
+  },
+  "footing": {
+    "days": {
+      "start": "2024-07-27",
+      "end": "2026-11-30"
+    },
+    "split": "2026-02-18",
+    "coins": {
+      "count": 12,
+      "chosen": "The coins Grid B: Donchian breakout (cross-sectional) trades",
+      "names_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "costs": {
+      "fee": 0.00045,
+      "slippage": 0.00045
+    },
+    "delay": 0,
+    "leverage": 1,
+    "data": "snap_d96e8eccc0bce098",
+    "engine": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "engine_words": "This version of the engine",
+    "split_words": "Split on Feb 18, 2026: 571 days before, 285 after",
+    "data_words": "Data as of Nov 30, 2026",
+    "costs_words": "9 bp a fill (fee 4.5 bp, slippage 4.5 bp)",
+    "bars_words": "daily"
+  },
+  "counts": {
+    "allowance": {
+      "units": [
+        {
+          "unit": "research_studies",
+          "used": 1,
+          "limit": 15,
+          "resets_at": "2027-01-14"
+        }
+      ],
+      "study": "counted"
+    },
+    "runs": {
+      "planned": 47,
+      "executed": 46,
+      "reused": 0,
+      "failed_platform": 0,
+      "failed_content": 0,
+      "not_applicable": 1,
+      "words": "46 runs, 0 reused, 1 doesn't apply, none failed"
+    },
+    "versions_tried": {
+      "family": "fam:str_01aaaaaaaaaaaaaaaaaaaaaaaa",
+      "family_name": "Grid B: Donchian breakout (cross-sectional)",
+      "count": 31,
+      "added": 25,
+      "keel_tried": 0,
+      "why": "",
+      "more_since": 0
+    }
+  },
+  "stale": [],
+  "links": {
+    "app": "https://app.example.test/research/stu_01aaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "checks": {
+    "count": 8,
+    "met": 2,
+    "rows": [
+      {
+        "label": "Share of Sharpe after the split",
+        "bar_index": 0,
+        "ref": "base.split",
+        "measure": "after_share",
+        "value": -0.6283140974971533,
+        "unit": "ratio",
+        "met": false,
+        "locked": false,
+        "evidence": "measured",
+        "value_words": "−0.63",
+        "sample_words": "Jul 27, 2024 to Feb 17, 2026 against Feb 18 to Nov 29, 2026",
+        "bar_words": "Keel's bar ≥ 0.30",
+        "bar_default_words": "default ≥ 0.30",
+        "interval": null,
+        "looser": {
+          "bar": 0.15,
+          "bar_words": "bar ≥ 0.15",
+          "met": false
+        },
+        "sample": {
+          "days": null,
+          "effective_days": null,
+          "coins": null,
+          "trades": null,
+          "shared_days": null,
+          "books": null,
+          "first_day": "2024-07-27",
+          "last_day": "2026-11-29",
+          "coverage": null,
+          "coins_min": null,
+          "coins_median": null,
+          "coins_max": null,
+          "excluded": null
+        },
+        "sample_line": "Jul 27, 2024 to Feb 17, 2026 against Feb 18 to Nov 29, 2026",
+        "stricter": {
+          "bar": 0.44999999999999996,
+          "bar_words": "bar ≥ 0.45",
+          "met": false
+        },
+        "bar": 0.3,
+        "op": ">="
+      },
+      {
+        "label": "Nearby settings as a share of yours",
+        "bar_index": 1,
+        "ref": "nearby.summary",
+        "measure": "share_of_yours",
+        "value": 0.850035217733,
+        "unit": "ratio",
+        "met": true,
+        "locked": false,
+        "evidence": "measured",
+        "value_words": "0.85 (nearby 0.41 against yours 0.48)",
+        "sample_words": "Jul 27, 2024 to Nov 29, 2026",
+        "bar_words": "Keel's bar ≥ 0.40",
+        "bar_default_words": "default ≥ 0.40",
+        "interval": null,
+        "looser": {
+          "bar": 0.2,
+          "bar_words": "bar ≥ 0.20",
+          "met": true
+        },
+        "sample": {
+          "days": null,
+          "effective_days": null,
+          "coins": null,
+          "trades": null,
+          "shared_days": null,
+          "books": null,
+          "first_day": "2024-07-27",
+          "last_day": "2026-11-29",
+          "coverage": null,
+          "coins_min": null,
+          "coins_median": null,
+          "coins_max": null,
+          "excluded": null
+        },
+        "sample_line": "Jul 27, 2024 to Nov 29, 2026",
+        "stricter": {
+          "bar": 0.6000000000000001,
+          "bar_words": "bar ≥ 0.60",
+          "met": true
+        },
+        "bar": 0.4,
+        "op": ">="
+      },
+      {
+        "label": "Sharpe at twice the costs",
+        "bar_index": 2,
+        "ref": "costs",
+        "measure": "sharpe",
+        "at": {
+          "cost_multiple": 2
+        },
+        "value": -0.20291962987258136,
+        "unit": "ratio",
+        "met": false,
+        "locked": false,
+        "evidence": "measured",
+        "value_words": "−0.20",
+        "interval_words": "−1.55 to 1.15; change from the strategy as it stands −0.78 to −0.61",
+        "sample_words": "Jul 27, 2024 to Nov 29, 2026",
+        "bar_words": "Keel's bar ≥ 0.30",
+        "bar_default_words": "default ≥ 0.30",
+        "interval": {
+          "lo": -1.549707101953577,
+          "hi": 1.1493743097402789,
+          "level": 0.95,
+          "method": "paired_bootstrap"
+        },
+        "looser": {
+          "bar": 0.15,
+          "bar_words": "bar ≥ 0.15",
+          "met": false
+        },
+        "sample": {
+          "days": null,
+          "effective_days": null,
+          "coins": null,
+          "trades": null,
+          "shared_days": null,
+          "books": null,
+          "first_day": "2024-07-27",
+          "last_day": "2026-11-29",
+          "coverage": null,
+          "coins_min": null,
+          "coins_median": null,
+          "coins_max": null,
+          "excluded": null
+        },
+        "sample_line": "Jul 27, 2024 to Nov 29, 2026",
+        "stricter": {
+          "bar": 0.44999999999999996,
+          "bar_words": "bar ≥ 0.45",
+          "met": false
+        },
+        "bar": 0.3,
+        "op": ">="
+      },
+      {
+        "label": "Sharpe a day late",
+        "bar_index": 3,
+        "ref": "late",
+        "measure": "sharpe",
+        "at": {
+          "days_late": 1
+        },
+        "value": -0.14674287327941574,
+        "unit": "ratio",
+        "met": false,
+        "locked": false,
+        "evidence": "measured",
+        "value_words": "−0.15",
+        "interval_words": "−1.45 to 1.13; change from the strategy as it stands −1.36 to 0.04",
+        "sample_words": "Jul 27, 2024 to Nov 29, 2026",
+        "bar_words": "Keel's bar ≥ 0.30",
+        "bar_default_words": "default ≥ 0.30",
+        "interval": {
+          "lo": -1.4471801357965508,
+          "hi": 1.1323784201920697,
+          "level": 0.95,
+          "method": "paired_bootstrap"
+        },
+        "looser": {
+          "bar": 0.15,
+          "bar_words": "bar ≥ 0.15",
+          "met": false
+        },
+        "sample": {
+          "days": null,
+          "effective_days": null,
+          "coins": null,
+          "trades": null,
+          "shared_days": null,
+          "books": null,
+          "first_day": "2024-07-27",
+          "last_day": "2026-11-29",
+          "coverage": null,
+          "coins_min": null,
+          "coins_median": null,
+          "coins_max": null,
+          "excluded": null
+        },
+        "sample_line": "Jul 27, 2024 to Nov 29, 2026",
+        "stricter": {
+          "bar": 0.44999999999999996,
+          "bar_words": "bar ≥ 0.45",
+          "met": false
+        },
+        "bar": 0.3,
+        "op": ">="
+      },
+      {
+        "label": "Sharpe on the top 30 coins",
+        "bar_index": 4,
+        "ref": "top",
+        "measure": "sharpe",
+        "unit": "ratio",
+        "withheld_reason": "Not measured: This study's coins weren't picked by trading volume, so there are no 30 most traded to keep.",
+        "locked": false,
+        "evidence": "not_applicable",
+        "value_words": "not measured",
+        "bar_words": "Keel's bar ≥ 0.30",
+        "bar_default_words": "default ≥ 0.30",
+        "interval": null,
+        "looser": {
+          "bar": 0.15,
+          "bar_words": "bar ≥ 0.15",
+          "met": null
+        },
+        "sample": {
+          "days": null,
+          "effective_days": null,
+          "coins": null,
+          "trades": null,
+          "shared_days": null,
+          "books": null,
+          "first_day": null,
+          "last_day": null,
+          "coverage": null,
+          "coins_min": null,
+          "coins_median": null,
+          "coins_max": null,
+          "excluded": null
+        },
+        "sample_line": null,
+        "stricter": {
+          "bar": 0.44999999999999996,
+          "bar_words": "bar ≥ 0.45",
+          "met": null
+        },
+        "bar": 0.3,
+        "op": ">="
+      }
+    ],
+    "rows_total": 8,
+    "rows_note": "The text lists all 8."
+  },
+  "steps": {
+    "total": 12,
+    "by_status": {
+      "completed": 11,
+      "not_applicable": 1
+    }
+  },
+  "views": {
+    "total": 11
+  },
+  "not_measured": [],
+  "notes": {
+    "notes_total": 0
+  },
+  "card_summary": {
+    "schema": "keel.research.card/2",
+    "kind_label": {
+      "key": "check",
+      "name": "Check a strategy",
+      "short": "Check"
+    },
+    "maker": "your_agent",
+    "maker_words": "by your agent",
+    "state": "completed",
+    "state_words": "Done · Dec 15",
+    "title": "Check of Grid B: Donchian breakout (cross-sectional)",
+    "version": 1,
+    "headline": {
+      "text": "2 of 8 bars met: 5 not met, 1 not measured",
+      "chips": []
+    },
+    "lead": "Meets 2 of 8 bars; 1 not measured; not met: Share of Sharpe after the split and 4 more",
+    "short": {
+      "text": "Meets 2 of 8 bars",
+      "chip": "6 below"
+    },
+    "top5": {
+      "kind": "checks",
+      "rows": [
+        {
+          "label": "Share of Sharpe after the split",
+          "value": -0.6283140974971533,
+          "unit": "ratio",
+          "met": false,
+          "slot": 0,
+          "value_words": "−0.63",
+          "bar_words": "Keel's bar ≥ 0.30",
+          "spark": null
+        },
+        {
+          "label": "Nearby settings as a share of yours",
+          "value": 0.850035217733,
+          "unit": "ratio",
+          "met": true,
+          "slot": 0,
+          "value_words": "0.85 (nearby 0.41 against yours 0.48)",
+          "bar_words": "Keel's bar ≥ 0.40",
+          "spark": null
+        },
+        {
+          "label": "Sharpe at twice the costs",
+          "value": -0.20291962987258136,
+          "unit": "ratio",
+          "met": false,
+          "slot": 0,
+          "value_words": "−0.20",
+          "bar_words": "Keel's bar ≥ 0.30",
+          "spark": null
+        },
+        {
+          "label": "Sharpe a day late",
+          "value": -0.14674287327941574,
+          "unit": "ratio",
+          "met": false,
+          "slot": 0,
+          "value_words": "−0.15",
+          "bar_words": "Keel's bar ≥ 0.30",
+          "spark": null
+        },
+        {
+          "label": "Sharpe on the top 30 coins",
+          "unit": "ratio",
+          "value_words": "not measured",
+          "bar_words": "Keel's bar ≥ 0.30",
+          "spark": null
+        }
+      ],
+      "total": 8
+    },
+    "numbers": [
+      {
+        "label": "Sharpe over the window",
+        "value": 0.48190574665148433,
+        "unit": "ratio",
+        "ref": "base.summary",
+        "measure": "sharpe",
+        "sample": {
+          "days": 856,
+          "first_day": "2024-07-27",
+          "last_day": "2026-11-29"
+        },
+        "value_words": "0.48",
+        "sample_words": "856 days"
+      },
+      {
+        "label": "Sharpe at twice the costs",
+        "value": -0.20291962987258136,
+        "unit": "ratio",
+        "ref": "costs",
+        "measure": "sharpe",
+        "sample": {
+          "days": 856,
+          "first_day": "2024-07-27",
+          "last_day": "2026-11-29"
+        },
+        "value_words": "−0.20",
+        "sample_words": "856 days",
+        "interval_words": "−1.55 to 1.15"
+      },
+      {
+        "label": "Sharpe discounted for versions tried",
+        "value": 0.47162414103710765,
+        "unit": "probability",
+        "ref": "deflated",
+        "measure": "deflated_sharpe",
+        "sample": {
+          "days": 856,
+          "first_day": "2024-07-27",
+          "last_day": "2026-11-29"
+        },
+        "value_words": "0.47 chance the edge is real after 31 versions on the same days, about 3 separate",
+        "sample_words": "856 days"
+      }
+    ],
+    "footing_line": "856 days · 12 coins · 9 bp a fill",
+    "footer": {
+      "subject": "Grid B: Donchian breakout (cross-sectional)",
+      "runs_words": "46 runs"
+    },
+    "thumb": {
+      "family": "Lines",
+      "view_index": 1,
+      "facts": {
+        "enc": "b64",
+        "series": [
+          {
+            "c": 0,
+            "y": "UUOMFAAERhjafkuzxuxrgggpigjokts0t305_004yspoops34899_75wtwut"
+          }
+        ],
+        "zero": 20
+      }
+    }
+  },
+  "page": {
+    "default": 0,
+    "switch": [0, 1, 2],
+    "sections": [
+      {
+        "title": "Costs and timing",
+        "words": "higher costs, trading late and fewer coins",
+        "views": [3, 4, 5, 6]
+      },
+      {
+        "title": "Luck",
+        "words": "a year of paths resampled from its own trades",
+        "views": [7]
+      },
+      {
+        "title": "Later data and settings",
+        "words": "re-picking the settings as you go and up and down markets",
+        "views": [8, 10]
+      },
+      {
+        "title": "Where it came from",
+        "words": "the coins behind the return",
+        "views": [9]
+      }
+    ]
+  },
+  "can_run": true,
+  "can_retry": false,
+  "subjects": {
+    "total": 1
+  },
+  "words": {
+    "method": "Measured with the backtest, costs from none to six times and Sharpe discounted for versions tried."
+  },
+  "locked": [],
+  "tried": {
+    "rule": "level1",
+    "family": {
+      "family": "fam:str_01aaaaaaaaaaaaaaaaaaaaaaaa",
+      "ledger": 25,
+      "backtests": 6,
+      "backtest_configs": 6,
+      "uncounted_configs": 6,
+      "uncounted_runs": 6,
+      "configs": 31,
+      "by": {
+        "person": 7,
+        "keel_grid": 24,
+        "source": 0,
+        "old_rule": 0
+      }
+    },
+    "account": {
+      "configs": 49,
+      "backtests": 24,
+      "backtest_configs": 24,
+      "study_rows": 25,
+      "by": {
+        "person": 25,
+        "keel_grid": 24,
+        "source": 0,
+        "old_rule": 0
+      }
+    },
+    "elsewhere": "unknown",
+    "sentence": "31 configs tried: 7 by you or your agent, 24 by a Keel study's own grid. Across your account: 49 configs tried. Tried elsewhere: unknown."
+  },
+  "base": {
+    "version": 1,
+    "revision": 1,
+    "evidence_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "view": {
+    "kind": "study",
+    "mode": "study",
+    "size": "receipt",
+    "object": "stu_01aaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": "2026-12-15T11:11:37.971Z",
+    "seq": 4,
+    "version": 1
+  },
+  "next_call": {
+    "tool": "keel_research_get",
+    "args": {
+      "study_id": "stu_01aaaaaaaaaaaaaaaaaaaaaaaa",
+      "version": 1,
+      "view": 0
+    },
+    "reason": "The study is done; this reads its first view, the rows behind its headline."
+  },
+  "card_data": {
+    "schema": "keel.research.card-data/2",
+    "note": "cut to a stand-in: the card rides _meta, read by no model"
+  }
+}

@@ -269,7 +269,94 @@
               "precision": "exact",
               "sign": "nonnegative",
               "sample": ["days"],
-              "label": "Turnover a day"
+              "label": "Target turnover a day"
+            },
+            {
+              "name": "turnover_traded",
+              "unit": "fraction",
+              "precision": "exact",
+              "sign": "nonnegative",
+              "sample": ["days"],
+              "label": "Traded turnover a day"
+            },
+            {
+              "name": "sharpe_full",
+              "unit": "ratio",
+              "precision": "exact",
+              "sign": "signed",
+              "sample": ["days"],
+              "label": "Sharpe, whole period"
+            },
+            {
+              "name": "sharpe_after_warmup",
+              "unit": "ratio",
+              "precision": "exact",
+              "sign": "signed",
+              "sample": ["days"],
+              "label": "Sharpe after warm-up"
+            },
+            {
+              "name": "vol_full",
+              "unit": "fraction",
+              "precision": "exact",
+              "sign": "signed",
+              "sample": ["days"],
+              "label": "Volatility, whole period"
+            },
+            {
+              "name": "vol_after_warmup",
+              "unit": "fraction",
+              "precision": "exact",
+              "sign": "signed",
+              "sample": ["days"],
+              "label": "Volatility after warm-up"
+            },
+            {
+              "name": "cagr_full",
+              "unit": "fraction",
+              "precision": "exact",
+              "sign": "signed",
+              "sample": ["days"],
+              "withheld": "below 365 days (03 §0.4)",
+              "label": "CAGR, whole period"
+            },
+            {
+              "name": "cagr_after_warmup",
+              "unit": "fraction",
+              "precision": "exact",
+              "sign": "signed",
+              "sample": ["days"],
+              "withheld": "below 365 days (03 §0.4)",
+              "label": "CAGR after warm-up"
+            },
+            {
+              "name": "days_full",
+              "unit": "count",
+              "precision": "count",
+              "sign": "nonnegative",
+              "label": "Days, whole period"
+            },
+            {
+              "name": "days_after_warmup",
+              "unit": "count",
+              "precision": "count",
+              "sign": "nonnegative",
+              "label": "Days after warm-up"
+            },
+            {
+              "name": "warmup_days",
+              "unit": "count",
+              "precision": "count",
+              "sign": "nonnegative",
+              "label": "Warm-up days"
+            },
+            {
+              "name": "fees_share",
+              "unit": "fraction",
+              "precision": "exact",
+              "sign": "nonnegative",
+              "sample": ["days"],
+              "label": "Fees paid, of starting capital"
             },
             {
               "name": "days",
@@ -319,7 +406,7 @@
               "unit": "ratio",
               "precision": "exact",
               "sign": "signed",
-              "withheld": "when sharpe_before ≤ 0",
+              "withheld": "when the size of sharpe_before is under 0.5",
               "label": "Sharpe after as a share of before"
             }
           ],
@@ -1948,7 +2035,7 @@
             "total_return": "Total return",
             "max_drawdown": "Max drawdown",
             "vol": "Volatility",
-            "turnover": "Turnover a day"
+            "turnover": "Target turnover a day"
           }
         }
       ],
@@ -3203,6 +3290,58 @@
           "keyed": true,
           "about": "forward returns leave out funding (RL-8 M5)",
           "label": "Price only"
+        },
+        {
+          "name": "regime",
+          "type": "regime_ref",
+          "required": false,
+          "default": null,
+          "save_resolved": false,
+          "keyed": true,
+          "about": "a market state (a saved yes/no or regime output): the skill in each state",
+          "label": "Market states it reads",
+          "accepts": ["market_state"]
+        },
+        {
+          "name": "at",
+          "type": "number",
+          "required": false,
+          "default": null,
+          "save_resolved": false,
+          "keyed": true,
+          "about": "a level at which to split a market state that is a level",
+          "label": "Point it reads"
+        },
+        {
+          "name": "tiers",
+          "type": "list[int]",
+          "constraints": {
+            "min": 1,
+            "max": 500
+          },
+          "range": {
+            "hard_limit": "[1, 500]",
+            "note": "hard_limit is the only range the validator rejects; typical_guidance is where values usually sit - a value outside it is valid."
+          },
+          "range_words": "any value from 1 to 500",
+          "length": [1, 4],
+          "distinct": true,
+          "required": false,
+          "default": null,
+          "save_resolved": false,
+          "keyed": true,
+          "about": "where to cut the coins by rank, most traded first: the skill in each group",
+          "label": "Tiers"
+        },
+        {
+          "name": "by_coin",
+          "type": "bool",
+          "required": false,
+          "default": false,
+          "save_resolved": false,
+          "keyed": true,
+          "about": "what each coin adds to the skill",
+          "label": "By coin"
         }
       ],
       "outputs": [
@@ -3260,7 +3399,7 @@
               "unit": "fraction",
               "precision": "exact",
               "sign": "nonnegative",
-              "label": "Coverage"
+              "label": "Share of coin-days scored"
             }
           ],
           "evidence": true
@@ -3290,9 +3429,155 @@
             }
           ],
           "evidence": true
+        },
+        {
+          "name": "ic.groups",
+          "axes": [
+            {
+              "name": "result",
+              "kind": "run",
+              "role": "entity"
+            },
+            {
+              "name": "group",
+              "kind": "group",
+              "role": "category"
+            }
+          ],
+          "measures": [
+            {
+              "name": "ic",
+              "unit": "score",
+              "precision": "exact",
+              "sign": "signed",
+              "interval": {
+                "level": 0.95,
+                "method": "hac_overlap"
+              },
+              "sample": ["days", "effective_days"],
+              "withheld": "below 20 separate periods",
+              "label": "Rank IC"
+            },
+            {
+              "name": "days",
+              "unit": "count",
+              "precision": "count",
+              "sign": "nonnegative",
+              "label": "Days"
+            },
+            {
+              "name": "effective_days",
+              "unit": "count",
+              "precision": "count",
+              "sign": "nonnegative",
+              "label": "Effective days"
+            },
+            {
+              "name": "coins",
+              "unit": "count",
+              "precision": "count",
+              "sign": "nonnegative",
+              "label": "Coins"
+            }
+          ],
+          "evidence": true,
+          "when": "tiers is set"
+        },
+        {
+          "name": "ic.states",
+          "axes": [
+            {
+              "name": "result",
+              "kind": "run",
+              "role": "entity"
+            },
+            {
+              "name": "group",
+              "kind": "group",
+              "role": "category"
+            }
+          ],
+          "measures": [
+            {
+              "name": "ic",
+              "unit": "score",
+              "precision": "exact",
+              "sign": "signed",
+              "interval": {
+                "level": 0.95,
+                "method": "hac_overlap"
+              },
+              "sample": ["days", "effective_days"],
+              "withheld": "below 20 separate periods",
+              "label": "Rank IC"
+            },
+            {
+              "name": "days",
+              "unit": "count",
+              "precision": "count",
+              "sign": "nonnegative",
+              "label": "Days"
+            },
+            {
+              "name": "effective_days",
+              "unit": "count",
+              "precision": "count",
+              "sign": "nonnegative",
+              "label": "Effective days"
+            },
+            {
+              "name": "share_of_days",
+              "unit": "fraction",
+              "precision": "exact",
+              "sign": "nonnegative",
+              "label": "Share of days"
+            }
+          ],
+          "evidence": true,
+          "when": "regime is set"
+        },
+        {
+          "name": "ic.coins",
+          "axes": [
+            {
+              "name": "result",
+              "kind": "run",
+              "role": "entity"
+            },
+            {
+              "name": "coin",
+              "kind": "asset",
+              "role": "entity"
+            }
+          ],
+          "measures": [
+            {
+              "name": "contribution",
+              "unit": "score",
+              "precision": "exact",
+              "sign": "signed",
+              "label": "Contribution"
+            },
+            {
+              "name": "days",
+              "unit": "count",
+              "precision": "count",
+              "sign": "nonnegative",
+              "label": "Days"
+            }
+          ],
+          "evidence": true,
+          "when": "by_coin is set"
         }
       ],
       "runs": [
+        {
+          "kind": "pipeline_values",
+          "count": "1 when regime is set",
+          "per": "reference",
+          "key": "the market state's pipeline-values key on its own footing (reused across studies)",
+          "when": "regime is set"
+        },
         {
           "kind": "analysis",
           "count": "1",
@@ -4103,7 +4388,7 @@
               "unit": "fraction",
               "precision": "exact",
               "sign": "nonnegative",
-              "label": "Coverage"
+              "label": "Share of coins scored that day"
             }
           ],
           "evidence": true
@@ -4137,21 +4422,21 @@
               "unit": "fraction",
               "precision": "exact",
               "sign": "nonnegative",
-              "label": "Lowest coverage"
+              "label": "Lowest daily share of coins scored"
             },
             {
               "name": "coverage_median",
               "unit": "fraction",
               "precision": "exact",
               "sign": "nonnegative",
-              "label": "Median coverage"
+              "label": "Median daily share of coins scored"
             },
             {
               "name": "coverage_mean",
               "unit": "fraction",
               "precision": "exact",
               "sign": "nonnegative",
-              "label": "Mean coverage"
+              "label": "Mean daily share of coins scored"
             },
             {
               "name": "days_excluded",
@@ -4406,6 +4691,27 @@
           "keyed": true,
           "about": "forward returns leave out funding (RL-8 M5)",
           "label": "Price only"
+        },
+        {
+          "name": "horizons",
+          "type": "list[int]",
+          "constraints": {
+            "min": 1,
+            "max": 60
+          },
+          "range": {
+            "hard_limit": "[1, 60]",
+            "note": "hard_limit is the only range the validator rejects; typical_guidance is where values usually sit - a value outside it is valid."
+          },
+          "range_words": "any value from 1 to 60",
+          "length": [1, 12],
+          "distinct": true,
+          "required": false,
+          "default": null,
+          "save_resolved": false,
+          "keyed": true,
+          "about": "more days ahead to measure it at, one row each",
+          "label": "Days ahead"
         }
       ],
       "outputs": [
@@ -4459,6 +4765,63 @@
             }
           ],
           "evidence": true
+        },
+        {
+          "name": "left.horizons",
+          "axes": [
+            {
+              "name": "result",
+              "kind": "run",
+              "role": "entity"
+            },
+            {
+              "name": "horizon",
+              "kind": "horizon",
+              "role": "ordered"
+            }
+          ],
+          "measures": [
+            {
+              "name": "ic_alone",
+              "unit": "score",
+              "precision": "exact",
+              "sign": "signed",
+              "interval": {
+                "level": 0.95,
+                "method": "hac_overlap"
+              },
+              "sample": ["days", "effective_days", "coins", "coverage"],
+              "label": "Rank IC alone"
+            },
+            {
+              "name": "ic_left",
+              "unit": "score",
+              "precision": "exact",
+              "sign": "signed",
+              "interval": {
+                "level": 0.95,
+                "method": "hac_overlap"
+              },
+              "sample": ["days", "effective_days", "coins", "coverage"],
+              "label": "Rank IC left over"
+            },
+            {
+              "name": "days",
+              "unit": "count",
+              "precision": "count",
+              "sign": "nonnegative",
+              "label": "Days"
+            },
+            {
+              "name": "against",
+              "unit": "label",
+              "precision": "label",
+              "sign": "signed",
+              "label": "Against"
+            }
+          ],
+          "evidence": true,
+          "when": "horizons is set"
         }
       ],
       "runs": [
@@ -5793,7 +6156,7 @@
               "unit": "fraction",
               "precision": "exact",
               "sign": "nonnegative",
-              "label": "Turnover a day"
+              "label": "Target turnover a day"
             }
           ],
           "evidence": true
@@ -6410,7 +6773,15 @@
               "precision": "exact",
               "sign": "nonnegative",
               "sample": ["days"],
-              "label": "Turnover a day"
+              "label": "Target turnover a day"
+            },
+            {
+              "name": "turnover_traded",
+              "unit": "fraction",
+              "precision": "exact",
+              "sign": "nonnegative",
+              "sample": ["days"],
+              "label": "Traded turnover a day"
             },
             {
               "name": "total_return",
@@ -6419,6 +6790,14 @@
               "sign": "signed",
               "sample": ["days"],
               "label": "Total return"
+            },
+            {
+              "name": "fees_share",
+              "unit": "fraction",
+              "precision": "exact",
+              "sign": "nonnegative",
+              "sample": ["days"],
+              "label": "Fees paid, of starting capital"
             }
           ],
           "evidence": true,
@@ -6646,6 +7025,16 @@
           "keyed": true,
           "about": "events only; entries take each trade's side",
           "label": "Side"
+        },
+        {
+          "name": "counts",
+          "type": "bool",
+          "required": false,
+          "default": false,
+          "save_resolved": false,
+          "keyed": true,
+          "about": "the events measured, counted by coin and by month",
+          "label": "Counts"
         }
       ],
       "outputs": [
@@ -6763,6 +7152,58 @@
             }
           ],
           "evidence": true
+        },
+        {
+          "name": "after.by_coin",
+          "axes": [
+            {
+              "name": "result",
+              "kind": "run",
+              "role": "entity"
+            },
+            {
+              "name": "coin",
+              "kind": "asset",
+              "role": "entity"
+            }
+          ],
+          "measures": [
+            {
+              "name": "events",
+              "unit": "count",
+              "precision": "count",
+              "sign": "nonnegative",
+              "label": "Events"
+            }
+          ],
+          "evidence": true,
+          "when": "counts is set"
+        },
+        {
+          "name": "after.by_month",
+          "axes": [
+            {
+              "name": "result",
+              "kind": "run",
+              "role": "entity"
+            },
+            {
+              "name": "time",
+              "kind": "time",
+              "role": "ordered"
+            }
+          ],
+          "measures": [
+            {
+              "name": "events",
+              "unit": "count",
+              "precision": "count",
+              "sign": "nonnegative",
+              "label": "Events"
+            }
+          ],
+          "evidence": true,
+          "when": "counts is set"
         }
       ],
       "runs": [

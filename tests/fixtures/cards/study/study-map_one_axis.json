@@ -352,7 +352,8 @@
           "family": "Curve",
           "view_index": 0
         }
-      }
+      },
+      "level1": true
     },
     "ui": {
       "resourceUri": "ui://keel/cards/study.html"
@@ -360,7 +361,7 @@
   },
   "content": [
     {
-      "text": "card: where the host draws Keel cards, the user sees what follows as a card carrying its name, links and ids, so a reply can call it by name; the ids and links here serve tool calls and hosts without cards.\n\nMap a strategy's settings · Lookback map of Momentum rotation v3 · version 1 · Done · Oct 29\nDays Mar 23, 2025 to Oct 29, 2026, split Apr 17, 2026 · 6 coins: chosen by hand · costs 9 bp a fill · data as of Oct 29, 2026\nIn short:\n- Nearby settings as a share of yours: not measured, no interval (your setting's Sharpe is not positive, so a share of it has no meaning); Mar 23, 2025 to Oct 28, 2026\n- Rank among nearby settings: 1 of 3, no interval; Mar 23, 2025 to Oct 28, 2026\n- Rank agreement before and after the split: not measured, no interval (No range shown: these numbers use the same days); Mar 23, 2025 to Oct 28, 2026\nRuns: 0 runs, 0 reused, none failed\nCharts (4): Lookback · Before vs after the split · Every setting · The selected setting and its neighbours. keel_research_get(study_id=\"stu_000006\", view=0) reads the numbers behind any of them.\nMeasured with nearby settings and before and after the split.\nMomentum rotation v3 has a newer version, v4. Plan it: keel_research_plan(study_id=\"stu_000006\", source=\"Study(\\n    title=\\\"Lookback map of Momentum rotation v3\\\",\\n)\\n\\nSubjects(\\n    v3=Strategy(\\\"str_momrotpro00000000000000000@4\\\"),\\n)\\n\\nRun(\\n    days=Days(\\\"2025-03-23\\\", \\\"2026-10-29\\\"),\\n    split=Split(\\\"2026-04-17\\\"),\\n    coins=Coins([\\\"BTC\\\", \\\"ETH\\\", \\\"SOL\\\", \\\"HYPE\\\", \\\"XRP\\\", \\\"DOGE\\\"], chosen=ByHand()),\\n    costs=Costs(fee=0.00045, slippage=0.00045),\\n    data=Data(\\\"snap_6c1f0e8a2b9d4f37\\\"),\\n)\\n\\nSteps(\\n    map=SettingsGrid(axes=[SettingAxis(\\\"step[2].period\\\", [5, 10, 20], name=\\\"lookback\\\")]),\\n    split=SplitCompare(grid=\\\"map\\\"),\\n    nearby=Neighbours(grid=\\\"map\\\"),\\n)\\n\\nViews(\\n    Page(default=\\\"Lookback\\\", switch=[\\\"Lookback\\\", \\\"Before vs after the split\\\", \\\"Every setting\\\"]),\\n    Curve(\\\"Lookback\\\", of=\\\"map\\\", x=Axis(\\\"lookback\\\"), y=Raw(Control(\\\"measure\\\", \\\"sharpe\\\", options=[\\\"sharpe\\\", \\\"cagr\\\", \\\"max_drawdown\\\"])), marks=[Ring(Yours())]),\\n    Scatter(\\\"Before vs after the split\\\", of=\\\"split\\\", x=Raw(\\\"sharpe_before\\\"), y=Raw(\\\"sharpe_after\\\")),\\n    Distribution(\\\"Every setting\\\", of=\\\"map\\\", x=Raw(\\\"sharpe\\\")),\\n    Bars(\\\"The selected setting and its neighbours\\\", of=\\\"nearby\\\", x=Axis(\\\"lookback\\\"), y=Raw(\\\"sharpe\\\")),\\n)\\n\", base={\"version\": 1, \"revision\": 1, \"evidence_hash\": \"08393f8546af57ecf0cfaca649ada9d481cffc26cfa210adeb1a35b7567b77c3\"})\nView in Keel: https://app.usekeel.io/research/stu_000006",
+      "text": "Map a strategy's settings · Lookback map of Momentum rotation v3 · version 1 · Done · Oct 29\nDays Mar 23, 2025 to Oct 28, 2026, split Apr 17, 2026; the end, Oct 29, 2026, is not included · 6 coins: chosen by hand · costs 9 bp a fill (fee 4.5 bp, slippage 4.5 bp) · data as of Oct 28, 2026\nIn short:\n- Nearby settings as a share of yours: not measured, no interval (your setting's Sharpe is not positive, so a share of it has no meaning); Mar 23, 2025 to Oct 28, 2026\n- Rank among nearby settings: 1 of 3, no interval; Mar 23, 2025 to Oct 28, 2026\n- Rank agreement before and after the split: not measured, no interval (No range shown: these numbers use the same days); Mar 23, 2025 to Oct 28, 2026\nRuns: 0 runs, 0 reused, none failed\nTried: Across your account: 0 versions tried.\nCharts (4); keel_research_get(study_id=\"stu_000006\", view=0) reads the numbers behind one (its index as view):\n- 0 Lookback\n- 1 Before vs after the split\n- 2 Every setting\n- 3 The selected setting and its neighbours\nMeasured with nearby settings and before and after the split.\nMomentum rotation v3 has a newer version, v4. Plan it: keel_research_plan(study_id=\"stu_000006\", source=\"Study(\\n    title=\\\"Lookback map of Momentum rotation v3\\\",\\n)\\n\\nSubjects(\\n    v3=Strategy(\\\"str_momrotpro00000000000000000@4\\\"),\\n)\\n\\nRun(\\n    days=Days(\\\"2025-03-23\\\", \\\"2026-10-29\\\"),\\n    split=Split(\\\"2026-04-17\\\"),\\n    coins=Coins([\\\"BTC\\\", \\\"ETH\\\", \\\"SOL\\\", \\\"HYPE\\\", \\\"XRP\\\", \\\"DOGE\\\"], chosen=ByHand()),\\n    costs=Costs(fee=0.00045, slippage=0.00045),\\n    data=Data(\\\"snap_6c1f0e8a2b9d4f37\\\"),\\n)\\n\\nSteps(\\n    map=SettingsGrid(axes=[SettingAxis(\\\"step[2].period\\\", [5, 10, 20], name=\\\"lookback\\\")]),\\n    split=SplitCompare(grid=\\\"map\\\"),\\n    nearby=Neighbours(grid=\\\"map\\\"),\\n)\\n\\nViews(\\n    Page(default=\\\"Lookback\\\", switch=[\\\"Lookback\\\", \\\"Before vs after the split\\\", \\\"Every setting\\\"]),\\n    Curve(\\\"Lookback\\\", of=\\\"map\\\", x=Axis(\\\"lookback\\\"), y=Raw(Control(\\\"measure\\\", \\\"sharpe\\\", options=[\\\"sharpe\\\", \\\"cagr\\\", \\\"max_drawdown\\\"])), marks=[Ring(Yours())]),\\n    Scatter(\\\"Before vs after the split\\\", of=\\\"split\\\", x=Raw(\\\"sharpe_before\\\"), y=Raw(\\\"sharpe_after\\\")),\\n    Distribution(\\\"Every setting\\\", of=\\\"map\\\", x=Raw(\\\"sharpe\\\")),\\n    Bars(\\\"The selected setting and its neighbours\\\", of=\\\"nearby\\\", x=Axis(\\\"lookback\\\"), y=Raw(\\\"sharpe\\\")),\\n)\\n\", base={\"version\": 1, \"revision\": 1, \"evidence_hash\": \"08393f8546af57ecf0cfaca649ada9d481cffc26cfa210adeb1a35b7567b77c3\"})\nView in Keel: https://app.usekeel.io/research/stu_000006",
       "type": "text"
     }
   ],
@@ -446,7 +447,7 @@
         "units": [
           {
             "limit": 400,
-            "resets_at": "2026-12-22",
+            "resets_at": "2027-01-16",
             "unit": "research_studies",
             "used": 0
           }
@@ -479,7 +480,7 @@
       },
       "costs_words": "9 bp a fill (fee 4.5 bp, slippage 4.5 bp)",
       "data": "snap_6c1f0e8a2b9d4f37",
-      "data_words": "Data as of Oct 29, 2026",
+      "data_words": "Data as of Oct 28, 2026",
       "days": {
         "end": "2026-10-29",
         "start": "2025-03-23"
@@ -496,6 +497,15 @@
       "app": "https://app.usekeel.io/research/stu_000006"
     },
     "locked": [],
+    "next_call": {
+      "args": {
+        "study_id": "stu_000006",
+        "version": 1,
+        "view": 0
+      },
+      "reason": "The study is done; this reads its first view, the rows behind its headline. Its views: 0 Lookback; 1 Before vs after the split; 2 Every setting; 3 The selected setting and its neighbours. Read any with view=N.",
+      "tool": "keel_research_get"
+    },
     "not_measured": [],
     "notes": {
       "notes_total": 0
@@ -558,6 +568,23 @@
     "subjects": {
       "total": 1
     },
+    "tried": {
+      "account": {
+        "backtest_configs": 0,
+        "backtests": 0,
+        "by": {
+          "keel_grid": 0,
+          "old_rule": 0,
+          "person": 0,
+          "source": 0
+        },
+        "configs": 0,
+        "study_rows": 0
+      },
+      "elsewhere": "unknown",
+      "rule": "level1",
+      "sentence": "Across your account: 0 versions tried."
+    },
     "url_line": "View in Keel: https://app.usekeel.io/research/stu_000006",
     "view": {
       "at": "2026-11-17T00:00:10.000Z",
@@ -569,6 +596,24 @@
       "version": 1
     },
     "views": {
+      "rows": [
+        {
+          "index": 0,
+          "title": "Lookback"
+        },
+        {
+          "index": 1,
+          "title": "Before vs after the split"
+        },
+        {
+          "index": 2,
+          "title": "Every setting"
+        },
+        {
+          "index": 3,
+          "title": "The selected setting and its neighbours"
+        }
+      ],
       "total": 4
     },
     "words": {

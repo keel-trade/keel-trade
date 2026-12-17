@@ -18,7 +18,8 @@ units").
 
 - **Raw values first.** Store what a trader reads: `ROC(period=7)` is a
   % change, funding through `Scale(by=8760, unit="rate_per_year")` is % a year.
-- **Rank across coins only when asked.** `CrossSectionalZScore()` is a
+- **A rank across coins replaces each coin's own value** with where it stands
+  among the others. `CrossSectionalZScore()` is a
   rank-normal score (z = Φ⁻¹(rank/(N+1)), about ±1.85 at 30 coins) and
   `RankTransform(pct=True)` a 0–1 rank. A z-score output's `Column` label names
   the value then the scale, e.g.
@@ -33,6 +34,8 @@ units").
   a cap: a larger number only adds coins with no recent data). Coins the user names are
   `Universe(mode="manual", symbols=["BTC", "ETH"], market="perp")`. A
   `top_volume` universe resolves when the screen runs.
+- **One to three outputs.** A screen declares one to three outputs in
+  `Outputs(slots=[...])`; more is refused (`OUTPUTS_TOO_MANY`).
 - **"Coins where X is below / above N"** is one stored output, X, and a view
   filter: `filter=Rule(Raw("x") < 0.0)`. It is never a second, mask output.
 - **Context in the view.** `price` is a general series the view can show

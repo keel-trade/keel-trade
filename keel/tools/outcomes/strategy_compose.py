@@ -23,6 +23,7 @@ Do NOT use to run a backtest — call `keel_backtest_run`.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +52,29 @@ from ._plan_fit import NARROW_PARAM, apply_narrow_recovery, narrowed_fields
 
 #: This tool's `present` default, as its parameter description states it.
 PRESENT_DEFAULT = "`receipt` for a dry run, `view` for a save"
+
+#: `refresh_universe` (hip3-markets S06 §5.5.1, §5.6): the save resolves the
+#: strategy's Universe again from its declaration. Served on every profile;
+#: the CLI's `--refresh-universe` comes from this schema.
+REFRESH_UNIVERSE_PARAM: dict[str, Any] = {
+    "type": "boolean",
+    "default": False,
+    "description": (
+        "Resolve this strategy's Universe again on this save, from its declaration. "
+        "It can change every market in it, for example to accept markets a basket "
+        "dropped when it was saved."
+    ),
+}
+
+#: What a dry run asked to refresh says: it resolves nothing again.
+REFRESH_DRY_RUN_NOTE = "A dry run does not resolve again; the save with refresh_universe=true will."
+
+#: A save sent with `refresh_universe` whose response does not say it resolved
+#: again (a keel-api that ignores the field, or one mid-roll): never silent.
+REFRESH_NOT_APPLIED = (
+    "Keel did not resolve the universe again, so the strategy keeps the list it had. "
+    "Any other change in this save was saved as usual."
+)
 
 
 def _retry_args(args: dict, source: str) -> dict[str, Any]:
@@ -266,6 +290,9 @@ def _try_local_validate(
             "errors": result.get("errors", []) or [],
             "lock": lock,
             "units": result.get("units") or [],
+            # Lane P's verdict (Q-9653): why a file with outputs is a screen and not a signal. Read by
+            # `saved_as_fields` only; never copied into the answer's `validation` block.
+            "signal_shortfall": result.get("signal_shortfall"),
             "info": (result.get("info") or [])
             + [
                 issue
@@ -275,6 +302,159 @@ def _try_local_validate(
         }
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "warnings": [], "errors": [str(e)]}
+
+
+#: K3: a component name as a validation issue writes it, quoted (``'RegimeGate'``) or in backticks.
+_NAMED_COMPONENT = re.compile(r"['`]([A-Z][A-Za-z0-9_]*)['`]")
+#: K3: the reason the failed dry run's next call gives.
+FAILED_READ_REASON = (
+    "The full contracts of the components these errors name; each error's own line is its fix."
+)
+
+
+def failed_dry_run_reads(errors: list[Any]) -> dict[str, Any]:
+    """K3 (L2-72), level 1 on only: a dry run that failed carries ``contracts``, the one-line contract of every
+    component its errors name (in → out, branch types, required parameters; ``components_help.one_line_contract``),
+    and ``next_call``, the batch read of those components' full contracts. After 11 type-flow failures in level 2,
+    7 were followed by 1 to 3 contract reads before the next write: the read the agent skipped comes back where it
+    failed (the stateless form of "a component used with no contract read"). Names come from each error's own words,
+    kept only when the bundled registry holds them, in order, at most the batch read's ten. Empty when off, when
+    nothing failed or when no error names a component."""
+    from ._toolsets import level1_on
+
+    if not errors or not level1_on():
+        return {}
+    from keel.data.registry import get_component_detail
+
+    from .components_detail_batch import MAX_NAMES
+    from .components_help import one_line_contract
+
+    names: list[str] = []
+    contracts: list[str] = []
+    for issue in errors:
+        if not isinstance(issue, dict):
+            continue
+        words = " ".join(
+            str(issue.get(k) or "") for k in ("message", "suggestion", "detail", "component")
+        )
+        for name in _NAMED_COMPONENT.findall(words) + (
+            [str(issue["component"])] if isinstance(issue.get("component"), str) else []
+        ):
+            if name in names or len(names) >= MAX_NAMES:
+                continue
+            try:
+                detail = get_component_detail(name)
+            except KeyError:
+                continue
+            names.append(name)
+            line = one_line_contract(detail)
+            if issue.get("code") in _PARAM_CODES:
+                forms = param_forms(detail)
+                if forms:
+                    line += " · " + forms
+            contracts.append(line)
+    if not names:
+        return {}
+    return {
+        "contracts": contracts,
+        "next_call": {
+            "tool": "keel_components_get_many",
+            "args": {"names": names},
+            "reason": FAILED_READ_REASON,
+        },
+    }
+
+
+#: The parameter refusals whose fix needs the parameter's form, not only its name (Q-9734).
+_PARAM_CODES = frozenset({"UNKNOWN_PARAM", "PARAM_TYPE_MISMATCH"})
+
+
+def param_forms(detail: dict[str, Any]) -> str:
+    """Q-9734 (J08 Sonnet: ``UNKNOWN_PARAM`` said "use one of: ['window']", the next try was ``window=7``, refused
+    again as an int): each strategy-tier parameter of a component with its type and, when it has a default, that
+    default written as a value (``window: str, e.g. window='7d'``), from the bundled contract. Empty when it has
+    none."""
+    out = []
+    for param in detail.get("parameters") or ():
+        if not isinstance(param, dict) or param.get("tier", "strategy") != "strategy":
+            continue
+        name, kind, default = param.get("name"), param.get("type"), param.get("default")
+        if not name:
+            continue
+        text = f"{name}: {kind}" if kind else str(name)
+        if default is not None:
+            text += f", e.g. {name}={default!r}"
+        out.append(text)
+    return "; ".join(out)
+
+
+#: K6: a top-level declaration, at the start of a line (a declaration is written once, above the Pipeline).
+_DECLARED = re.compile(r"^\s*(Execution|Outputs)\s*\(", re.M)
+#: K6 (L2-75): what each absent declaration means, in one line each.
+NO_EXECUTION_LINE = (
+    "No Execution(...): this trades every bar, and execution.* settings (rebalance, buffer) need an "
+    "Execution(...) line above the Pipeline."
+)
+NO_OUTPUTS_LINE = (
+    'No Outputs(...): a study cannot read this file\'s own signal; to study it, add Outputs(slots=["<slot>"], '
+    'roles={"<slot>": "signal"}) and Store the signal in that slot.'
+)
+
+
+def absent_declarations(source: str | None) -> dict[str, Any]:
+    """K6 (L2-75), level 1 on only: ``declarations_absent``, when the file declares neither ``Execution`` nor
+    ``Outputs``: it trades every bar and ``execution.*`` settings need an ``Execution`` line (J08 Opus and Haiku then
+    had ``set execution.*`` refused), and a study cannot read its own signal without ``Outputs`` (J04 Opus, twice,
+    studied Keel's 7- and 28-day momentum in place of the person's 20-day). A strategy (``Execution``) or a screen or
+    signal file (``Outputs``) carries nothing, so an ordinary dry run is today's; the study refusal names the
+    ``Outputs`` line for a strategy studied as a signal. Empty when off."""
+    from ._toolsets import level1_on
+
+    if not isinstance(source, str) or not level1_on() or _DECLARED.search(source):
+        return {}
+    return {"declarations_absent": [NO_EXECUTION_LINE, NO_OUTPUTS_LINE]}
+
+
+#: Q-9757 (stand-in analysis F5): what a clean dry run's next call does, as facts, for the surface. FR4-S (BATCH-11):
+#: no backtest-cost clause; agents read "one of the plan's backtests" as spending the person's allowance and stopped
+#: to ask, and the allowance is already ``keel_account_status``'s and the plan limit answer's.
+DRY_RUN_NOTE_NEW_CLI = "Compiled; nothing saved. The same command without --dry-run saves it as version 1 of a new strategy."
+DRY_RUN_NOTE_NEW_MCP = "Compiled; nothing saved. The same call with dry_run=false saves it as version 1 of a new strategy."
+DRY_RUN_NOTE_NEXT_CLI = (
+    "Compiled; nothing saved. The same command without --dry-run saves it as the next version of "
+    "{strategy_id}, and its earlier versions stay in its history."
+)
+DRY_RUN_NOTE_NEXT_MCP = (
+    "Compiled; nothing saved. The same call with dry_run=false saves it as the next version of "
+    "{strategy_id}, and its earlier versions stay in its history."
+)
+
+
+def dry_run_note(body: dict[str, Any], strategy_id: str | None) -> dict[str, Any]:
+    """Q-9757, level 1 on only: ``dry_run_note`` on a dry run that validated with no error and compiled, saying what
+    the same source does when saved (a new strategy's version 1, or the next version of ``strategy_id``). The stand-in
+    stops (QD-103) were a fork between "nearest version known" and "building it is small"; this is the second half, as
+    facts. No cost clause (FR4-S, BATCH-11). Empty when off, when the validation found an error, or when the compile
+    refused."""
+    from ._toolsets import level1_on
+
+    validation = body.get("validation") or {}
+    if (
+        not level1_on()
+        or body.get("compiled") is not True
+        or not validation.get("ok")
+        or validation.get("errors")
+    ):
+        return {}
+    from ._surface_hints import usage_hint
+
+    if strategy_id:
+        words = usage_hint(DRY_RUN_NOTE_NEXT_CLI, DRY_RUN_NOTE_NEXT_MCP).format(
+            strategy_id=strategy_id
+        )
+    else:
+        words = usage_hint(DRY_RUN_NOTE_NEW_CLI, DRY_RUN_NOTE_NEW_MCP)
+    return {"dry_run_note": words}
 
 
 def _error_codes(errors: list[Any]) -> list[str] | None:
@@ -394,17 +574,23 @@ def _universe_block(source: str, *, as_stored: bool) -> dict[str, Any] | None:
     typed symbols and a criteria mode reports that the save resolves it.
     Never raises — a source the parser rejects has no universe to report,
     and the validation block already carries that verdict.
+
+    The count is the LISTED list (hip3-markets S01 §5.9's caller-role table:
+    counts read ``listed_universe_symbols``): a local tool has no org, so it
+    never applies the member rule, and the platform's answer is authoritative
+    (S00 §3.10). With no builder dex active that is exactly the members list,
+    so the block is HEAD's.
     """
     try:
         from pipeline_engine.dsl.parser import parse_strategy
-        from pipeline_engine.universe_symbols import effective_universe_symbols
+        from pipeline_engine.universe_symbols import listed_universe_symbols
 
         u = parse_strategy(source).universe
     except Exception:  # noqa: BLE001 — feedback, never a gate
         return None
     if u is None:
         return None
-    symbols = effective_universe_symbols(u)
+    symbols = listed_universe_symbols(u)
     if u.resolved is not None:
         how = "resolved"
     elif symbols is not None:
@@ -419,11 +605,27 @@ def _universe_block(source: str, *, as_stored: bool) -> dict[str, Any] | None:
         "resolved_count": len(symbols) if symbols is not None else None,
         "resolved_preview": list(symbols[:8]) if symbols else [],
     }
+    classes = _declared_classes(u)
+    if classes is not None:
+        # The classes the ranking draws from (hip3-markets S06 §5.5.1), only
+        # when the declaration names a valid set other than crypto: every
+        # universe without one reports HEAD's block.
+        block["asset_classes"] = list(classes)
+    # The universe-picks fields (design §3.2), AS DECLARED, only when declared:
+    # a reader that hid `all` would show a universe with no size at all.
+    for key in ("picks", "all", "top_fraction", "min_history", "exclude_tags"):
+        value = getattr(u, key, None)
+        if value is not None:
+            block[key] = value
     if how == "unresolved":
         block["note"] = (
             "No resolved list yet: the save resolves this universe server-side "
             "(a dry run does not save)."
         )
+        if u.mode == "top_volume":
+            # 3C-30 (J03, W12): the rule, not only that a save resolves it. The list is the save's pick day's, held
+            # for every day of every backtest of the version (a run's conditions name that pick day).
+            block["note"] += " " + TOP_VOLUME_PICK_RULE
     elif how == "manual_basket":
         block["note"] = (
             "A manual basket holds its `symbols` (minus exclusions, plus "
@@ -433,21 +635,122 @@ def _universe_block(source: str, *, as_stored: bool) -> dict[str, Any] | None:
     return block
 
 
-def _names_symbols(source: str) -> bool:
-    """Whether the source's Universe names symbols the server must classify
-    (a manual basket, or inclusions) and carries no resolved list yet."""
+#: 3C-30: when a ranked universe's markets are picked, and for how long they are held.
+TOP_VOLUME_PICK_RULE = (
+    "The save picks the markets by volume as of the day it saves, and every backtest of this version holds that one "
+    "list for its whole window, whatever its dates; a market without data at a run's start joins when its data "
+    "begins. Each run's conditions name the pick day."
+)
+
+
+def _declared_classes(u: Any) -> tuple[str, ...] | None:
+    """A Universe's VALID declared classes other than crypto alone, else None
+    (absent, crypto alone, or a value the validator reports as invalid)."""
+    from pipeline_engine.dsl.spec import asset_classes_or_invalid
+
+    classes = asset_classes_or_invalid(getattr(u, "asset_classes", None))
+    return classes if isinstance(classes, tuple) else None
+
+
+def _needs_server_resolve(source: str) -> bool:
+    """Whether the dry run must ask the server's resolver: the source's
+    Universe carries no resolved list yet and either names symbols the server
+    must classify (a manual basket, or inclusions) or declares asset classes,
+    whose pool only the server can rank (hip3-markets S06 §5.5.1). A universe
+    with no class and no named symbol needs no call, as before.
+
+    Q-9505: with ``KEEL_UNIVERSE_PICKS`` on, a flat ranked universe
+    (``top_n``) resolves too, so the preview states how many markets the save
+    will hold (``top_n=200`` is 179 while the venue lists 179) instead of the
+    declared count. A declaration whose DECLARED size is already past the cap
+    is not sent: the validator refuses it in this dry run, as the save does."""
     try:
         from pipeline_engine.dsl.parser import parse_strategy
+        from pipeline_engine.dsl.spec import universe_over_cap
 
         u = parse_strategy(source).universe
     except Exception:  # noqa: BLE001 — the validation block carries a parse failure
         return False
     if u is None or u.resolved:
         return False
-    return bool((u.mode == "manual" and u.symbols) or u.inclusions)
+    if universe_over_cap(u) is not None:
+        return False
+    return bool(
+        (u.mode == "manual" and u.symbols)
+        or u.inclusions
+        or _declared_classes(u)
+        or _uses_pick_model(u)
+        or (_picks_on() and u.mode == "top_volume" and u.top_n is not None)
+    )
 
 
-def _dry_run_universe_block(source: str, ctx: ToolContext) -> dict[str, Any] | None:
+def _uses_pick_model(u: Any) -> bool:
+    """Whether the declaration uses the universe-picks model (design §3.2):
+    ``picks``, ``all``, ``top_fraction``, ``min_history`` or ``exclude_tags``.
+    Such a universe's pool and counts only the server can give, so the dry run
+    resolves it as the save will. False for every declaration written before
+    the fields existed, which keeps HEAD's dry run for them."""
+    from pipeline_engine.dsl.spec import uses_pick_fields
+
+    return bool(uses_pick_fields(u) or getattr(u, "exclude_tags", None))
+
+
+#: The server refusals a dry run re-raises: the save would be refused with
+#: the same code and sentence, so the preview says so instead of a static
+#: block. `ASSET_CLASS_UNAVAILABLE` (no market listed in a declared class) and
+#: `BUILDER_DEX_NOT_AVAILABLE` (a class Keel does not offer this account) are
+#: members of the resolver's nothing-tradeable family (S01 §5.8, S00 §3.1).
+_DRY_RUN_REFUSALS = frozenset(
+    {
+        "UNIVERSE_NOTHING_TRADEABLE",
+        "ASSET_CLASS_UNAVAILABLE",
+        "BUILDER_DEX_NOT_AVAILABLE",
+        # KEEL_UNIVERSE_PICKS off on the server (Q-9335, review N4): the dry run
+        # says the save's one sentence instead of a clean "unresolved preview".
+        "UNIVERSE_PICKS_NOT_AVAILABLE",
+        # The platform cap on a size known only once resolved (`all`,
+        # `top_fraction`, inclusions; Q-9494): the save refuses it with this
+        # code and sentence, so a dry run that resolved it does too (Q-9505).
+        # Until 2026-12-10 it fell to the unresolved preview and the dry run
+        # said "valid" for a universe its save refused.
+        "UNIVERSE_TOO_LARGE",
+    }
+)
+
+
+def _named_additions_prior(source: str, ctx: ToolContext, strategy_id: str | None) -> str | None:
+    """The saved source to preview an edit against (Q-9334, G8), or None.
+
+    Only while KEEL_UNIVERSE_PICKS is on, only for an edit (``strategy_id``),
+    and only when the source's ranked universe names an inclusion the saved
+    one does not: then the save may keep the saved ranking and add the named
+    markets, and the dry run must preview exactly that (exist F-04: it showed
+    the carried list while the save stored it plus the named). Every other
+    dry run is unchanged and makes no extra read."""
+    if not strategy_id or not _picks_on():
+        return None
+    try:
+        from pipeline_engine.dsl.parser import parse_strategy
+
+        u = parse_strategy(source).universe
+    except Exception:  # noqa: BLE001 — the validation block carries a parse failure
+        return None
+    if u is None or u.mode not in ("top_volume", "category") or not u.inclusions:
+        return None
+    head, _sequence = _head_source(ctx.get_client(), strategy_id)
+    if head is None:
+        return None
+    try:
+        saved = parse_strategy(head).universe
+    except Exception:  # noqa: BLE001 — a HEAD that does not parse previews as before
+        return None
+    saved_inclusions = set((saved.inclusions or []) if saved is not None else [])
+    return head if set(u.inclusions) - saved_inclusions else None
+
+
+def _dry_run_universe_block(
+    source: str, ctx: ToolContext, strategy_id: str | None = None
+) -> dict[str, Any] | None:
     """The dry run's universe block, resolved the way the save will resolve it.
 
     Q-2283 (spec 03 U2/U5): when the Universe names symbols (a manual basket
@@ -456,21 +759,30 @@ def _dry_run_universe_block(source: str, ctx: ToolContext) -> dict[str, Any] | N
     save and a refused backtest. A basket with nothing tradeable raises the
     server's `UNIVERSE_NOTHING_TRADEABLE` refusal from this call. A criteria
     universe that names nothing is selected from the venue's own listings, so
-    the save's resolution is enough and the block stays the static preview.
+    the save's resolution is enough and the block stays the static preview —
+    unless it declares asset classes (hip3-markets S06 §5.5.1): then the dry
+    run resolves too, and the block carries `asset_classes` and the server's
+    `class_counts` (how many markets each class got), so a mixed universe's
+    split is seen before it is saved. A class refusal
+    (`ASSET_CLASS_UNAVAILABLE`, `BUILDER_DEX_NOT_AVAILABLE`) is raised like
+    the nothing-tradeable one: the save would be refused the same way.
 
     The resolve goes through the CALLER's client (a hosted call carries the
     user's credentials). Any other failure leaves the static preview with
     `resolve_error` saying the preview could not resolve — the save resolves
     authoritatively either way; nothing is silently presented as resolved.
     """
-    if not _names_symbols(source):
+    prior = _named_additions_prior(source, ctx, strategy_id)
+    if prior is None and not _needs_server_resolve(source):
         return _universe_block(source, as_stored=False)
     from keel.tools.local import universe_resolve
 
     try:
-        resolution = universe_resolve(source, client=ctx.get_client())
+        resolution = universe_resolve(
+            source, client=ctx.get_client(), **({"prior_source": prior} if prior else {})
+        )
     except ValidationError as e:
-        if getattr(e, "error_code", None) == "UNIVERSE_NOTHING_TRADEABLE":
+        if getattr(e, "error_code", None) in _DRY_RUN_REFUSALS:
             raise
         return _unresolved_preview(source, str(e))
     except KeelError:
@@ -485,7 +797,99 @@ def _dry_run_universe_block(source: str, ctx: ToolContext) -> dict[str, Any] | N
     if resolution.get("resolution_note"):
         block["note"] = resolution["resolution_note"]
         block["dropped"] = list(resolution.get("dropped") or [])
+        _add_bare_name_suggestions(block, ctx)
+    if resolution.get("class_counts") is not None:
+        block["class_counts"] = dict(resolution["class_counts"])
+    written = resolution.get("top_n_written_down")
+    if isinstance(written, dict) and _picks_on():
+        # Q-9505: the save writes a top_n the venue cannot supply down to the
+        # supply (U-02); the preview says so, with the count it will hold.
+        block["top_n_written_down"] = dict(written)
+        said = (
+            f"The venue lists {written.get('achievable')} of the {written.get('requested')} "
+            f"markets asked for, so the save holds {written.get('achievable')} and sets top_n "
+            "to match."
+        )
+        block["note"] = f"{block['note']} {said}" if block.get("note") else said
+    # universe-picks design §4.5: the one renderer's words and the per-pick
+    # counts, the server's verbatim, so the card, the chat and the CLI say the
+    # same thing; an older server omits them. `kept_ranking` (G8, Q-9334): the
+    # preview kept the saved ranking and added the named markets.
+    for key in ("label", "running_text", "pick_counts", "total", "kept_ranking"):
+        if resolution.get(key) is not None:
+            block[key] = resolution[key]
     return block
+
+
+def _add_bare_name_suggestions(block: dict[str, Any], ctx: ToolContext) -> None:
+    """A did-you-mean for every dropped BARE name the server's note left bare
+    (chat M7): ``NVDA`` is listed as ``xyz:NVDA``, ``GOLD`` as ``xyz:GOLD``.
+
+    The server's own suggestion rides its note: since L1-56 (Q-10383) a basket
+    of bare names, resolved in HEAD's scope, has its unhinted unknowns
+    classified again in the org's builder scope, so the note says
+    "did you mean xyz:NVDA?" itself. A keel-api from before that change says
+    only "not a Hyperliquid perp symbol Keel recognizes"; for it, this reads the markets
+    Keel trades once through the caller's client and matches each bare name
+    by ticker, display name or keyword, exactly one match per name; nothing
+    is guessed. A note that carries a did-you-mean anywhere proves the server
+    classified with the builder vocabulary (one scoped call covers every name),
+    so such a note is left alone whole. ``did_you_mean`` maps the typed name to
+    its listed symbol, and the note gains one sentence. Advisory: any failure
+    leaves the block as it was.
+    """
+    if not _picks_on():
+        # KEEL_UNIVERSE_PICKS off (Q-9335): main's dry run and save, with no
+        # extra instruments read.
+        return
+    bare = [d for d in block.get("dropped") or [] if isinstance(d, str) and ":" not in d]
+    note = str(block.get("note") or "")
+    if not bare or "did you mean" in note:
+        return
+    try:
+        rows = ctx.get_client().get(
+            "/v1/universe/instruments",
+            market="perp",
+            include_unclassified="true",
+            asset_classes=",".join(_asset_classes()),
+        )
+    except Exception:  # noqa: BLE001 — a hint, never a gate
+        return
+    if not isinstance(rows, list):
+        return
+    found: dict[str, str] = {}
+    for name in bare:
+        matches = sorted({r["symbol"] for r in rows if _row_names(r, name)})
+        if len(matches) == 1:
+            found[name] = matches[0]
+    if not found:
+        return
+    block["did_you_mean"] = found
+    block["note"] = note.rstrip(".") + ". " + _did_you_mean_sentence(found)
+
+
+def _asset_classes() -> tuple[str, ...]:
+    from pipeline_engine.dsl.spec import ASSET_CLASSES
+
+    return ASSET_CLASSES
+
+
+def _row_names(row: Any, name: str) -> bool:
+    """Whether an instruments row is the market a bare ``name`` means: the
+    ticker after the prefix, the display name or a keyword, case-insensitive;
+    a native symbol never matches (it would have resolved)."""
+    if not isinstance(row, dict) or ":" not in str(row.get("symbol", "")):
+        return False
+    folded = name.casefold()
+    ticker = str(row["symbol"]).split(":", 1)[1].casefold()
+    display = str(row.get("display_name") or "").casefold()
+    keywords = [str(k).casefold() for k in row.get("keywords") or ()]
+    return folded == ticker or (bool(display) and folded == display) or folded in keywords
+
+
+def _did_you_mean_sentence(found: dict[str, str]) -> str:
+    pairs = ", ".join(f"{name} is listed as {symbol}" for name, symbol in found.items())
+    return f"Did you mean {pairs}? Write the listed symbol."
 
 
 def _unresolved_preview(source: str, reason: str) -> dict[str, Any] | None:
@@ -496,6 +900,65 @@ def _unresolved_preview(source: str, reason: str) -> dict[str, Any] | None:
             "resolves this universe server-side."
         )
     return block
+
+
+def _assert_refreshed(result: Any, strategy_id: Any) -> None:
+    """A save sent with `refresh_universe` must say it resolved again
+    (`universe_resolution.refreshed: true`, hip3-markets S06 §5.5.1). A
+    keel-api that ignores the field (it drops unknown request fields), or a
+    roll in progress, answers without it: that is raised, never passed over.
+    The save itself stood, so the error names the strategy it wrote."""
+    resolution = result.get("universe_resolution") if isinstance(result, dict) else None
+    if isinstance(resolution, dict) and resolution.get("refreshed") is True:
+        return
+    from ._surface_hints import tool_ref
+
+    err = KeelError(
+        REFRESH_NOT_APPLIED,
+        error_code="universe_refresh_not_applied",
+        suggestion=(
+            f"Read the strategy back ({tool_ref('keel_strategy_get')}) before trying again: "
+            "the save is its latest version, with the list it had."
+        ),
+    )
+    err.detail = {
+        "strategy_id": strategy_id,
+        "version": (
+            result.get("current_sequence") or result.get("version")
+            if isinstance(result, dict)
+            else None
+        ),
+    }
+    raise err
+
+
+def _refreshed_note(resolution: dict[str, Any]) -> str:
+    """ "Resolved again on this save: {n} markets.", then the server's note."""
+    n = resolution.get("resolved_count")
+    if not isinstance(n, int):
+        n = len(resolution.get("resolved") or [])
+    sentence = f"Resolved again on this save: {n} market{'' if n == 1 else 's'}."
+    note = resolution.get("note")
+    return f"{sentence} {note}" if note else sentence
+
+
+def _add_refresh_hint(universe: dict[str, Any], validation: dict[str, Any]) -> None:
+    """S06 §5.5.1: when validation carries UNIVERSE_CLASS_EXCLUDED, say how
+    to resolve again, and that the user decides. Its own field, so it never
+    competes with the one `next` line."""
+    issues = [*(validation.get("warnings") or []), *(validation.get("errors") or [])]
+    if not any(
+        isinstance(issue, dict) and issue.get("code") == "UNIVERSE_CLASS_EXCLUDED"
+        for issue in issues
+    ):
+        return
+    from ._surface_hints import usage_hint
+
+    how = usage_hint(cli="`--refresh-universe`", mcp="`refresh_universe=true`")
+    universe["refresh_hint"] = (
+        f"Saving again with {how} refreshes this list; resolving again can change every "
+        "market in it."
+    )
 
 
 def _pipeline_name(source: str) -> str | None:
@@ -578,8 +1041,13 @@ def _dry_run_view(
     size_override: str | None = "receipt",
     strategy_id: str | None = None,
     name: str | None = None,
+    universe: dict[str, Any] | None = None,
 ) -> dict | None:
     """The view for a dry run, from `POST /v1/strategies/parse`.
+
+    `universe` is this dry run's universe block, when it resolved: the card's
+    header then shows the RESOLVED count and the server's label (universe-picks
+    design §4.5, MIN-5), not the typed symbols' count or the declared cap.
 
     The parse endpoint is the server's own `spec_to_graph`, which is the
     derivation every other surface reads — so a dry run shows the user
@@ -611,8 +1079,25 @@ def _dry_run_view(
     resolved_name = (
         name or _saved_name(ctx, strategy_id) or parsed.get("name") or _pipeline_name(source)
     )
+    graph = parsed.get("graph")
+    if (
+        isinstance(graph, dict)
+        and isinstance(graph.get("universe"), dict)
+        and isinstance(universe, dict)
+        and universe.get("source") == "resolved"
+        and _picks_on()
+    ):
+        # The header's `total` is the resolved count (design §4.5): a basket
+        # that dropped three of four names reads "1", not "4"; the label is
+        # the one renderer's words when the server gave them. Off
+        # (KEEL_UNIVERSE_PICKS), the card's total is main's.
+        graph = {**graph, "universe": dict(graph["universe"])}
+        if isinstance(universe.get("resolved_count"), int):
+            graph["universe"]["resolved_total"] = universe["resolved_count"]
+        if isinstance(universe.get("label"), str) and universe["label"]:
+            graph["universe"]["label"] = universe["label"]
     return build_view(
-        parsed.get("graph"),
+        graph,
         {"status": "PREVIEW", "validation": validation, "name": resolved_name},
         url=hero_url,
         source=source,
@@ -897,7 +1382,429 @@ def _head_source(client: Any, strategy_id: str) -> tuple[str | None, Any]:
     )
 
 
+# ── Level 1: a save of settings, the hint, and why a file saved as a screen ─────────────────────────────────
+
+#: The inputs of a save of settings (T9). Each is declared under the `variations` capability, so the
+#: guard refuses it for a caller whose service does not list that; any one given makes the call one.
+VARIATION_INPUTS: tuple[str, ...] = (
+    "settings",
+    "settings_from",
+    "base",
+    "addresses_from",
+    "built_from",
+)
+
+#: What a save of settings takes beside them. Anything else given with them is a conflict: the
+#: variation route resends no source and keeps the strategy's name, thesis and pins.
+_VARIATION_ALSO = frozenset({"strategy_id", "dry_run", "message", "present"})
+
+
+#: What an edit saved from source answers when it was given ``built_from`` and its source matched the saved version
+#: (``unchanged``): no new version was made, so there is none to record them on. Every other source save records
+#: them: a new strategy on the create (FR1 lane P, J09) and an edit on the update (RW-37, Q-9915: the update route
+#: takes ``built_from`` since round 11).
+BUILT_FROM_NOT_RECORDED = (
+    "built_from was not recorded: the source matched the saved version, so this save made no new version to "
+    "record it on."
+)
+
+
+def variation_given(args: dict) -> bool:
+    """Whether the call is a save of settings: any of :data:`VARIATION_INPUTS` given. L2-5 (T10, A-4): ``built_from``
+    beside ``source`` and no other settings input is a SOURCE save (J09 Opus and Sonnet, W13 Opus were refused "A save
+    of `settings` applies them to a saved strategy" with no next call); the save says it did not record
+    ``built_from`` (:data:`BUILT_FROM_NOT_RECORDED`). With ``settings`` it stays a save of settings."""
+    given = [name for name in VARIATION_INPUTS if args.get(name) is not None]
+    # FR1 lane P (J09 wave 2): the CLI's `--source-file` arrives as `source_file`, read into `source` later, so a
+    # source given either way makes this a source save.
+    if given == ["built_from"] and (
+        args.get("source") is not None or args.get("source_file") is not None
+    ):
+        return False
+    return bool(given)
+
+
+def similar_asked() -> dict[str, str]:
+    """The query that asks a create or ``PATCH`` save for lane A6's hint, or ``{}``.
+
+    Asked only when level 1 is on and the service lists ``similar`` (handoffs/A6.md, B-5.md): with it
+    off the request is today's, byte for byte, and the hint is never computed."""
+    from ._toolsets import level1_on
+
+    return {"include": "similar"} if level1_on() and level1_on("similar") else {}
+
+
+def saved_as_fields(validation: Any) -> dict[str, Any]:
+    """``{"saved_as": {"kind": "screen", …lane P's block}}`` when this file is a screen though some of its
+    outputs' roles were declared (Q-9653), else ``{}``.
+
+    The block is ``pipeline_engine.validation_shared.signal_shortfall`` over the validated file's outputs
+    (lane P), carried by the local validator as ``signal_shortfall``. Said only when ``meant_signal``: a file
+    that declares no role is a screen on purpose, and today's answer for it does not change. Behind level 1;
+    the switch is read only when there is something to say."""
+    block = validation.get("signal_shortfall") if isinstance(validation, dict) else None
+    if (
+        not isinstance(block, dict)
+        or block.get("meant_signal") is not True
+        or not isinstance(block.get("line"), str)
+    ):
+        return {}
+    from ._toolsets import level1_on
+
+    if not level1_on():
+        return {}
+    return {"saved_as": {"kind": "screen", **block}}
+
+
+def variation_block(answer: dict[str, Any]) -> dict[str, Any]:
+    """The variation route's answer, as the tool serves it: the change in the strategy's own terms.
+
+    ``description`` is keel-api's words for the change; ``settings`` says, for each setting asked for,
+    whether it was ``carried``, ``changed``, ``moved``, ``ambiguous`` or ``missing``; ``changes`` is one row
+    per value that moved; ``ref`` names the variation (handoffs/A4.md §2)."""
+    base = answer.get("base") if isinstance(answer.get("base"), dict) else {}
+    block: dict[str, Any] = {
+        "ref": answer.get("ref"),
+        "base": base.get("ref"),
+        "description": answer.get("description"),
+        "unchanged": answer.get("unchanged") is True,
+        "settings": list(answer.get("settings") or []),
+        "changes": list(answer.get("changes") or []),
+    }
+    version = answer.get("version")
+    if isinstance(version, dict) and version.get("ref"):
+        block["version"] = version["ref"]
+    if answer.get("standing_problems"):
+        # Validator problems the BASE already has: never a refusal of this list.
+        block["standing_problems"] = answer["standing_problems"]
+    # Round 3b (lane R3b-E §2): what the version was built from (RW-37) and each book the save left on an older
+    # version, with the call that moves it (RW-46). keel-api serves both on a save; [] when no book was left.
+    if answer.get("built_from"):
+        block["built_from"] = list(answer["built_from"])
+    if "books_left" in answer:
+        block["books_left"] = [_book_left(book) for book in answer["books_left"] or []]
+    return block
+
+
+def _book_left(book: Any) -> Any:
+    """3D-34 (a1 w12-03b): one book a save left on an older version, as served, with two words changed. A paper
+    book's ``status`` is keel-app's word for it (``_paper_status.paper_status_word``: a running one reads "Paper"),
+    never the deployment vocabulary's "LIVE", which a reader takes for real capital; keel-api's raw word is left
+    alone (``API/services/variations.py``). Its ``next`` is keyed ``args``, as every next call the tools serve,
+    in place of the service's ``input``. ``books_left`` is served only on a save of settings (level 1)."""
+    if not isinstance(book, dict):
+        return book
+    out = dict(book)
+    if out.get("kind") == "paper" and isinstance(out.get("status"), str):
+        from ._paper_status import paper_status_word
+
+        out["status"] = paper_status_word(out["status"])
+    nxt = out.get("next")
+    if isinstance(nxt, dict) and "input" in nxt and "args" not in nxt:
+        out["next"] = {("args" if key == "input" else key): value for key, value in nxt.items()}
+    return out
+
+
+def _variation_conflicts(args: dict) -> list[str]:
+    """The inputs given beside a save of settings that it cannot honour."""
+    declared = INPUT_SCHEMA["properties"]
+    out = []
+    for name, value in args.items():
+        if name not in declared or name in VARIATION_INPUTS or name in _VARIATION_ALSO:
+            continue
+        if value is None or value is False or (isinstance(value, str) and not value.strip()):
+            continue
+        out.append(name)
+    return sorted(out)
+
+
+def _variation_payload(args: dict) -> dict[str, Any]:
+    payload: dict[str, Any] = {"set": dict(args.get("settings") or {})}
+    if args.get("base") is not None:
+        payload["base"] = str(args["base"])
+    if args.get("settings_from"):
+        given = args["settings_from"]
+        payload["from"] = [given] if isinstance(given, str) else list(given)
+    if args.get("addresses_from") is not None:
+        payload["addresses_from"] = str(args["addresses_from"])
+    if args.get("built_from"):
+        payload["built_from"] = list(args["built_from"])
+    message = args.get("message")
+    if isinstance(message, str) and message.strip():
+        payload["message"] = message.strip()
+    return payload
+
+
+#: The refusal codes of a setting whose address is not one the version has (`research.addresses.ADDRESS_CODES`, and
+#: the variation route's own missing and ambiguous settings).
+_ADDRESS_PROBLEMS = ("STUDY_ADDRESS_", "VARIATION_SETTING_MISSING", "VARIATION_SETTING_AMBIGUOUS")
+
+
+def _point_at_addresses(err: KeelError, strategy_id: str, base: Any, problems: list) -> None:
+    """RW-44, L2-16 (round 3b item 24), level 1 only: a save refused for an address names the read that lists the
+    version's settings with their addresses (`keel_research_get(subject=…)`) as its next call. Nothing else changes."""
+    from ._toolsets import level1_on
+
+    codes = [str(p.get("code") or "") for p in problems if isinstance(p, dict)]
+    if not any(code.startswith(_ADDRESS_PROBLEMS) for code in codes) or not level1_on():
+        return
+    from keel.errors import tool_on_surface
+
+    if not tool_on_surface("keel_research_get"):
+        return
+    version = str(base).lstrip("v") if base is not None else ""
+    pinned = f"@{version}" if version.isdigit() else ""
+    subject = f'Strategy("{strategy_id}{pinned}")'
+    err.recovery_tool = "keel_research_get"
+    err.recovery_tool_args = {"subject": subject}
+    err.suggestion = (
+        f"{err.suggestion} The version's settings and their addresses are listed by "
+        f"keel_research_get(subject={subject!r}); keel_strategy_get's `study_ref` names a version the same way."
+    )
+
+
+def _post_variation(
+    client: Any, strategy_id: str, payload: dict[str, Any], hint: dict[str, str]
+) -> dict[str, Any]:
+    """``POST /v1/strategies/{id}/variations``, with its refusal worded for the agent and its echo checked.
+
+    ``hint`` is :func:`similar_asked`'s query: the route answers ``similar`` once it serves the hint
+    (handoffs/D3.md hands it the lines); until then the query is ignored and no hint is relayed."""
+    from ._base import require_applied
+
+    try:
+        answer = client.post(f"/v1/strategies/{seg(strategy_id)}/variations", json=payload, **hint)
+    except KeelError as e:
+        _record_refused_save(e)
+        detail = e.detail if isinstance(getattr(e, "detail", None), dict) else {}
+        problems = detail.get("problems") if isinstance(detail.get("problems"), list) else []
+        if detail.get("code") == "VARIATION_REFUSED" and problems:
+            # Every problem at once (handoffs/A4.md §2): each names its address and what may be sent.
+            lines = []
+            for p in problems:
+                if not isinstance(p, dict):
+                    continue
+                words = p.get("fix") or p.get("message") or p.get("code")
+                valid = p.get("valid")
+                if isinstance(valid, list) and valid:
+                    words = f"{words} Valid: {', '.join(str(v) for v in valid[:8])}."
+                lines.append(f"{p.get('address') or p.get('code')}: {words}")
+            e.suggestion = "Nothing was saved. " + " ".join(lines)
+            _point_at_addresses(e, strategy_id, payload.get("base"), problems)
+        raise
+    if not isinstance(answer, dict):
+        answer = {}
+    asked = bool(payload.get("set") or payload.get("from"))
+    applied = answer.get("applied")
+    require_applied(
+        "keel_strategy_compose",
+        {"settings": payload.get("set") or payload.get("from")} if asked else {},
+        {"settings": applied} if isinstance(applied, dict) else None,
+    )
+    if not isinstance(answer.get("description"), str):
+        raise KeelError(
+            "Keel answered the save of settings without describing the change, so this result does "
+            "not show them applied.",
+            error_code="unexpected_response",
+        )
+    return answer
+
+
+def _variation_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
+    """A save of settings on a named version, or its dry run: ``POST …/variations`` (handoffs/A4.md)."""
+    strategy_id = (args.get("strategy_id") or "").strip()
+    if not strategy_id:
+        raise KeelError(
+            "A save of `settings` applies them to a saved strategy: pass `strategy_id`.",
+            error_code="missing_input",
+            exit_code=2,
+            suggestion="Pass `strategy_id` (and `base` for a version other than HEAD).",
+        )
+    conflicts = _variation_conflicts(args)
+    if conflicts:
+        names = ", ".join(f"`{n}`" for n in conflicts)
+        raise KeelError(
+            f"{names} cannot be given with a save of settings: it resends no source and keeps the "
+            "strategy's name, thesis and component versions.",
+            error_code="conflicting_inputs",
+            exit_code=2,
+            suggestion=(
+                f"Drop {names}, or save the source without `settings`, `settings_from`, `base`, "
+                "`addresses_from` and `built_from`."
+            ),
+        )
+    payload = _variation_payload(args)
+    dry_run = bool(args.get("dry_run", False)) or ctx.dry_run
+    client = ctx.get_client()
+    from .open_in_app import app_url_for
+
+    hero_url = app_url_for("strategy", strategy_id, ctx)
+    hint = similar_asked()
+    if dry_run:
+        answer = _post_variation(client, strategy_id, {**payload, "dry_run": True}, hint)
+        out = _variation_dry_run(ctx, args, strategy_id, answer, hero_url)
+        if hint and isinstance(answer.get("similar"), dict):
+            out.extra["similar"] = answer["similar"]
+        return out
+
+    previous_source, previous_sequence = _head_source(client, strategy_id)
+    _, previous_created_at = _head_version_stamp(client, strategy_id)
+    answer = _post_variation(client, strategy_id, payload, hint)
+    saved = answer.get("saved") is True
+    result = answer.get("strategy") if isinstance(answer.get("strategy"), dict) else None
+    if saved and result is None:
+        raise KeelError(
+            "Keel said it saved the settings but did not return the saved strategy, so this result "
+            "does not show the save.",
+            error_code="unexpected_response",
+            suggestion=f'keel_strategy_get(strategy_id="{strategy_id}") reads what is stored.',
+        )
+    if not saved:
+        # Nothing to save: every value is the one the base already holds (or nothing was asked).
+        base = answer.get("base") if isinstance(answer.get("base"), dict) else {}
+        result = {
+            "strategy_id": strategy_id,
+            "unchanged": True,
+            "current_sequence": base.get("version"),
+        }
+    if hint and isinstance(answer.get("similar"), dict):
+        # The route serves the hint beside its own answer, not inside today's save answer.
+        result = {**result, "similar": answer["similar"]}
+    sid = result.get("strategy_id") or strategy_id
+
+    workspace_sync: dict[str, Any] | None = None
+    from keel.hosting import is_hosted
+
+    if saved and not is_hosted():
+        # The same write-back a source save does (spec 08 R3), from the stored text.
+        try:
+            from keel.workspace import write_back_after_server_update
+
+            from .strategy_get import read_source
+
+            stored = read_source(client, sid)
+            if stored:
+                workspace_sync = write_back_after_server_update(
+                    sid,
+                    source=stored,
+                    server_source_hash=result.get("source_hash"),
+                    server_sequence=result.get("current_sequence"),
+                    server_name=result.get("name"),
+                )
+        except Exception:  # noqa: BLE001, S110 — advisory write-back; the save already succeeded
+            workspace_sync = None
+
+    # `source=""`: the save's tail reads the stored text back and validates THAT (the variation was
+    # written server-side), so the placeholder verdict below is replaced whenever the read succeeds.
+    unread = {
+        "ok": False,
+        "errors": ["The saved version was not read back, so it was not validated here."],
+        "warnings": [],
+        "units": [],
+    }
+    out = _finish_save(
+        ctx,
+        client,
+        args,
+        sid=sid,
+        strategy_id=strategy_id,
+        result=result,
+        source="",
+        validation=unread,
+        use_context=None,
+        use_validation_args={},
+        stored_lock=None,
+        requested_lock=None,
+        upgrade_lock=None,
+        create_only_dropped=[],
+        workspace_sync=workspace_sync,
+        refresh=False,
+        previous_source=previous_source,
+        previous_sequence=previous_sequence,
+        previous_created_at=previous_created_at,
+        variation=variation_block(answer),
+        similar_was_asked=bool(hint),
+    )
+    if saved and not out.extra.get("unchanged"):
+        # Level 1 (RW-52; round 3b item 22): the run of the version this save made. A save of settings is level 1
+        # already; `answer_next_call` adds nothing for a surface that does not list the backtest tool.
+        from ._handoff import answer_next_call
+
+        # L2-6 (T14): a screen is run, never backtested; its settings save keeps the screen's run
+        screen_run = out.extra.get("next_call")
+        nxt = (
+            screen_run
+            if isinstance(screen_run, dict) and screen_run.get("tool") == "keel_screener_run"
+            else answer_next_call(
+                "keel_backtest_run",
+                # The version made, when the answer names it; else HEAD, which this save just became.
+                {
+                    "strategy_id": sid,
+                    **({"version": v} if (v := out.extra.get("version")) is not None else {}),
+                },
+                "Runs a backtest of the version this save made.",
+            )
+        )
+        if nxt is not None and nxt.get("tool") == "keel_backtest_run":
+            # Q-10663: no backtest offered at 0 left; what is left and when, in its place.
+            from ._handoff import backtests_out
+
+            left = backtests_out(ctx)
+            if left is not None:
+                out.extra["backtests_left"] = left
+                nxt = None
+        if nxt is not None:
+            out.extra["next_call"] = nxt
+    return out
+
+
+def _variation_dry_run(
+    ctx: ToolContext, args: dict, strategy_id: str, answer: dict[str, Any], hero_url: str | None
+) -> OutcomeResult:
+    """A dry run of a save of settings: the description of the change, nothing saved."""
+    body: dict[str, Any] = {
+        "dry_run": True,
+        # The route compiled the varied strategy as a save would (handoffs/A4.md §2).
+        "compiled": True,
+        "compile_error": None,
+        "variation": variation_block(answer),
+    }
+    varied = answer.get("source")
+    validation: dict[str, Any] | None = None
+    if isinstance(varied, str) and varied:
+        validation = _try_local_validate(varied, pre_save=True)
+        body["validation"] = {
+            "ok": validation["ok"] and not validation["errors"],
+            "errors": validation["errors"],
+            "warnings": validation["warnings"],
+            **({"units": validation["units"]} if validation.get("units") else {}),
+        }
+        saved_as = saved_as_fields(validation)
+        if saved_as:
+            body.update(saved_as)
+            body["next"] = saved_as["saved_as"]["line"]
+        view = _dry_run_view(
+            ctx,
+            varied,
+            body["validation"],
+            hero_url,
+            size_override="structure" if present_choice(args) == "view" else "receipt",
+            strategy_id=strategy_id,
+        )
+        if view is not None:
+            body["view"] = view
+    record_outcome(
+        validation_ok=bool(body.get("validation", {}).get("ok", True)),
+        issue_codes=_error_codes(body.get("validation", {}).get("errors") or []),
+    )
+    return OutcomeResult(run_id=strategy_id, hero_url=hero_url, share_url=None, extra=body)
+
+
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
+    if variation_given(args):
+        # A list of settings on a named version, no source resent (T9, level 1). The guard has
+        # already refused these inputs for a caller whose service does not list `variations`.
+        return _variation_handler(args, ctx)
     source = _read_source(args)
     strategy_id: str | None = args.get("strategy_id")
     name: str | None = args.get("name")
@@ -974,6 +1881,9 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         # compile is the source-of-truth gate.
         compiled: dict[str, Any] | None = None
         compile_error: str | None = None
+        # L2-7 (T17, RW-58): lane A6's hint on a dry run too, asked only at level 1 (a save already asks); an agent
+        # learned of a near copy only after saving one. Off, today's request.
+        dry_hint = similar_asked()
         try:
             from keel.tools.remote import strategy_compile
 
@@ -981,6 +1891,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                 source=source,
                 component_lock=validation.get("lock"),
                 **({"strategy_id": strategy_id} if use_context is not None and strategy_id else {}),
+                **({"params": dry_hint} if dry_hint else {}),
             )
         except (UsageError, ValidationError) as e:
             # 400/422 — the compiler rejected the SOURCE. That is the
@@ -1018,6 +1929,10 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             "compile_error": compile_error,
             "dry_run": True,
         }
+        if dry_hint and compiled_ok and isinstance(compiled.get("similar"), dict):
+            body["similar"] = compiled[
+                "similar"
+            ]  # L2-7: relayed only when asked, as the save relays it
         if upgrade_lock is not None:
             body["lock_changes"] = upgrade_lock["lock_changes"]
         # The audit row's verdict (Q-1840): a dry run that found errors did
@@ -1036,10 +1951,26 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             validation_ok=bool(body["validation"]["ok"] and compiled_ok),
             issue_codes=issue_codes or None,
         )
-        universe = _dry_run_universe_block(source, ctx)
+        universe = _dry_run_universe_block(source, ctx, strategy_id)
         if universe is not None:
+            if args.get("refresh_universe"):
+                # S06 §5.5.1: the flag is a save's; a dry run ignores it and says so.
+                universe["note"] = " ".join(
+                    part for part in (universe.get("note"), REFRESH_DRY_RUN_NOTE) if part
+                )
+            _add_refresh_hint(universe, body["validation"])
             body["universe"] = universe
         body.update(_plan_findings(source, ctx, strategy_id, use_context))
+        # K3 (L2-72): the contracts of what failed, and the read of them (level 1 only)
+        body.update(failed_dry_run_reads(body["validation"]["errors"]))
+        # K6 (L2-75): what an absent declaration means (level 1 only)
+        body.update(absent_declarations(source))
+        # Q-9757: what a save and a backtest of this source do and spend (level 1 only)
+        body.update(dry_run_note(body, strategy_id))
+        saved_as = saved_as_fields(validation)
+        if saved_as:
+            body.update(saved_as)
+            body["next"] = saved_as["saved_as"]["line"]
         from .open_in_app import app_url_for
 
         # No strategy ⇒ NO LINK (Q-1686). A card's primary action must go
@@ -1090,6 +2021,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                 size_override="structure" if present_choice(args) == "view" else "receipt",
                 strategy_id=strategy_id,
                 name=name,
+                universe=body.get("universe"),
             )
         if view is not None:
             body["view"] = view
@@ -1152,10 +2084,17 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         # The acceptance of a coin-limit refusal's or finding's remedy (spec 02 §C4.3a): the server stores the
         # narrowed version (the most traded coins the plan covers). Absent, nothing narrows.
         payload["narrow_to_plan"] = True
+    refresh = bool(args.get("refresh_universe"))
+    if refresh:
+        # hip3-markets S06 §5.6.2: resolve the Universe again on this save. Sent
+        # only when asked, so every other save is the request it always was.
+        payload["refresh_universe"] = True
 
     previous_source: str | None = None
     previous_sequence: Any = None
     previous_created_at: Any = None
+    # Lane A6's hint, asked for only at level 1; relayed only when asked (`_finish_save`).
+    hint = similar_asked()
     if strategy_id:
         # What the strategy said BEFORE this save — read first, because
         # after the PATCH it is gone. Feeds the view's change block
@@ -1169,9 +2108,13 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         # Every version carries a message (Q-1752): the caller's, else one
         # derived from the change this save makes against HEAD.
         payload["message"] = commit_message_for_save(args.get("message"), previous_source, source)
+        if args.get("built_from") and not variation_given(args):
+            # RW-37 (L2-44, Q-9915): an edit saved from source records the versions it was built from on the
+            # version it makes, as the create does (keel-api refuses a bad reference whole, nothing written).
+            payload["built_from"] = [str(r) for r in args["built_from"]]
         # Update existing
         try:
-            result = client.patch(f"/v1/strategies/{seg(strategy_id)}", json=payload)
+            result = client.patch(f"/v1/strategies/{seg(strategy_id)}", json=payload, **hint)
         except EntitlementError as e:
             handoff = _maybe_compose_quota_handoff(e, retry_args=_retry_args(args, source))
             if handoff is not None:
@@ -1179,6 +2122,19 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             raise
         except KeelError as e:
             _record_refused_save(e)
+            # hip3-markets S06 §5.5.1 (HM-30, CS-75): a save a live deployment
+            # follows that would start a builder dex is the web app's step;
+            # relay the server's sentence and link as a handoff.
+            from ._handoff import builder_dex_start_handoff
+
+            start_handoff = builder_dex_start_handoff(
+                e.detail,
+                blocked_action="strategy_compose",
+                retry_call={"tool": "keel_strategy_get", "args": {"strategy_id": strategy_id}},
+                message=str(e),
+            )
+            if start_handoff is not None:
+                raise start_handoff from e
             # The coin cap (spec 02 §C4.3): the next action is this same save with the remedy's `apply`.
             apply_narrow_recovery(e, "keel_strategy_compose", args)
             detail = e.detail or {}
@@ -1280,8 +2236,11 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                 workspace_sync = None
     else:
         payload["message"] = commit_message_for_save(args.get("message"), None, source, name=name)
+        if args.get("built_from"):
+            # FR1 lane P (J09): a new strategy records the versions it was built from on its first version.
+            payload["built_from"] = [str(r) for r in args["built_from"]]
         try:
-            result = client.post("/v1/strategies", json=payload)
+            result = client.post("/v1/strategies", json=payload, **hint)
         except EntitlementError as e:
             handoff = _maybe_compose_quota_handoff(e, retry_args=_retry_args(args, source))
             if handoff is not None:
@@ -1301,6 +2260,62 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                 ),
             )
         sid = result.get("strategy_id") or result.get("id")
+
+    return _finish_save(
+        ctx,
+        client,
+        args,
+        sid=sid,
+        strategy_id=strategy_id,
+        result=result,
+        source=source,
+        validation=validation,
+        use_context=use_context,
+        use_validation_args=use_validation_args,
+        stored_lock=stored_lock,
+        requested_lock=requested_lock,
+        upgrade_lock=upgrade_lock,
+        create_only_dropped=create_only_dropped,
+        workspace_sync=workspace_sync,
+        refresh=refresh,
+        previous_source=previous_source,
+        previous_sequence=previous_sequence,
+        previous_created_at=previous_created_at,
+        similar_was_asked=bool(hint),
+    )
+
+
+def _finish_save(
+    ctx: ToolContext,
+    client: Any,
+    args: dict,
+    *,
+    sid: Any,
+    strategy_id: str | None,
+    result: dict[str, Any],
+    source: str,
+    validation: dict[str, Any],
+    use_context: dict | None,
+    use_validation_args: dict[str, Any],
+    stored_lock: dict[str, int] | None,
+    requested_lock: dict[str, int] | None,
+    upgrade_lock: dict[str, Any] | None,
+    create_only_dropped: list[str],
+    workspace_sync: dict[str, Any] | None,
+    refresh: bool,
+    previous_source: str | None,
+    previous_sequence: Any,
+    previous_created_at: Any,
+    variation: dict[str, Any] | None = None,
+    similar_was_asked: bool = False,
+) -> OutcomeResult:
+    """The answer of a save keel-api has made: what a source save and a variation save both return.
+
+    `result` is today's save answer (``POST``/``PATCH /v1/strategies``, or the variation route's
+    ``strategy``). `variation` is the variation route's own description of the change (level 1).
+    """
+    if refresh:
+        _assert_refreshed(result, sid)
 
     # The source the save STORED — after the server's bake (keel-api bakes
     # `resolved` into every Universe on create/update, Q-1504). Read once
@@ -1352,6 +2367,12 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         )
     if workspace_sync is not None:
         body["workspace_sync"] = workspace_sync
+    if variation is not None:
+        # The change in the strategy's own terms, and what became of each setting (level 1, T9).
+        body["variation"] = variation
+    if similar_was_asked and isinstance(result.get("similar"), dict):
+        # Lane A6's hint, served only because this save asked for it (`similar_asked`): context, never a link.
+        body["similar"] = result["similar"]
     # keel-api's verdict on this save (Q-2102): it matched HEAD, so no new
     # version exists. Read, never re-derived; absent on every other save.
     unchanged = bool(strategy_id) and result.get("unchanged") is True
@@ -1381,7 +2402,20 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         universe["dropped"] = [
             d.get("symbol") for d in resolution.get("dropped") or [] if isinstance(d, dict)
         ]
+        _add_bare_name_suggestions(universe, ctx)
+    if universe is not None and isinstance(resolution, dict):
+        # universe-picks design §4.5: the save's label and per-pick counts,
+        # when keel-api reports them with the write; `kept_ranking` (G8) says
+        # the save added named markets to a ranked list without re-ranking it,
+        # and its note is relayed as written.
+        for key in ("label", "running_text", "pick_counts", "total", "kept_ranking"):
+            if resolution.get(key) is not None:
+                universe[key] = resolution[key]
+    if universe is not None and refresh and isinstance(resolution, dict):
+        # S06 §5.5.1: a refreshed save says so, then the server's note if any.
+        universe["note"] = _refreshed_note(resolution)
     if universe is not None:
+        _add_refresh_hint(universe, body["validation"])
         body["universe"] = universe
 
     from ._strategy_view import resize_view
@@ -1446,8 +2480,37 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         )
         if next_line is None:
             next_line = _no_backtest_next(client, sid)
+    saved_as = saved_as_fields(validation)
+    if saved_as:
+        # Saved as a screen though some roles were declared (Q-9653): the caller meant a signal, so the
+        # call that makes it one outranks "run the screen".
+        body.update(saved_as)
+        next_line = saved_as["saved_as"]["line"]
     if next_line:
         body["next"] = next_line
+    if args.get("built_from") and not variation_given(args):
+        if unchanged:
+            # The source matched the saved version: no version was made, so nothing recorded them (said, not dropped)
+            body["built_from_note"] = BUILT_FROM_NOT_RECORDED
+        else:
+            # The create (FR1 lane P, J09) or the update (RW-37, Q-9915) recorded them on the version this save made
+            body["built_from"] = [str(r) for r in args["built_from"]]
+    if screen and sid and not saved_as and next_line:
+        # L2-6 (T14): a saved screen or signal is read by running it, never by a backtest (W07 Opus built one); the
+        # sentence above becomes a field (level 1 only; ``answer_next_call`` is None while it is off)
+        from ._handoff import answer_next_call
+
+        nxt = answer_next_call(
+            "keel_screener_run",
+            {"strategy_id": sid},
+            "Runs the screen this save made, so its values can be read now.",
+        )
+        if nxt is not None:
+            body["next_call"] = nxt
+    if sid and not screen:
+        settings = _saved_settings(client, sid, body.get("version"))
+        if settings is not None:
+            body["settings"] = settings
 
     return OutcomeResult(
         run_id=sid,
@@ -1455,6 +2518,23 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         share_url=None,
         extra=body,
     )
+
+
+def _saved_settings(client: Any, strategy_id: str, version: Any) -> dict[str, Any] | None:
+    """L2-90 (A-19; lane C3's helper, the DSL lane's call, applied by the round L2 integrator): the version this save
+    made carries its settings, each address with its value and what it is (``_settings_view.settings_block``), so
+    the next save of settings or a variation run needs no read of the whole strategy (W17). One read, level 1 on and
+    Research served (the address list is a Research read); a screen has none (a study reads one of its outputs). A
+    failed read leaves the save's answer as it was."""
+    from ._toolsets import level1_on, research_served
+
+    if not level1_on() or not research_served():
+        return None
+    from ._settings_view import settings_block
+    from .strategy_get import study_ref
+
+    subject = study_ref(strategy_id, version)
+    return settings_block(client, subject) if subject is not None else None
 
 
 #: The tool's input schema — the shared one; the listed profile serves
@@ -1498,6 +2578,7 @@ INPUT_SCHEMA: dict[str, Any] = {
             "description": "Only validate + compile, do not persist.",
         },
         "narrow_to_plan": NARROW_PARAM,
+        "refresh_universe": REFRESH_UNIVERSE_PARAM,
         "parent_version": {
             "type": "string",
             "minLength": 1,
@@ -1534,6 +2615,57 @@ INPUT_SCHEMA: dict[str, Any] = {
                 "buffer 10% → 20%`) — its label in the version history. "
                 "Omitted: derived from the change."
             ),
+        },
+        # Level 1 (T9): a save of settings on a named version, with no source resent. Any one of these
+        # makes the call one; it needs `strategy_id` and takes no `source`.
+        "settings": {
+            "type": "object",
+            "description": (
+                "Settings to save on top of `base`, by address → value, with no `source` resent: "
+                '{"step[2].period": 30, "universe.top_n": 20, "globals.target_timeframe": "4h"}. '
+                "Needs `strategy_id`. The result's `variation` describes the change and says, for "
+                "each setting, whether it was carried, changed, moved, ambiguous or missing."
+            ),
+            "x-level1": "variations",
+        },
+        "settings_from": {
+            # Round 3b item 16 (RW-47): one reference or a list of them. The MCP servers took a list only, so one
+            # reference sent as a string was refused ("Input should be a valid list") while the CLI took a string.
+            "type": ["array", "string"],
+            "items": {"type": "string"},
+            "description": (
+                "A study's cell, stop or weights by reference, read as settings, one or a list: "
+                "`stu_…@1/out:<step>/cell:{lookback=12}`, `stu_…@1/out:<step>.weights/row:<mix>`."
+            ),
+            "x-level1": "variations",
+        },
+        "base": {
+            # 3D-26 (b1 mcp-14-01, a2 h-67): a number or a string, as `version` on a run takes. FastMCP validates
+            # against the signature synthesised from this type, so `"string"` alone refused `base=2` ("Input should
+            # be a valid string"); `_variation_payload` sends it as its decimal string. The description is unchanged.
+            "type": ["integer", "string"],
+            "description": (
+                "The version the settings apply to: a sequence number, `v3`, `HEAD~1`, a tag or a "
+                "commit id. Omitted: HEAD. The new version is saved on HEAD's line."
+            ),
+            "x-level1": "variations",
+        },
+        "addresses_from": {
+            "type": "string",
+            "description": (
+                "The version whose addresses `settings` were copied from, when it is not `base`; "
+                "each setting is carried onto `base`."
+            ),
+            "x-level1": "variations",
+        },
+        "built_from": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "References of the versions this one was built from (`str_…@3`), recorded as its "
+                "sources after `base`."
+            ),
+            "x-level1": "variations",
         },
     },
     "required": [],
@@ -1573,8 +2705,8 @@ LISTED_INPUT_SCHEMA: dict[str, Any] = listed_schema(
 
 #: The description every profile shares (the listed base serves exactly this).
 _DESCRIPTION_BASE = (
-    "Save a strategy from Keel DSL source — new, or with `strategy_id` its next "
-    "version; components come from `keel_components_search` and "
+    "Saves a strategy from Keel DSL source, new or as its next version "
+    "(`strategy_id`); components come from `keel_components_search` and "
     "`keel_components_get_many`. `dry_run=true` validates and compiles without "
     "saving. Each save of the source adds a new version to the strategy's history "
     "and makes it the latest; nothing is deleted, and its earlier versions and "
@@ -1596,9 +2728,79 @@ _DESCRIPTION_BASE = (
     "default, and a mean-reversion signal is the inverted one. A `1d` bar closes "
     "at 00:00 UTC; `bar_offset` moves that close, and with it every result.\n"
     "\n"
-    "Unsupported Universe symbols are dropped and named in `universe.note`; "
-    "HIP-3 markets (e.g. `xyz:AAPL`) are not supported yet, coming soon."
+    "Unsupported Universe symbols are dropped and named in `universe.note`."
 )
+
+#: The description's last sentence as every profile publishes it today
+#: (`_DESCRIPTION_BASE` ends with it), and its replacement in the caller's live
+#: claims text (hip3-markets S06 §5.5.1, S00 §3.8; universe-picks design §4.5).
+#: The head sentence states only what is true for a caller without xyz: it no
+#: longer promised HIP-3 support "coming soon" after xyz went live (audit P2,
+#: QD-112), so the live sentence is now LIVE_DELTA characters LONGER than it;
+#: the live totals are unchanged by that cut. The listed surface's size ceilings
+#: (test_xyz_compose_copy) leave NO room over HEAD's total (the screens+research
+#: surface sits at its 15,000 ceiling), so the picks clause is paid for by a shorter
+#: dropped-names clause and `keel_help universe_selection` carries the grammar. The
+#: example above stays crypto (HM-3).
+_HEAD_LAST_SENTENCE = "Unsupported Universe symbols are dropped and named in `universe.note`."
+_LIVE_LAST_SENTENCE = (
+    "Dropped: `universe.note`. `asset_classes` (top_volume): crypto (default), "
+    "stocks, indices, commodities, fx; `picks`: a count per class."
+)
+#: Main's live sentence, served while ``KEEL_UNIVERSE_PICKS`` is off (the prod
+#: state), so no caller is offered `picks` where the API refuses it.
+_LIVE_LAST_SENTENCE_HEAD = (
+    "Dropped symbols are named in `universe.note`. `asset_classes` (top_volume): crypto "
+    "(default), stocks, indices, commodities, fx."
+)
+
+
+def _picks_on() -> bool:
+    from pipeline_engine.universe_picks_switch import universe_picks_enabled
+
+    return universe_picks_enabled()
+
+
+#: What the `source` parameter's text gains in the live claims text (S06
+#: §5.5.1, S06-AC20's text clause): S07a's `what_works_listed` claim, then the
+#: prefix and keep-the-classes sentences.
+_LIVE_SOURCE_TAIL = (
+    " {what_works_listed} Name a single market outside crypto with its prefix (`xyz:NVDA`). "
+    "A top_volume universe with no `asset_classes` is crypto: keep `asset_classes` in the "
+    "source when you edit a universe that has them."
+)
+
+
+def live_description(text: str, live_claims: Mapping[str, str]) -> str:
+    """``text`` (a published description) in the caller's live claims text:
+    HEAD's last sentence replaced. It must occur exactly once, so a moved
+    sentence raises rather than publishing HEAD's text to a live caller."""
+    count = text.count(_HEAD_LAST_SENTENCE)
+    if count != 1:
+        raise ValueError(
+            f"keel_strategy_compose: the description's last sentence occurs {count} times"
+        )
+    return text.replace(
+        _HEAD_LAST_SENTENCE, _LIVE_LAST_SENTENCE if _picks_on() else _LIVE_LAST_SENTENCE_HEAD
+    )
+
+
+def live_input_schema(schema: dict[str, Any], live_claims: Mapping[str, str]) -> dict[str, Any]:
+    """``schema`` (a published input schema) in the caller's live claims text:
+    the `source` parameter's text gains :data:`_LIVE_SOURCE_TAIL` with S07a's
+    claim rendered. A copy; the shared schema is never mutated."""
+    from pipeline_engine.reference.system.assemble import render_claims
+
+    props = schema.get("properties") or {}
+    source = props.get("source")
+    if not isinstance(source, dict) or not isinstance(source.get("description"), str):
+        raise ValueError("keel_strategy_compose: the schema has no `source` text to extend")
+    tail = render_claims(
+        _LIVE_SOURCE_TAIL, live_claims, source="strategy_compose._LIVE_SOURCE_TAIL"
+    )
+    live_source = {**source, "description": source["description"] + tail}
+    return {**schema, "properties": {**props, "source": live_source}}
+
 
 #: The one paragraph that teaches a screen (screeners L13 §2a.1): the full
 #: profile always carries it; the listed profile only with the screens flag on.
@@ -1625,9 +2827,46 @@ LISTED_SCREENS_INPUT_SCHEMA: dict[str, Any] = listed_schema(
     },
 )
 
+#: Level 1, the hosted connector (QD-85): this tool's reviewed listed copy differs by host, so its new copy
+#: is edits to the copy each host is served (`_base.listed_level1_text`), instructions to the model taken out
+#: and no fact cut; served only to a caller whose block says `hosted_definitions: "new"`. The last sentence
+#: stays word for word: `live_description` replaces it for a caller with live claims and refuses a moved one.
+_LISTED_LEVEL1_EDITS = (
+    (
+        (
+            "Saves a strategy from Keel DSL source, new or as its next version "
+            "(`strategy_id`); components come from `keel_components_search` and "
+            "`keel_components_get_many`."
+        ),
+        (
+            "Saves a strategy from Keel DSL source, new or as its next version "
+            "(`strategy_id`); components: `keel_components_search`, `keel_components_get_many`."
+        ),
+    ),
+)
+
+
+#: RW-44 (round 3b item 24): where a version's settings are listed with their addresses.
+ADDRESSES_SENTENCE = (
+    "A version's settings and their addresses, the names `settings` takes, are listed by `keel_research_get` with "
+    "`subject` set to the version's `study_ref` from `keel_strategy_get`."
+)
+
+
 STRATEGY_COMPOSE = register(
     OutcomeTool(
         name="keel_strategy_compose",
+        listed_level1_description=_LISTED_LEVEL1_EDITS,
+        # Level 1, the CLI and the local server only (RW-44, round 3b item 24): where the addresses `settings` takes
+        # are read. Never the hosted copy (QD-85: no hosted description text is added).
+        level1_description=(
+            _DESCRIPTION_BASE
+            + "\n\n"
+            + SCREEN_PARAGRAPH
+            + "\n\n"
+            + "A same-machine local checkout is written back (`workspace_sync`) unless it "
+            "has local edits; server HEAD is the source of truth." + "\n\n" + ADDRESSES_SENTENCE
+        ),
         required_action="strategy.create",
         rate_tier="mutation",
         cli_path=("strategy", "compose"),

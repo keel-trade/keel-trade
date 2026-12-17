@@ -5,10 +5,11 @@ The wheel's follow-up released the paper SDK (``PAPER_SDK_RELEASED = True``)
 and wrote the docs that describe it. This file holds them to the registry:
 
 * the generated ``tool-reference.md`` and ``sdk/tool-reference.mdx`` carry one
-  row per paper tool, named exactly as the registry names it, with ``—`` in
-  the Hosted column (the default listed surface is HEAD's; the Claude host
-  switch is the connector's own page, PT2-90) and ``simulated`` in its
-  description;
+  row per paper tool, named exactly as the registry names it, with ``✓`` in
+  the Hosted column (prod serves paper to every host, ``KEEL_LISTED_PAPER_HOSTS:
+  all`` since release-v1.196; the column read ``—`` while paper was switched on
+  per host, and the generator kept reading the retired alias until Q-9838) and
+  ``simulated`` in its description;
 * ``sdk/cli-reference.mdx`` carries every command line of ``cli-reference.md``'s
   ``## Paper`` block verbatim, ``keel deployments list --capital-class
   practice`` included;
@@ -108,7 +109,7 @@ def test_tool_reference_rows_match_the_registry(path):
         rows = [line for line in text.splitlines() if line.startswith(f"| `{name}` |")]
         assert len(rows) == 1, f"{path.name}: expected one table row for {name}, got {rows}"
         cells = [cell.strip() for cell in rows[0].strip("|").split("|")]
-        assert cells[1] == "—", f"{path.name}: {name}'s Hosted column reads {cells[1]!r}"
+        assert cells[1] == "✓", f"{path.name}: {name}'s Hosted column reads {cells[1]!r}"
         lines = [
             line for line in _section(text, "### `paper`").splitlines() if f"`{name}`:" in line
         ]

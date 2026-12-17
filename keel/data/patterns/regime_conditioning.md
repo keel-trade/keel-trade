@@ -15,6 +15,10 @@ two signals based on regime. Preferred — more stable, fewer regime whipsaws.
 **Hard switching (RegimeGate)**: Fully enables/disables a signal based on regime.
 Use only when a signal truly fails in certain regimes (rare).
 
+A ranked book changes only when it rebalances (at the hold's boundary). Exits that act on any bar are on the
+position layer, each with what it needs (`entry_exit_patterns`); a ranked book gated daily by a market
+regime over a weekly hold is worked out in `composition_patterns`.
+
 ## Available Regime Detectors
 
 - **FundingLevelRegime** (lookback=20): Detects funding rate regime (high/low/neutral).

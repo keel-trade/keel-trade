@@ -9,12 +9,14 @@ from pathlib import Path
 
 import click
 
+from keel.tools.outcomes._cli_adapter import HandWrittenCardGroup
+
 from keel.cli.main import _get_format
 from keel.output import emit
 from keel.project import claude_hooks_config, detect_ide, init_project
 
 
-@click.group()
+@click.group(cls=HandWrittenCardGroup)
 def project() -> None:
     """Project-level commands (init templates + agent hooks)."""
 

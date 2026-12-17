@@ -1,27 +1,40 @@
 {
   "_meta": {
-    "keel/card": {},
+    "keel/card": {
+      "level1": true
+    },
     "ui": {
       "resourceUri": "ui://keel/cards/study.html"
     }
   },
   "content": [
     {
-      "text": "There is no study with that id that you can read.\nA study id you can read; this lists your studies: keel_research_get()\nView in Keel: https://staging-app.tailf4d598.ts.net/research\n\n{\"code\": \"RESEARCH_STUDY_NOT_FOUND\", \"message\": \"There is no study with that id that you can read.\", \"what_was_expected\": \"A study id you can read; this lists your studies:\", \"example\": {}, \"suggested_next_action\": {\"tool\": \"keel_research_get\", \"args\": {}, \"reason\": \"A study id you can read; this lists your studies:\"}, \"detail\": {\"code\": \"RESEARCH_STUDY_NOT_FOUND\", \"links\": {\"app\": \"https://staging-app.tailf4d598.ts.net/research\"}}, \"exit_code\": 3, \"retryable\": false}",
+      "text": "There is no study with that id that you can read.\nA study id you can read; this lists your studies: keel_research_get()\nView in Keel: https://app.usekeel.io/research\n\n{\"code\": \"RESEARCH_STUDY_NOT_FOUND\", \"message\": \"There is no study with that id that you can read.\", \"what_was_expected\": \"A study id you can read; this lists your studies:\", \"example\": {}, \"suggested_next_action\": {\"tool\": \"keel_research_get\", \"args\": {}, \"reason\": \"A study id you can read; this lists your studies:\"}, \"detail\": {\"code\": \"RESEARCH_STUDY_NOT_FOUND\", \"links\": {\"app\": \"https://app.usekeel.io/research\"}}, \"exit_code\": 3, \"retryable\": false, \"cause\": \"not_found\", \"refused\": {\"tool\": \"keel_research_get\"}, \"allowed\": null, \"next_call\": {\"tool\": \"keel_research_get\", \"args\": {}, \"reason\": \"A study id you can read; this lists your studies:\"}}",
       "type": "text"
     }
   ],
   "structuredContent": {
+    "allowed": null,
+    "cause": "not_found",
     "code": "RESEARCH_STUDY_NOT_FOUND",
     "detail": {
+      "card_words": "Keel couldn't find what this names.",
       "code": "RESEARCH_STUDY_NOT_FOUND",
       "links": {
-        "app": "https://staging-app.tailf4d598.ts.net/research"
+        "app": "https://app.usekeel.io/research"
       }
     },
     "example": {},
     "exit_code": 3,
     "message": "There is no study with that id that you can read.",
+    "next_call": {
+      "args": {},
+      "reason": "A study id you can read; this lists your studies:",
+      "tool": "keel_research_get"
+    },
+    "refused": {
+      "tool": "keel_research_get"
+    },
     "retryable": false,
     "suggested_next_action": {
       "args": {},

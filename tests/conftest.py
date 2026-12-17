@@ -41,6 +41,49 @@ _REAL_LOCAL_RESEARCH_SERVED = _research_local_module.local_research_served
 patch.object(_research_local_module, "local_research_served", lambda: True).start()
 
 
+# The xyz claims text on the local surfaces (Q-9551) reads its caller's
+# /v1/me the same way (`_xyz_local`). The suite runs as a caller xyz is NOT
+# active for, so every existing test keeps reading the crypto_only text it
+# was written against; tests of the read itself use `real_local_xyz_read`.
+from keel.tools.outcomes import _xyz_local as _xyz_local_module  # noqa: E402
+
+
+_REAL_LOCAL_XYZ_ACTIVE = _xyz_local_module.local_xyz_active
+patch.object(_xyz_local_module, "local_xyz_active", lambda: False).start()
+
+
+# Level 1 on the local surfaces (quant-direction-and-plans, handoffs/D1.md §9)
+# reads its caller's /v1/me the same way (`_l1_local`), from the first
+# registered tool that declares a level 1 tool or input. The suite runs as a
+# caller level 1 is OFF for, so every existing test keeps today's tools,
+# inputs and copy, and a logged-in machine never reads its own /v1/me at
+# collection. Tests of a level 1 surface set their own state.
+from keel.tools.outcomes import _l1_local as _l1_local_module  # noqa: E402
+from keel.tools.outcomes._toolsets import LEVEL1_OFF as _LEVEL1_OFF  # noqa: E402
+
+
+_REAL_LOCAL_LEVEL1 = _l1_local_module.local_level1
+patch.object(_l1_local_module, "local_level1", lambda: _LEVEL1_OFF).start()
+
+
+@pytest.fixture
+def real_local_level1_read(monkeypatch):
+    """The real `/v1/me` level 1 read for this test (its process cache cleared before and after)."""
+    _l1_local_module.forget()
+    monkeypatch.setattr(_l1_local_module, "local_level1", _REAL_LOCAL_LEVEL1)
+    yield _l1_local_module
+    _l1_local_module.forget()
+
+
+@pytest.fixture
+def real_local_xyz_read(monkeypatch):
+    """The real `/v1/me` xyz read for this test (its process cache cleared before and after)."""
+    _xyz_local_module.forget()
+    monkeypatch.setattr(_xyz_local_module, "local_xyz_active", _REAL_LOCAL_XYZ_ACTIVE)
+    yield _xyz_local_module
+    _xyz_local_module.forget()
+
+
 @pytest.fixture
 def real_local_research_read(monkeypatch):
     """The real `/v1/me` read for this test (its process cache cleared before and after)."""

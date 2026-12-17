@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -16,6 +17,14 @@ from pydantic import BaseModel, ConfigDict, Field
 #: images carry no pipeline_engine) mirrors it, pinned equal by its test.
 #: ``BacktestConfig.leverage`` is a separate account-margin model.
 PLATFORM_MAX_GROSS_LEVERAGE = 10.0
+
+#: The most gross weight one builder dex may carry on a bar (HM-8, founder
+#: 2026-11-23): an account's xyz notional is capped at 1x account value, in a
+#: backtest, on paper and live alike, applied after the platform gross cap by
+#: ``execution.builder_dex_cap`` (S04a §5.6.3). ONE owner: that module mirrors
+#: it for images without pipeline_engine, pinned equal by
+#: ``execution/engine_planner_test``. Native weights are never scaled by it.
+PLATFORM_MAX_BUILDER_DEX_GROSS = 1.0
 
 
 class BacktestConfig(BaseModel):
@@ -65,6 +74,38 @@ class BacktestConfig(BaseModel):
         return self.model_dump(exclude_unset=True)
 
 
+#: What a backtest's fee is made of (lane FEEWORDS; founder, 2026-12-17: "it should just be clear, that is all, and
+#: what the fee is made up [of]"). A backtest's default fee is Hyperliquid's taker fee; paper and live charge that plus
+#: Keel's builder fee, so the same word "fee" named two things and an agent read the gap as a mismatch. ONE owner:
+#: keel-api serves :func:`fee_makeup` on every read of a run (``fee_makeup``) and in a run's costs sentence, and the
+#: SDK, the CLI and keel-app read what it serves, never a copy. No number moves.
+FEE_IS_TAKER = "Hyperliquid's taker fee"
+FEE_IS_SET = "the rate set for this run"
+#: The builder fee's name, which every sentence below and research's footing words (``research.page_facts``) read.
+BUILDER_FEE = "Keel's builder fee"
+BUILDER_FEE_LEFT_OUT = f"without {BUILDER_FEE}, which paper and live add"
+BUILDER_FEE_ADDED = f"with {BUILDER_FEE} charged on top"
+#: The same fee as the listed connector names it (Q-10985, lane FIXCI3): D-12 keeps the term "builder fee" off every
+#: listed agent surface (the SDK's G4 commerce scan, `\bbuilder fees?\b`), so the Claude and ChatGPT directory
+#: connector says what the fee is made of with this neutral name; every other surface keeps :data:`BUILDER_FEE`.
+KEEL_FEE = "Keel's fee"
+
+
+def listed_fee_words(words: str) -> str:
+    """``words`` (any sentence built here) as the listed connector serves it: :data:`BUILDER_FEE` named
+    :data:`KEEL_FEE`. The same sentence with one name swapped, never a second wording."""
+    return words.replace(BUILDER_FEE, KEEL_FEE)
+
+
+def fee_makeup(fees: float, *, builder_included: bool = False) -> str:
+    """What a run's fee rate ``fees`` is made of, in words: Hyperliquid's taker fee when it is the default rate, else
+    the rate the run was given; and whether Keel's builder fee is in it. A user backtest charges no builder fee
+    (``builder_included`` False); a paper parity reference charges it on top of its venue rate (True)."""
+    default = BacktestConfig.model_fields["fees"].default
+    base = FEE_IS_TAKER if math.isclose(fees, default, rel_tol=1e-9, abs_tol=0.0) else FEE_IS_SET
+    return f"{base}, {BUILDER_FEE_ADDED if builder_included else BUILDER_FEE_LEFT_OUT}"
+
+
 def adapt_legacy_initial_capital(config: Mapping[str, Any]) -> dict[str, Any]:
     """Map the SDK's one documented legacy alias to the canonical key.
 
@@ -80,4 +121,17 @@ def adapt_legacy_initial_capital(config: Mapping[str, Any]) -> dict[str, Any]:
     return adapted
 
 
-__all__ = ["PLATFORM_MAX_GROSS_LEVERAGE", "BacktestConfig", "adapt_legacy_initial_capital"]
+__all__ = [
+    "PLATFORM_MAX_BUILDER_DEX_GROSS",
+    "PLATFORM_MAX_GROSS_LEVERAGE",
+    "BUILDER_FEE",
+    "BUILDER_FEE_ADDED",
+    "BUILDER_FEE_LEFT_OUT",
+    "FEE_IS_SET",
+    "FEE_IS_TAKER",
+    "KEEL_FEE",
+    "BacktestConfig",
+    "adapt_legacy_initial_capital",
+    "fee_makeup",
+    "listed_fee_words",
+]

@@ -933,11 +933,13 @@ def test_every_cap_names_its_remainder(rendered_cards: dict) -> None:
 def test_a_narrow_table_becomes_a_list_not_a_clipped_grid(rendered_cards: dict) -> None:
     """Q-1628: under 480 px a 6-column grid loses its right-hand columns
     to `overflow: hidden` with nothing said. It becomes a per-row list of
-    the three columns that matter, and names the columns it left out."""
+    the three columns that matter, and names the columns it left out. L3E (F1, Q-9790): a phone's list draws five
+    rows, so the card fits the display area both hosts cap; the remainder line names the rest."""
     wide = rendered_cards["positionsWide"]
     narrow = rendered_cards["positionsNarrow"]
     assert len(wide["ths"]) == 6 and wide["rowItems"] == 0
-    assert narrow["ths"] == [] and narrow["rowItems"] == 12
+    assert narrow["ths"] == [] and narrow["rowItems"] == 5
+    assert any("more rows" in n for n in narrow["notes"]), narrow["notes"]
     assert all(th["scope"] == "col" for th in wide["ths"])
     assert any("more columns" in n for n in narrow["notes"]), narrow["notes"]
     for m in (wide, narrow):

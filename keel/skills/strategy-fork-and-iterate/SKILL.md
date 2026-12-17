@@ -44,6 +44,8 @@ references:
 
 # Method
 
+<!-- level1: off -->
+
 ## Step 1 — Resolve the source
 
 - A strategy id the user owns → go to Step 2. Its variants (a 10D vs 30D
@@ -63,7 +65,7 @@ references:
 - A Keel Library entry → `keel_library_list` for the slug, then
   `keel_library_fork(slug=...)` → a new owned `strategy_id`.
 - "That strategy from last week" → `keel_strategy_search(query=..., limit=5)`,
-  confirm which.
+  the match the request names.
 
 ## Step 2 — Read the whole source
 
@@ -90,12 +92,12 @@ For each requested change, classify it:
   then check the downstream type and any slot it now needs;
 - new branch (a filter, a confirmation) → a `Parallel` with the existing
   computation as one branch, not a serial Store/Load chain;
-- structural rewrite → push back: "this is a new strategy; want me to draft
-  it from scratch?"
+- structural rewrite → a new strategy, drafted from scratch, not a version of
+  this one.
 
-Never change the architecture (discrete ↔ continuous, single ↔ multi-signal)
-without asking. Never remove or alter anything unrelated to the request; a bug
-you notice is a separate question, not a silent fix. `Execution(...)` stays as
+A change of architecture (discrete ↔ continuous, single ↔ multi-signal) is a
+different strategy, not an edit. Never remove or alter anything unrelated to
+the request; a bug you notice is a separate change, named, not a silent fix. `Execution(...)` stays as
 it is unless the user asks to change it.
 
 ## Step 4 — Dry run, then save once per user-visible step
@@ -145,7 +147,8 @@ With a checkout, pull the workspace afterwards.
 - "Get more trades" → thresholds / filters / hold periods, not a path change;
   "too much turnover" → smooth the signal or `buffered`; "this period was bad"
   → diagnose the mechanism, no rearchitecture.
-- A larger change is proposed and waits for the user's approval.
+- A larger change is its own version: earlier versions stay restorable
+  (`keel_strategy_restore`, Step 5).
 
 # Output shape
 
@@ -159,8 +162,8 @@ With a checkout, pull the workspace afterwards.
 
 # When NOT to use
 
-- A brand-new strategy → `strategy-creation` (do not fork a nominal template
-  for a structurally different idea).
+- A brand-new strategy → `strategy-creation` (a structurally different idea is
+  a new strategy, not a fork of a nominal template).
 - Just reading a strategy → `keel_strategy_get(include_source=true)`.
 - Running the backtest → `backtest-and-analyze`.
 
@@ -170,3 +173,4 @@ With a checkout, pull the workspace afterwards.
 2. "Based on the shared strategy gDXjURKqWPs8CZ4eXdqAI, can you add a BTC
    beta hedge?"
 3. "Take my funding-carry strategy and switch it to vol-targeted sizing."
+<!-- /level1 -->

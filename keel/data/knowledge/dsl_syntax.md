@@ -1,10 +1,11 @@
+<!-- topic: globals -->
+
 ## DSL Syntax (Python-based)
 
 **Not registered components:** `Globals`, `Universe`, `Execution`,
 `Pipeline`, `Parallel`, `Store`, `StoreValue`, `Load`, `Extract` are DSL
-declarations and syntax, so the component search and component detail do
-not list them. Their params are documented below and in
-`composition_mechanics.md`.
+declarations and syntax, so the component search does not list them. Their
+params are documented below and in `composition_mechanics.md`.
 
 Strategies use Python syntax, NOT YAML. Example:
 

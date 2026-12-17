@@ -22,6 +22,8 @@ references:
 
 # Method
 
+<!-- level1: off -->
+
 Every call here reads; none changes a running strategy.
 
 ## Step 1 — Enumerate
@@ -41,8 +43,8 @@ can lag the web dashboard.
   realized drawdown beside the drawdown its backtest showed.
 - **Totals** — account value, realized and unrealized P&L (both, always),
   funding, fees, running and total strategy counts, from the portfolio view's
-  fields. Do not invent day / week / MTD returns from the summary; fetch a
-  specific view only if asked.
+  fields. The summary carries no day / week / MTD return; a specific view
+  carries them.
 
 ## Step 3 — Flag what needs attention, first
 
@@ -50,13 +52,14 @@ can lag the web dashboard.
   (`view="executions"`, `limit=5`).
 - Realized drawdown beyond the backtest's drawdown.
 - No rebalance in more than 2× the target interval (stale).
-- Net leverage above the user's stated risk preference (ask if unknown).
+- Net leverage above the user's stated risk preference (none stated: nothing
+  to compare).
 
 <!-- profile: full -->
 
 On a local install the stated preference may already be in
-`keel://context/user` (`~/.keel/context.md`), where the host browses
-resources.
+`keel://context/user` (`context.md` in the Keel config directory:
+`$KEEL_CONFIG_DIR`, else `~/.keel`), where the host browses resources.
 
 <!-- /profile -->
 
@@ -73,7 +76,7 @@ evidence; the change itself happens in the Keel web app, and
 
 - A running strategy's Sharpe against its backtest Sharpe needs a sample:
   under ~60 trading days it is noise — say so instead of comparing.
-- "My main account" means filter to it; do not roll everything up.
+- "My main account" means filter to it, not the roll-up of every account.
 - Unrealized is not realized; print both, the difference is real.
 
 # Output shape
@@ -100,3 +103,4 @@ view="overview")` and its read-only views; `recover-from-error` if the tools
 1. "How are my strategies doing?"
 2. "Give me a status across everything that's running."
 3. "What's running right now, and has anything errored?"
+<!-- /level1 -->

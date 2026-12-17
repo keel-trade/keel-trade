@@ -164,7 +164,13 @@ def test_paper_deploy_happy_path(paper_sdk_released, monkeypatch, tmp_path):
     pause_line = ps.DEPLOY_AUTO_PAUSE_DISCLOSURE.full.format(
         idle_days=IDLE_AUTO_PAUSE_DAYS, grace_days=OVER_CAP_GRACE_DAYS
     )
-    assert notes.splitlines() == [fill_line, pause_line, ps.LADDER_LINE.full]
+    # R8W item 3: a start's notes open with what the run is (on paper, not live).
+    assert notes.splitlines() == [
+        ps.DEPLOY_RUNNING_LINE.full,
+        fill_line,
+        pause_line,
+        ps.LADDER_LINE.full,
+    ]
     assert "simulated" in notes
     assert "Backtest → Paper → Live" in notes
     # The text block is the envelope a text host reads; it carries the notes.
@@ -202,7 +208,8 @@ def test_paper_deploy_listed_profile_renders_the_listed_lines(paper_sdk_released
     monkeypatch.setenv("KEEL_SERVER_PROFILE", "listed")
     env = get("keel_paper_deploy").handler({"strategy_id": "strat_y"}, ctx).to_envelope()
     assert env["url"] == "https://app.usekeel.io/paper/dep_x"
-    assert env["run_notes"].splitlines()[0] == ps.DEPLOY_FILL_DISCLOSURE.listed
+    assert env["run_notes"].splitlines()[0] == ps.DEPLOY_RUNNING_LINE.listed
+    assert env["run_notes"].splitlines()[1] == ps.DEPLOY_FILL_DISCLOSURE.listed
     assert env["run_notes"].splitlines()[-1] == ps.LADDER_LINE.listed
 
 
@@ -235,7 +242,7 @@ def test_paper_deploy_registration(paper_sdk_released):
     assert tool.toolset == "paper"
     assert tool.confirm_in_cli is False
     assert tool.annotations == {
-        "title": "Paper-Trade a Strategy (Simulated)",
+        "title": "Start a Paper Run (Simulated)",
         "readOnlyHint": False,
         "destructiveHint": False,
         "idempotentHint": False,
@@ -243,12 +250,25 @@ def test_paper_deploy_registration(paper_sdk_released):
         # PT2-90 aligned both paper tools with keel_backtest_run).
         "openWorldHint": False,
     }
-    assert tool.listed_title == "Start Paper Run (Simulated)"
+    assert tool.listed_title == "Start a Paper Run (Simulated)"
     first_sentence = tool.description.split(". ")[0]
     assert "simulated" in first_sentence
     assert len(tool.listed_description or "") >= 200
-    props = tool.input_schema["properties"]
+    # The published schema with level 1 off (today's): the level 1 inputs (lane D6) are declared on the tool and
+    # published only while the caller's service lists `books_events` (tests/test_d6_book_tools_level1.py).
+    from keel.tools.outcomes._base import level1_inputs, without_level1_inputs
+
+    props = without_level1_inputs(tool.input_schema)["properties"]
     assert set(props) == {"strategy_id", "schedule", "simulated_capital", "config_id"}
+    assert set(level1_inputs(tool.input_schema)) == {
+        "commit_id",
+        "rests_on",
+        "terms",
+        "follows_book",
+        "repeat_key",
+        # D-09 (Q-10100): a paper start's first trade, now or at the next scheduled run, as live's start_now
+        "first_run",
+    }
     assert props["simulated_capital"]["enum"] == [1000, 10000, 100000]
     assert props["simulated_capital"]["default"] == 10000
     assert tool.input_schema["required"] == ["strategy_id"]
@@ -378,7 +398,7 @@ def test_paper_control_registration(paper_sdk_released):
     assert tool.toolset == "paper"
     assert tool.confirm_in_cli is True
     assert tool.annotations["destructiveHint"] is True
-    assert tool.annotations["title"] == "Control a Paper Run (Simulated)"
+    assert tool.annotations["title"] == "Change a Paper Run (Simulated)"
     assert "simulated" in tool.description
     props = tool.input_schema["properties"]
     assert props["action"]["enum"] == ["pause", "resume", "stop", "restart", "update"]
@@ -589,16 +609,17 @@ def test_paper_quota_wall_is_the_neutral_plan_limit_wall(
     assert "action_url" not in envelope or envelope["action_url"] is None
     points = envelope["talking_points"]
     assert len(points) >= 1
-    # The exact-equality arm: the wall's lines plus the ask-first slot line
-    # (agents swapped running paper runs without asking; ledger Q-7605), and
-    # nothing else.
+    # The exact-equality arm: the wall's lines plus the slot line, which states
+    # what a stop costs as a fact (agents swapped running paper runs; ledger
+    # Q-7605; QD-110 (2), QD-112), and nothing else.
     from keel.tools.outcomes._paper_strings import PAPER_WALL_SLOT_LINE
 
     assert points == [
         *quota_wall_lines(_paper_wall_error().input),
         PAPER_WALL_SLOT_LINE.form(listed=False),
     ]
-    assert "ask the user" in points[-1].lower()
+    assert "ends that run's record" in points[-1]
+    assert "ask the user" not in points[-1].lower()
     assert not [p for p in points if _WALL_FORBIDDEN_RE.search(p)]
     assert envelope["resume"]["verify_call"]["tool"] == "keel_paper_deploy"
     # The call's own arguments, as the adapter handed them to the handler
@@ -1794,9 +1815,10 @@ def test_copy_law_no_standalone_live_on_a_practice_render(
 # arms never change. Seed: emit the clause without the PAPER_SDK_RELEASED
 # check ⇒ the held arm reds.
 
+#: W3 (QD-112): the line states the numbers; "clears Keel's good-result bar" is gone on every account.
 _HEAD_DEPLOY_LINE = (
-    "This backtest clears Keel's good-result bar (Sharpe 1.72, max drawdown -14.3%, "
-    "over 364 days). Taking it live is a human step — review and deploy at {url} — or do "
+    "This backtest: Sharpe 1.72, max drawdown -14.3%, "
+    "over 364 days. Taking it live is a human step — review and deploy at {url} — or do "
     "nothing: nothing goes live without your explicit approval."
 )
 
@@ -1870,7 +1892,7 @@ def test_released_arm_holds_whole(paper_sdk_released, monkeypatch, tmp_path):
     from tests._research_delta import RESEARCH_ADDITIONS, RESEARCH_MCP_ADDITIONS
     from tests._screeners_delta import SCREENER_ADDITIONS, SCREENER_MCP_ADDITIONS
 
-    assert len(SCREENER_ADDITIONS) == 19 and SCREENER_ADDITIONS <= set(OUTCOMES)
+    assert len(SCREENER_ADDITIONS) == 20 and SCREENER_ADDITIONS <= set(OUTCOMES)
     assert len(SCREENER_MCP_ADDITIONS) == 14
     held_numbers = {"tools_registry": 48, "tools_local_default": 45}
     assert sorted(n for n in OUTCOMES if "paper" in n) == [
@@ -1919,11 +1941,16 @@ def test_released_arm_holds_whole(paper_sdk_released, monkeypatch, tmp_path):
     assert len(touched) + 2 == 6  # four descriptions, the guard's paper arm, the deploy line
 
 
-def test_paper_descriptions_say_ask_before_stopping_a_run():
-    """Agents swapped a running paper run for a new one without asking far more
-    often than they hit the slot wall (prod, 2026-10-17..11-16), so every paper
-    description that says a stop frees a slot also says to ask the user first.
-    Control: the deploy description still says `update` keeps a run's record."""
+def test_paper_descriptions_say_a_stop_ends_the_record():
+    """Agents swapped a running paper run for a new one far more often than they
+    hit the slot wall (prod, 2026-10-17..11-16), so every paper description that
+    says a stop frees a slot also says the stop ends that run's record: the
+    protection kept as a fact (QD-110 (2)), with no ask (QD-103, QD-112).
+    Control: the deploy description still says `update` keeps a run's record.
+
+    SEED (R9T, 2026-12-16): " and ends its record" dropped from the listed
+    deploy copy -> red naming deploy_listed; an "ask the user" put back into the
+    full control copy -> red naming control."""
     from keel.tools.outcomes.paper_control import (
         PAPER_CONTROL_DESCRIPTION,
         PAPER_CONTROL_LISTED_DESCRIPTION,
@@ -1940,6 +1967,11 @@ def test_paper_descriptions_say_ask_before_stopping_a_run():
         "control_listed": PAPER_CONTROL_LISTED_DESCRIPTION,
     }
     assert len(texts) == 4 and all(texts.values())  # non-vacuity
-    missing = [name for name, text in texts.items() if "ask the user" not in text]
+    stop_fact = re.compile(
+        r"ends? (?:the|its|that run's) record[^.]*frees|frees[^.]*ends? (?:the|its|that run's) record"
+    )
+    missing = [name for name, text in texts.items() if not stop_fact.search(text)]
     assert not missing, missing
+    asked = [name for name, text in texts.items() if "ask the user" in text.lower()]
+    assert not asked, asked
     assert "`update` that run instead" in PAPER_DEPLOY_DESCRIPTION

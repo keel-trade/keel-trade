@@ -324,3 +324,48 @@ def test_attempt_refresh_uses_configured_api_url(isolated_config):
     )
     attempt_refresh(load_config())
     assert route.called
+
+
+# ── Q-2605: a refresh keeps the org a claim pinned; a fresh login clears it ──
+
+
+def _due_login(**extra) -> KeelConfig:
+    return KeelConfig(
+        api_key="jwt.old",
+        api_url="https://api.usekeel.io",
+        refresh_token="krt_old",
+        token_expires_at=datetime.now(timezone.utc) - timedelta(seconds=10),
+        client_name="Keel CLI/0.4.0",
+        **extra,
+    )
+
+
+def _refresh_ok():
+    respx.post("https://api.usekeel.io/v1/auth/oauth/refresh").mock(
+        return_value=httpx.Response(
+            200, json={"access_token": "jwt.new", "refresh_token": "krt_new", "token_type": "Bearer", "expires_in": 3600}
+        )
+    )
+
+
+@respx.mock
+def test_a_refresh_after_a_claim_keeps_the_claimed_org(isolated_config):
+    save_config(_due_login(active_org_id="org_CLAIMED"))
+    _refresh_ok()
+    config = attempt_refresh(load_config())
+    assert config.api_key == "jwt.new"
+    assert config.active_org_id == "org_CLAIMED"
+    assert load_config().active_org_id == "org_CLAIMED"
+    # And the next client sends it.
+    from keel.client import KeelClient
+
+    assert KeelClient(load_config())._auth_headers().get("X-Org-Id") == "org_CLAIMED"
+
+
+def test_a_fresh_login_still_starts_with_a_clean_org_context(isolated_config):
+    # Control: CL-9's rule for a new login is unchanged.
+    save_config(_due_login(active_org_id="org_CLAIMED"))
+    config = store_oauth_tokens(access_token="jwt.login", refresh_token="krt_login", expires_in=3600)
+    assert config.active_org_id is None
+    assert load_config().active_org_id is None
+

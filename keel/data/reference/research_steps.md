@@ -19,14 +19,14 @@ One line a step; `keel_help(topic="step:<Name>")` reads one in full.
 - `ReturnByCoin`: Where the return came from. Accepts Book.
 - `MarketStates`: Up and down markets. Accepts Returns.
 - `CorrelationWithRunning`: Alike what you already run. Accepts Returns.
-- `RankIC`: How well it ranks, by days ahead. Accepts Scores. Ranges: `horizons` any value from 1 to 60.
+- `RankIC`: How well it ranks, by days ahead. Accepts Scores. Ranges: `horizons` any value from 1 to 60; `tiers` any value from 1 to 500.
 - `Fifths`: Fifths, as bars and as paths. Accepts Scores. Ranges: `horizon` any value from 1 to 60.
 - `SplitCompare`: Before and after the split. Accepts Scores, Mask, Events, Labels, Grid. Ranges: `horizons` any value from 1 to 60.
 - `DateShuffle`: Against chance. Accepts Scores. Ranges: `horizon` any value from 1 to 60.
 - `ICOverTime`: Ranking skill through time, and by month. Accepts Scores. Ranges: `window_days` any value from 20 to 180; `horizon` any value from 1 to 60.
 - `TurnoverCoverage`: Turnover and coverage. Accepts Scores.
 - `Overlap`: Alike other signals. Accepts Scores.
-- `WhatsLeft`: What's left after the others. Accepts Scores. Ranges: `horizon` any value from 1 to 60.
+- `WhatsLeft`: What's left after the others. Accepts Scores. Ranges: `horizon` any value from 1 to 60; `horizons` any value from 1 to 60.
 - `TodaysRanking`: The ranking on the last day. Accepts Scores.
 - `InsideOutside`: Inside the filter against outside it. Accepts Mask. Ranges: `horizons` any value from 1 to 60.
 - `ByRegime`: Returns in each regime. Accepts Labels. Ranges: `horizons` any value from 1 to 60.
@@ -95,7 +95,7 @@ Each `STUDY_*` code the validator can return, and its fix.
 - `STUDY_COINS_HOW_MISSING`: Add chosen=ByHand(), or the rule that picked them.
 - `STUDY_COINS_UNKNOWN`: Remove <coin>, or pick a coin the store carries.
 - `STUDY_COINS_UNORDERED`: Choose the coins by trading volume, or vary them another way.
-- `STUDY_COINS_UNRESOLVED`: Choose the coins another way, for example the top 100 by 30-day volume.
+- `STUDY_COINS_UNRESOLVED`: for example, pick the coins on 2025-04-22 or later, or name them with ByHand().
 - `STUDY_COSTS_INVALID`: Set <name> inside that range.
 - `STUDY_COSTS_NOT_USED`: Set the costs to none.
 - `STUDY_DATA_MANUAL`: Leave the data snapshot out and save; reading other data is a linked study.
@@ -149,18 +149,19 @@ Each `STUDY_*` code the validator can return, and its fix.
 - `STUDY_STEP_PARAM_UNKNOWN`: Use one of: <valid>.
 - `STUDY_STEP_REF_INVALID`: Name a settings grid step, or a map from another study on the same footing.
 - `STUDY_STEP_SUBJECT_TYPE`: Add a subject this step reads, or remove the step.
-- `STUDY_STEP_UNKNOWN`: Pick a step from the step catalog (keel research steps).
+- `STUDY_STEP_UNKNOWN`: Pick a step from the step catalog; the research steps help topic lists every step.
 - `STUDY_STEP_UNRESOLVED`: Save the study again so <what> is written.
 - `STUDY_STUDYOUT_UNRUN`: Name a version that has run.
 - `STUDY_SUBJECT_AMBIGUOUS`: Save a version with one lb.
 - `STUDY_SUBJECT_DUPLICATE`: Remove one of them, or pin another version.
 - `STUDY_SUBJECT_ID_DUPLICATE`: Rename the second one.
-- `STUDY_SUBJECT_KIND_MISMATCH`: Study one of its columns as a signal instead.
+- `STUDY_SUBJECT_KIND_MISMATCH`: Each of its columns is an output, studied as an output subject.
 - `STUDY_SUBJECT_NOT_FOUND`: Pick a version from your own work or Keel's library.
 - `STUDY_SUBJECT_OUTPUT_NOT_FOUND`: Use one of its outputs: <valid>.
 - `STUDY_SUBJECT_REF_MALFORMED`: Copy the reference from the strategy's page or from `keel_strategy_get`.
 - `STUDY_SUBJECT_ROLE_MISMATCH`: Remove the role given to it, or pick an output whose role is <role>.
 - `STUDY_SUBJECT_UNPINNED`: Pin it: <pinned>.
+- `STUDY_SUBJECT_VARIATION`: Write it as a Setting of that version, with the settings in set={...}: it studies the variation, and nothing is saved.
 - `STUDY_SYNTAX`: for example, check the brackets, commas and quotes near line 1.
 - `STUDY_UNKNOWN_CALL`: for example, subjects are referenced, not written here: add the pipeline to Subjects as Strategy(`"str_…@n"`).
 - `STUDY_VARIANT_INVALID`: Adjust `fast_period` or `slow_period` so `fast_period` < `slow_period`.

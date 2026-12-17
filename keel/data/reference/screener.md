@@ -65,8 +65,13 @@ trade-window safety certification is declared for `RollingMean`.
 
 ## Roles and units
 
-Numeric per-coin outputs infer `signal`; a yes/no mask infers `filter`; a
-market-wide series infers `regime`. Declare `universe` or `event` explicitly
+Every output has a role. Left undeclared, it is inferred: a numeric per-coin
+output infers `signal`, a yes/no mask infers `filter`, a market-wide series
+infers `regime`. An inferred role does not make a signal: a file whose roles
+are inferred is saved as a screen. To save a signal, declare every output's
+role (`signal`, `filter`, `event` or `regime`) and save no view, for example
+`Outputs(slots=["carry"], roles={"carry": "signal"})`; the file is then
+listed with signals, not screens. Declare `universe` or `event` explicitly
 on a compatible mask, for example:
 
 ```python fragment
@@ -94,8 +99,8 @@ writing a threshold:
   Unknown output units may be declared by the view and are labelled as such.
 
 Store raw, readable values by default (`ROC(period=7)` is a % change; funding
-scaled to `rate_per_year`). A cross-sectional step is for an explicit ask to
-rank or compare across coins: `CrossSectionalZScore` is a rank-normal score
+scaled to `rate_per_year`). A cross-sectional step replaces each coin's value
+with where it stands among the others: `CrossSectionalZScore` is a rank-normal score
 (z = Φ⁻¹(rank/(N+1)), about ±1.85 at 30 coins); its `Column` label
 names the value then the scale, e.g.
 `Column("Funding · rank across coins (σ scale)", unit="score")`, never a bare
@@ -154,6 +159,18 @@ Use the supported actions (test as a strategy, use as filter/universe/signal,
 or pin a list into a sized book) to preview a normal strategy, then save it
 atomically. Auto-refresh is an owner action distinct from Publish; private
 screens can refresh.
+
+## Refreshing a screen
+
+Auto-refresh recomputes a saved screen after each closed bar of its clock, no
+faster than the plan refreshes saved screens: a screen whose bars close faster
+is turned on at the plan's pace, and the answer says so. A refresh spends none
+of the plan's backtests. Plans bound how many screens refresh and how often;
+`keel_plan_usage` reports both. On the CLI (`keel screener refresh`) and a
+local server the screen's refresh call turns it on, and off again; on the
+listed connector it is set in the Keel app.
+Auto-refresh is an owner action apart from publishing; a private screen can
+refresh where the plan allows it.
 
 ## Plan limits on screens
 

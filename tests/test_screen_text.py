@@ -534,7 +534,9 @@ def test_the_curated_list_text_is_its_lines_and_carries_no_thumbnail(text_only, 
     if text_only == "1":
         assert text == (
             "Keel's screens:\nTop movers · The coins that moved most over the last day. · "
-            "Hourly bars · 10 of 179 pass · https://usekeel.io/screens/top-movers · shr_movers"
+            "Hourly bars · 10 of 179 pass · https://usekeel.io/screens/top-movers · shr_movers\n"
+            # Q-8395: the copy call a host lists, once, under the rows it applies to.
+            'To make one your own: keel_strategy_fork(source="<its share_id>").'
         )
 
 
@@ -612,9 +614,9 @@ def served(tool_name, args, client, monkeypatch):
 
 
 def card_shown(markdown):
-    from keel.tools.outcomes._mcp_adapter import CARD_SHOWN_LINE
-
-    return CARD_SHOWN_LINE + "\n\n" + markdown
+    """A card answer's text: its markdown. The per-answer ``card:`` preface is retired by default (R10A item 3; the
+    instructions head says it once)."""
+    return markdown
 
 
 @pytest.mark.parametrize("text_only", ["1", "0"])
@@ -691,7 +693,8 @@ def test_a_dry_run_checks_and_previews_without_a_revision(monkeypatch):
     result, envelope = served(
         "keel_screener_view_set", {**SAVE, "dry_run": True}, client, monkeypatch
     )
-    lines = result.content[0].text.split("\n\n", 1)[1].splitlines()
+    # R10A item 3: no `card:` preface before the receipt (retired by default)
+    lines = result.content[0].text.splitlines()
     assert lines[:2] == [
         "Checked, not saved: the view is valid.",
         "units: funding_now is a rate per year",

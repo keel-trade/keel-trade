@@ -47,8 +47,9 @@ import pytest
 #: current_count=1))`` (libs/platform_auth/quota.py:291-313, :356-388);
 #: ``quota`` is ``parse_denial_reason`` of it (:391-408) plus ``plan`` and
 #: ``higher_plans`` (services/keel-api/src/errors.py ``_quota_with_paths``,
-#: against the org's own ``(plan, plan_version)``, here a v2 Free: the
-#: catalog's Trader 5 and Pro 20, value-and-pricing spec 01); ``code`` is
+#: against the org's own ``(plan, plan_version)``, here a v2 Free, whose
+#: way up is the ladder sold today: plans v3's Trader 5, Quant 10 and Pro 20,
+#: value-and-pricing spec 02); ``code`` is
 #: ``DENIAL_CODES["cap_exceeded"]`` (quota.py:116-122); ``detail`` is
 #: ``_entitlement_detail``'s cap sentence and ``type`` is
 #: ``_ERROR_TYPES["forbidden"]`` (errors.py). The label is what keel-api
@@ -72,8 +73,9 @@ SERVED_PAPER_CAP_403 = {
         "plan": "free",
         "plan_name": "Free",
         "higher_plans": [
-            {"plan": "trader", "version": "v2", "name": "Trader", "limit": 5},
-            {"plan": "pro", "version": "v2", "name": "Pro", "limit": 20},
+            {"plan": "trader", "version": "v3", "name": "Trader", "limit": 5},
+            {"plan": "quant", "version": "v3", "name": "Quant", "limit": 10},
+            {"plan": "pro", "version": "v3", "name": "Pro", "limit": 20},
         ],
     },
 }

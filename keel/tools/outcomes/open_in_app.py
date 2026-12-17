@@ -81,6 +81,26 @@ TARGET_KINDS: dict[str, str] = {
 }
 
 
+#: L1-07 (host walk 2026-12-16b C3: claude.ai called keel_app_link and never gave the person the link): the answer's
+#: one sentence a person reads, with the link in it, so the fact arrives ready to relay (QD-103: it describes the
+#: link; it asks nothing of the agent). Keyed by the route the link took.
+LINK_WORDS: dict[str, str] = {
+    "strategy": "This strategy's page in the Keel web app",
+    "result": "This screen result in the Keel web app",
+    "backtest": "This backtest's results in the Keel web app",
+    "share": "The public share page",
+    "live": "This running strategy's page in the Keel web app",
+    "paper": "This paper run's page in the Keel web app",
+    "study": "This study in the Keel web app",
+    "project": "This project in the Keel web app",
+}
+
+
+def link_line(route: str, url: str) -> str:
+    """``LINK_WORDS[route]: <url>``, the sentence the answer's ``link_line`` carries."""
+    return f"{LINK_WORDS.get(route, 'In the Keel web app')}: {url}"
+
+
 def _research_target(route_kind: str, target_id: str) -> bool:
     """A study, a project, or a shared study's 23-character id: the links that exist only with Research."""
     return route_kind in ("study", "project") or (
@@ -259,6 +279,28 @@ def app_url_for(
     )
 
 
+def _paper_or(route_kind: str, target_id: str, ctx: ToolContext) -> str:
+    """``paper`` for a running strategy's id that is a paper book, else ``route_kind`` (3C-34, level 1).
+
+    A ``dep_`` id names a live or a paper run, and only its detail row says which (``venue.capital_class``,
+    ``live_monitor._read_run_class``), so with level 1 on this one read decides; the monitor already links a paper
+    book's ``/paper/`` page. Off, or where run labels are not shown (listed with paper off), no read is made and the
+    link is today's ``/live/``. A failed read keeps ``/live/``, which the app redirects to a paper page itself."""
+    from ._toolsets import level1_on
+
+    if route_kind != "live" or not level1_on():
+        return route_kind
+    from .live_monitor import _labels_shown, _read_run_class
+
+    if not _labels_shown():
+        return route_kind
+    try:
+        run_class = _read_run_class(ctx.get_client(), target_id)
+    except KeelError:
+        return route_kind
+    return "paper" if run_class == "practice" else route_kind
+
+
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     target_id = (args.get("id") or "").strip()
     if not target_id:
@@ -328,14 +370,25 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                 ),
             )
 
-    url = app_url_for(route_kind, target_id, ctx)
+    route = _paper_or(route_kind, target_id, ctx)
+    url = app_url_for(route, target_id, ctx)
+    extra: dict = {
+        "url": url,
+        "target_kind": kind,
+        "id": target_id,
+        "link_line": link_line(route, url),
+    }
+    if route_kind == "strategy":
+        # Level 1 (RW-46; round 3b item 18): a strategy's page is where it goes live, so the link names the version
+        # going live would deploy and the paper books that run it (`_handoff.go_live_basis`; None off: today's).
+        # L2-54 (T25): and Keel's size with the run it rests on, from the size preview, which mints nothing.
+        from ._handoff import go_live_basis
 
-    return OutcomeResult(
-        run_id=None,
-        hero_url=url,
-        share_url=None,
-        extra={"url": url, "target_kind": kind, "id": target_id},
-    )
+        go_live = go_live_basis(ctx, target_id, None, preview_size=True)
+        if go_live is not None:
+            extra["go_live"] = go_live
+
+    return OutcomeResult(run_id=None, hero_url=url, share_url=None, extra=extra)
 
 
 # Lead sentence is R4's policy-vetted language (research/08) and is asserted verbatim by

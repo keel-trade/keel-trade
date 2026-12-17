@@ -1202,8 +1202,14 @@ def test_strategy_fork_sends_empty_object_body_not_null():
     ctx = ToolContext(api_client=fake, is_tty=False)
     OUTCOMES["keel_strategy_fork"].handler({"source": "str_xyz"}, ctx)
     body = next(c[2] for c in fake.calls if c[1] == "/v1/strategies/str_xyz/fork")
-    assert body == {}, f"fork should send empty object body, not {body!r}"
+    # Q-8395 (2026-11-24): a copy asks to be fitted to the plan by default, so the body carries that and nothing
+    # else; it is an object either way, never null.
+    assert body == {"narrow_to_plan": True}, f"fork should send an object body, not {body!r}"
     assert body is not None
+    fake.calls.clear()
+    OUTCOMES["keel_strategy_fork"].handler({"source": "str_xyz", "narrow_to_plan": False}, ctx)
+    exact = next(c[2] for c in fake.calls if c[1] == "/v1/strategies/str_xyz/fork")
+    assert exact == {}, f"fork should send empty object body, not {exact!r}"
 
 
 def test_strategy_fork_by_share_id_uses_fork_with_edits():
@@ -1219,7 +1225,8 @@ def test_strategy_fork_by_share_id_uses_fork_with_edits():
     # SDK sent `share_link_id`, the name the OTHER fork endpoint uses, and
     # every share-link fork 422'd).
     body = next(c[2] for c in fake.calls if c[1] == "/v1/strategies/fork-with-edits")
-    assert body == {"share_id": "gDXjURKqWPs8"}
+    # ... beside the copy's default fit to the plan (Q-8395, 2026-11-24).
+    assert body == {"share_id": "gDXjURKqWPs8", "narrow_to_plan": True}
 
 
 def test_strategy_diff_version_mode_calls_remote():

@@ -111,6 +111,7 @@
         "tiles": [],
         "top": null
       },
+      "level1": true,
       "studies": [
         {
           "archived": false,
@@ -358,7 +359,7 @@
   },
   "content": [
     {
-      "text": "card: where the host draws Keel cards, the user sees what follows as a card carrying its name, links and ids, so a reply can call it by name; the ids and links here serve tool calls and hosts without cards.\n\nStudies: 12 shown of 12 (2 running, 1 stopped, 1 didn't finish, 7 done, 1 done with runs that didn't finish)\n- stu_000012 · Check · Momentum rotation v3 · Done · Oct 29 · 2 didn't finish — 1 of 9 bars met\n- stu_000011 · Check · Momentum rotation v3 · Stopped at 9 of 26 runs — 1 of 9 bars met\n- stu_000010 · Check · Momentum rotation v3 · Didn't finish\n- stu_000009 · Check · Momentum rotation v3 · Queued\n- stu_000008 · Check · Momentum rotation v3 · Running\n- stu_000007 · Entries and exits · Momentum rotation v3, entries and exits · Done · Oct 29 — After the event against random dates, 5 days: −0.90%\n- stu_000006 · Settings map · Lookback map of Momentum rotation v3 · Done · Oct 29\n- stu_000005 · Settings map · Lookback × hold · Done · Oct 29 — Nearby settings as a share of yours: −0.78 (nearby −0.23 against yours 0.29)\n- stu_000004 · Compare · Momentum rotation v3 vs v4 · Done · Oct 29 — Sharpe over the window, Momentum rotation v4: −0.44\n- stu_000003 · Compare · Signals, side by side · Done · Oct 29 — Effective number of different results: 1.77\n- stu_000002 · Signal study · Size, by 30-day dollar volume · Done · Oct 29 — How well it ranks, next day: −0.010 (t −2.4)\n- stu_000001 · Check · Momentum rotation v3 · Done · Oct 29 — 1 of 9 bars met\nView in Keel: https://staging-app.tailf4d598.ts.net/research",
+      "text": "Studies: 12 shown of 12 (2 running, 1 stopped, 1 didn't finish, 7 done, 1 done with runs that didn't finish)\n- stu_000012 · Check · Momentum rotation v3 · Done · Oct 29 · 2 didn't finish — 1 of 9 bars met\n- stu_000011 · Check · Momentum rotation v3 · Stopped at 9 of 26 runs — 1 of 9 bars met\n- stu_000010 · Check · Momentum rotation v3 · Didn't finish\n- stu_000009 · Check · Momentum rotation v3 · Queued\n- stu_000008 · Check · Momentum rotation v3 · Running\n- stu_000007 · Entries and exits · Momentum rotation v3, entries and exits · Done · Oct 29 — After the event against random dates, 5 days: −0.90%\n- stu_000006 · Settings map · Lookback map of Momentum rotation v3 · Done · Oct 29\n- stu_000005 · Settings map · Lookback × hold · Done · Oct 29 — Nearby settings as a share of yours: −0.78 (nearby −0.23 against yours 0.29)\n- stu_000004 · Compare · Momentum rotation v3 vs v4 · Done · Oct 29 — Sharpe over the window, Momentum rotation v4: −0.44\n- stu_000003 · Compare · Signals, side by side · Done · Oct 29 — Effective number of different results: 1.77\n- stu_000002 · Signal study · Size, by 30-day dollar volume · Done · Oct 29 — How well it ranks, next day: −0.010 (t −2.4)\n- stu_000001 · Check · Momentum rotation v3 · Done · Oct 29 — 1 of 9 bars met\nView in Keel: https://app.usekeel.io/research",
       "type": "text"
     }
   ],
@@ -370,9 +371,9 @@
       "failed": 1,
       "running": 2
     },
-    "hero_url": "https://staging-app.tailf4d598.ts.net/research",
+    "hero_url": "https://app.usekeel.io/research",
     "links": {
-      "app": "https://staging-app.tailf4d598.ts.net/research"
+      "app": "https://app.usekeel.io/research"
     },
     "pagination": {
       "has_more": false
@@ -518,7 +519,7 @@
       }
     ],
     "studies_total": 12,
-    "url_line": "View in Keel: https://staging-app.tailf4d598.ts.net/research",
+    "url_line": "View in Keel: https://app.usekeel.io/research",
     "view": {
       "at": "2026-11-17T00:00:19.000Z",
       "kind": "study",

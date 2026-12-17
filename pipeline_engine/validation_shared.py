@@ -730,6 +730,57 @@ class OutputDescriptor:
         return result
 
 
+#: The roles a signal's outputs may carry (never ``universe``). keel-api's
+#: ``routers/strategies._SIGNAL_HEAD_SQL`` owns "this file is a signal" and
+#: lists the same four; ``dsl/outputs_validation_test.py`` holds them together.
+SIGNAL_ROLES: tuple[str, ...] = ("signal", "filter", "event", "regime")
+
+
+def signal_shortfall(outputs: list[OutputDescriptor]) -> dict[str, Any] | None:
+    """Why a file with outputs is a screen and not a signal, or ``None`` (Q-9653).
+
+    The rule (D-415 D1), stated here and applied by keel-api's strategies
+    list: a file is a signal only when every output's role is a signal role
+    and is DECLARED in ``Outputs(..., roles={...})``. An inferred role leaves
+    the file a screen, because almost every screen column infers ``signal``.
+    This function reads the role half of that rule from the descriptors; it
+    cannot see the other half (a saved view also keeps a file a screen).
+
+    ``None`` when nothing is short: no outputs (a strategy), every role
+    declared (a signal, unless it has a saved view), or a ``universe`` role
+    (a screen on purpose). Otherwise a block for a server to add to a dry-run
+    or save answer on request; it changes no answer by itself:
+
+    - ``inferred`` / ``declared``: the output names on each side, in order;
+    - ``meant_signal``: at least one role was declared, so the caller plainly
+      meant a signal and one or more outputs were left out of ``roles``;
+    - ``roles``: every output's role, ready to paste into ``roles={...}``;
+    - ``line``: the one sentence that says why, and the call that fixes it.
+    """
+    import json
+
+    if not outputs or any(d.role not in SIGNAL_ROLES for d in outputs):
+        return None
+    inferred = [d.name for d in outputs if d.role_source != "declared"]
+    if not inferred:
+        return None
+    names = inferred[0] if len(inferred) == 1 else f"{', '.join(inferred[:-1])} and {inferred[-1]}"
+    roles = {d.name: d.role for d in outputs}
+    return {
+        "inferred": inferred,
+        "declared": [d.name for d in outputs if d.role_source == "declared"],
+        "meant_signal": len(inferred) < len(outputs),
+        "roles": roles,
+        "line": (
+            "This file is a screen, not a signal: "
+            f"the role{'' if len(inferred) == 1 else 's'} of {names} "
+            f"{'is' if len(inferred) == 1 else 'are'} inferred. "
+            "A signal declares every output's role: "
+            f"Outputs(slots={json.dumps(list(roles))}, roles={json.dumps(roles)})."
+        ),
+    }
+
+
 @dataclass
 class ValidationResult:
     """Aggregated validation result with structured issues."""
@@ -745,10 +796,23 @@ class ValidationResult:
     units: list[dict[str, str]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
-        from pipeline_engine.units import unit_words
+        from pipeline_engine.units import output_words
 
+        # Q-9647: the sentence reads the descriptor a screen run reads. A known
+        # unit is worded as before; an unknown one states the type and range.
         self.units = [
-            {"output": d.name, "unit": d.unit, "sentence": unit_words(d.name, d.unit)}
+            {
+                "output": d.name,
+                "unit": d.unit,
+                "sentence": output_words(
+                    d.name,
+                    d.unit,
+                    value_type=d.value_type,
+                    domain=d.domain,
+                    domain_source=d.domain_source,
+                    tier=d.tier,
+                ),
+            }
             for d in self.outputs
         ]
 
@@ -1625,6 +1689,8 @@ def asset_select_outside_universe(symbols: Any, resolved: Any) -> list[str]:
 
 __all__ = [
     "OutputDescriptor",
+    "SIGNAL_ROLES",
+    "signal_shortfall",
     "asset_select_outside_universe",
     "TypeFlowEntry",
     "ValidationIssue",

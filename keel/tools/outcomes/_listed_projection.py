@@ -140,6 +140,9 @@ LISTED_DEPLOYMENT_FIELDS: tuple[str, ...] = (
     "paused_reason",
     "paused_at",
     "money_freshness",
+    # Q-9186 (open list L1-21): a held, settled, winding-down or capped market's banner (hip3-markets S05 §5.8.1),
+    # the server's own sentence in `detail`; absent when there is nothing to say, so most rows are unchanged.
+    "market_conditions",
 )
 
 #: What the paper build adds to a deployment row that the listed connector
@@ -166,10 +169,28 @@ LISTED_PAPER_ADDED_KEYS: frozenset[str] = frozenset(
 )
 
 
+#: What level 1 adds to a deployment row, kept on listed only while level 1 is
+#: on for the caller and its service lists ``books_return`` (quant-direction-
+#: and-plans lane D8; lane K, Q-9651): the all-books row's return including
+#: open positions (``include=book_return``), beside ``total_pnl``, which is
+#: realised only. Every member is the service's copy of the single-book equity
+#: read; it names no account, key or hash.
+LISTED_LEVEL1_DEPLOYMENT_FIELDS: tuple[str, ...] = ("book_return",)
+
+#: The capability the all-books return is asked under (``live_monitor``).
+_BOOKS_RETURN_CAPABILITY = "books_return"
+
+
 def listed_deployment_fields(*, paper: bool) -> tuple[str, ...]:
     """The listed deployment-row allow-list: HEAD's, plus the paper fields
-    only when the listed flag is on."""
-    return LISTED_DEPLOYMENT_FIELDS + (LISTED_PAPER_DEPLOYMENT_FIELDS if paper else ())
+    only when the listed flag is on, plus level 1's only while level 1 is on
+    for the caller (off, HEAD's tuple exactly)."""
+    from ._toolsets import level1_on
+
+    fields = LISTED_DEPLOYMENT_FIELDS + (LISTED_PAPER_DEPLOYMENT_FIELDS if paper else ())
+    if level1_on(_BOOKS_RETURN_CAPABILITY):
+        fields += LISTED_LEVEL1_DEPLOYMENT_FIELDS
+    return fields
 
 
 def strip_paper_added(value: Any) -> Any:
@@ -278,6 +299,7 @@ def listed_live_data(view: str, data: Any, *, paper: bool = False) -> Any:
 __all__ = [
     "LISTED_DEPLOYMENT_FIELDS",
     "LISTED_INTERNAL_KEYS",
+    "LISTED_LEVEL1_DEPLOYMENT_FIELDS",
     "LISTED_LIBRARY_VARIANT_FIELDS",
     "LISTED_NOTE_FIELDS",
     "LISTED_PAPER_ADDED_KEYS",

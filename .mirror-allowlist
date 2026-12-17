@@ -45,6 +45,8 @@ keel/data/knowledge/*.md
 keel/data/patterns/*.md
 keel/data/reference/*.md
 keel/skills/*/SKILL.md
+# Round L2b, lane E1: each edited skill's next-test entries (read by no code; _bundled serves only SKILL.md).
+keel/skills/*/evals.md
 # MCP-Apps card widget assets (client-rendered card JS/CSS/HTML templates).
 # Intentionally public: they ship in the PyPI wheel already, and DP2
 # (no client-side analytics — publicly verifiable in the mirror) REQUIRES
@@ -117,12 +119,27 @@ tests/fixtures/listed_*_head.json
 # test_plan_limits_first_week_golden.py): staging-probe shapes, numbers and
 # dates only, no ids.
 tests/fixtures/plan_limits_first_week_golden.json
+# The plans link's neutral golden (QD-102, test_plans_link_claude.py): every
+# scenario as a non-Claude host reads it, a fake org, no ids.
+tests/fixtures/plans_link_neutral_golden.json
 # Gate S's golden transcripts for the research verbs (Research BUILD-PLAN §16; test_research_transcripts.py).
 tests/fixtures/research_transcripts.json
+# Round L2, lane C2 (test_rl2_c2_studies.py, test_rl2_c2_find_measures.py): W18's map page and W40's Check as
+# served, every id and host replaced, and the measures list recorded from research.measures.
+tests/fixtures/rl2_c2/*.json
+# Round L2, lane E2 (test_skills_level1_fence.py): today's off renderings of the bundled skills, never regenerated.
+tests/fixtures/skills_level1_off_golden.json
 # SDK-FIX's Compare/Signal tile-match fixture (6bce3153bd, d47501c2a2).
 tests/fixtures/research_compare_tiles.json
 # keel-api's recorded answers the research texts are read over (RI-615, test_research_view.py).
 tests/fixtures/research_server_shapes.json
+# The search gate's query sets (RL2b, spec 08-search §7 and §9.2): the words agents and people searched and the
+# acceptable answers; no account data (tests/test_search_gate.py scans for ids, addresses and emails)
+tests/fixtures/search_gate_queries.jsonl
+tests/fixtures/search_gate_heldout.jsonl
+tests/fixtures/search_gate_heldout_rewritten.json
+# The search index's build-time questions (RL2b, spec 08-search §9.7 stage 3): source, indexed, never served
+keel/search/questions/*.json
 # The portfolio view's base-commit outputs on the full profile and the CLI
 # (paper-trading-v2 M2-sdk-portfolio-real), beside the listed ones above.
 tests/fixtures/portfolio_outputs_head.json

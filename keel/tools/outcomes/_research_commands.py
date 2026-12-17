@@ -14,11 +14,12 @@ fixes no plan limit.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from keel.errors import EntitlementError, KeelError
+from keel.errors import RESEARCH_REFUSAL_EXPECTED, EntitlementError, KeelError, ValidationError
 
 
 __all__ = [
@@ -29,6 +30,7 @@ __all__ = [
     "invalid",
     "lead_line",
     "line_before_link",
+    "plan_not_ready",
     "read_base",
     "read_source",
     "refusal_code",
@@ -51,7 +53,6 @@ Builder = Callable[[Args, Detail], dict[str, Any]]
 NO_NEXT = frozenset(
     {
         "RESEARCH_PAUSED",
-        "RESEARCH_OVER_BUDGET",
         "RESEARCH_DETAIL_EXPIRED",
         # RI-520: a completed step's detail output its run never stored; nothing an agent can repeat brings it.
         "RESEARCH_DETAIL_NOT_KEPT",
@@ -164,6 +165,25 @@ def read_base(env: Mapping[str, Any]) -> dict[str, Any] | None:
     return {"version": version, "revision": revision, "evidence_hash": evidence_hash}
 
 
+def _run_plan(args: Args, detail: Detail) -> dict[str, Any]:
+    """Q-8754: the over-budget refusal's plan, run by its id (the ``plan_id`` form is sent alone, no ``max_runs``)."""
+    return {"plan_id": detail.get("plan_id") or args.get("plan_id")}
+
+
+def _over_budget_words(detail: Detail) -> str:
+    """Q-8754: the runs the plan needs, from keel-api's ``max_runs_needed`` when served, and the call that runs
+    them. Facts, never a direction to ask (QD-103): the call is named, not gated on a yes."""
+    needed = detail.get("max_runs_needed")
+    runs = (
+        f"{needed} evaluations, more than max_runs allows"
+        if isinstance(needed, int) and not isinstance(needed, bool)
+        else "more evaluations than max_runs allows"
+    )
+    return (
+        f"This plan needs {runs}. The same plan sent by its id alone, with no max_runs, runs them:"
+    )
+
+
 def _view_set(args: Args, detail: Detail) -> dict[str, Any]:
     return {
         "study_id": args.get("study_id") or detail.get("study_id"),
@@ -185,6 +205,10 @@ REFUSALS: dict[str, tuple[str | None, Builder | None, str | Callable[[Detail], s
         _study,
         "The change alters what was measured, which a presentation revision cannot: plan it as a new version.",
     ),
+    # Q-8754: 07 §3.4's "the agent asks its user; when the user agrees, keel_research_run(plan_id=…)", served as the
+    # next call. Until 2026-12-02 the code was in NO_NEXT, so the envelope said "Valid input matching the tool's
+    # schema." with no call, and ChatGPT guessed max_runs and re-sent the direct form.
+    "RESEARCH_OVER_BUDGET": ("keel_research_run", _run_plan, _over_budget_words),
     "RESEARCH_PLAN_EXPIRED": (
         "keel_research_plan",
         _from_plan,
@@ -218,11 +242,6 @@ REFUSALS: dict[str, tuple[str | None, Builder | None, str | Callable[[Detail], s
         # AUDIT S3 #3: the reason names no tool; the call after it is written for this caller's surface (the CLI's
         # `keel research get`), so the CLI never reads an MCP tool name.
         "A study id you can read; this lists your studies:",
-    ),
-    "STUDY_SUBJECT_NOT_FOUND": (
-        "keel_help",
-        lambda a, d: {"topic": "research"},
-        "A pinned subject you can read; the research help topic lists Keel's references.",
     ),
     "RESEARCH_NOTHING_TO_SHARE": (
         "keel_research_get",
@@ -263,7 +282,8 @@ REFUSALS: dict[str, tuple[str | None, Builder | None, str | Callable[[Detail], s
     "RESEARCH_STEP_NOT_FOUND": (
         "keel_help",
         lambda a, d: {"topic": "research_steps"},
-        "A step the catalog names; the research_steps help topic lists every step.",
+        # Q-9000: the topic in plain words, as keel-api's fix for an unknown step now says it; the call keeps the key.
+        "A step the catalog names; the research steps help topic lists every step.",
     ),
     "RESEARCH_LIBRARY_ITEM_NOT_FOUND": (
         "keel_research_get",
@@ -347,21 +367,20 @@ def _address_reads(args: Args) -> list[str]:
     ]
 
 
-def refused_text(detail: Mapping[str, Any], args: Args | None = None) -> str | None:
-    """07 §4.12's refusal text for a document the validator refused: the count, one line per error issue
-    (``path · message``), and what to do. None when the refusal carries no error issue."""
+def _error_issues(detail: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """A refusal's error issues that carry words, in the order served."""
     issues = detail.get("issues")
-    if not isinstance(issues, list):
-        return None
-    errors = [
+    return [
         i
-        for i in issues
+        for i in (issues if isinstance(issues, list) else [])
         if isinstance(i, Mapping) and i.get("severity", "error") == "error" and i.get("message")
     ]
-    if not errors:
-        return None
-    n = len(errors)
-    lines = [f"Plan refused: {n} issue{'' if n == 1 else 's'}; nothing was planned or spent."]
+
+
+def _issue_lines(errors: Sequence[Mapping[str, Any]]) -> list[str]:
+    """One line per error issue (``path · message`` and its served fix), then its near misses on a ``valid (N): …``
+    line (07 §4.12)."""
+    lines: list[str] = []
     for i in errors:
         line = f"{i['path']} · {i['message']}" if i.get("path") else str(i["message"])
         # RI-237: the text no longer carries the envelope (07 §3.2 rule 11), so each issue's served fix and near
@@ -378,9 +397,114 @@ def refused_text(detail: Mapping[str, Any], args: Args | None = None) -> str | N
             lines.append(
                 f"valid ({len(valid)}): {shown}{', …' if len(valid) > _VALID_SHOWN else ''}"
             )
+    return lines
+
+
+#: Round L2b item 1: the slot a served signal file declares (the DSL emitter's canonical ``Outputs(slots=['x'], …)``).
+_SIGNAL_FILE_SLOT = re.compile(r"""Outputs\(slots=\[['"]([^'"]+)['"]\]""")
+
+
+def signal_file_save(
+    detail: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], str] | None:
+    """Round L2b item 1 (J04, both tiers): the save of a strategy's own signal as a signal file, when a study refusal
+    serves one. ``Output(...)`` of a strategy is ``STUDY_SUBJECT_KIND_MISMATCH`` (a strategy declares no outputs, by
+    design), and where the slot can be cut out of the strategy's source the issue's data (``valid``) is the signal
+    file's text, then the component versions to save it at, as JSON (libs/research ``signal_file``).
+
+    Returns ``(detail, args, reason)``: ``detail`` without that data on the issue (it is said once, in the call),
+    the ``keel_strategy_compose`` arguments that save it, and the reason. ``None`` when no issue carries a file."""
+    issues = detail.get("issues")
+    if not isinstance(issues, list):
+        return None
+    for n, issue in enumerate(issues):
+        if not isinstance(issue, Mapping) or issue.get("code") != "STUDY_SUBJECT_KIND_MISMATCH":
+            continue
+        valid = issue.get("valid")
+        if not (
+            isinstance(valid, list) and len(valid) == 2 and all(isinstance(v, str) for v in valid)
+        ):
+            continue
+        text, lock_json = valid
+        try:
+            lock = json.loads(lock_json)
+        except ValueError:
+            continue
+        slot = _SIGNAL_FILE_SLOT.search(text)
+        if not isinstance(lock, dict) or slot is None:
+            continue
+        output = slot.group(1)
+        message = str(issue.get("message") or "")
+        label = message.split(" is a strategy:", 1)[0] if " is a strategy:" in message else ""
+        args = {
+            "source": text,
+            "name": f"{label}: {output}" if label else output,
+            "component_lock": lock,
+        }
+        # Round 7 W2 (QD-103): a fact; it read "…; then study Output(\"<its id>@1\", output=…) in place of this
+        # subject:", a direction carrying DSL
+        reason = (
+            f"{label or 'The strategy'}'s own steps that make {output}, saved as a signal file at the component"
+            f" versions it was saved at; once saved, its {output} output is a study subject in place of this one:"
+        )
+        kept = [
+            {k: v for k, v in i.items() if k != "valid"} if m == n else i
+            for m, i in enumerate(issues)
+        ]
+        return {**detail, "issues": kept}, args, reason
+    return None
+
+
+def refused_text(detail: Mapping[str, Any], args: Args | None = None) -> str | None:
+    """07 §4.12's refusal text for a document the validator refused, as the CLI prints it: the count, one line per
+    error issue (``path · message``), and what to do. None when the refusal carries no error issue. The MCP wire
+    reads :func:`not_ready_text` (research spec 14 §3.3)."""
+    errors = _error_issues(detail)
+    if not errors:
+        return None
+    n = len(errors)
+    lines = [f"Plan refused: {n} issue{'' if n == 1 else 's'}; nothing was planned or spent."]
+    lines.extend(_issue_lines(errors))
     if any(str(i.get("code") or "").startswith(_ADDRESS_CODES) for i in errors):
         lines.extend(_address_reads(args or {}))
     lines.append("Fix each, then plan again.")
+    return "\n".join(lines)
+
+
+def plan_notes(detail: Mapping[str, Any]) -> list[str]:
+    """What Keel noted about a plan it did not accept (research spec 14 §3.2: a refused plan keeps its notes), as
+    served, each once: the issues that are not errors (``severity: "warning"``) and ``detail.notes`` (a list of
+    sentences, or of rows with a ``message``)."""
+    said: list[str] = []
+    issues = detail.get("issues")
+    notes = detail.get("notes")
+    rows = [
+        i
+        for i in (issues if isinstance(issues, list) else [])
+        if isinstance(i, Mapping) and i.get("severity", "error") != "error"
+    ]
+    for row in [*rows, *(notes if isinstance(notes, list) else [])]:
+        words = row.get("message") or row.get("words") if isinstance(row, Mapping) else row
+        if isinstance(words, str) and words.strip() and words.strip() not in said:
+            said.append(words.strip())
+    return said
+
+
+def not_ready_text(detail: Mapping[str, Any], args: Args | None = None) -> str | None:
+    """Research spec 14 §3.3 "Not ready, issues": what an agent reads for a plan the checker or the planner did not
+    accept. The count, one line per error issue with its fix and its valid values (as :func:`refused_text` writes
+    them), one ``Noted: …`` line per served note, then the read that lists each pinned subject's addresses when an
+    address was refused. The next call and ``View in Keel`` follow it (:func:`refusal_text`). It says no general
+    "fix each" and names no help topic: each line carries its fix. None when the refusal carries no error issue."""
+    errors = _error_issues(detail)
+    if not errors:
+        return None
+    n = len(errors)
+    lines = [f"Not ready: {n} thing{'' if n == 1 else 's'} to fix; nothing was planned or spent."]
+    lines.extend(_issue_lines(errors))
+    lines.extend(f"Noted: {note}" for note in plan_notes(detail))
+    if any(str(i.get("code") or "").startswith(_ADDRESS_CODES) for i in errors):
+        lines.extend(_address_reads(args or {}))
     return "\n".join(lines)
 
 
@@ -408,19 +532,79 @@ def apply_research_refusal(
             **detail,
             "links": {"app": app_url if missing else _study_link(app_url, args)},
         }
+    saving = None
+    if str(code).startswith("STUDY_"):
+        from ._toolsets import level1_on
+
+        # Round L2b item 1 (J04): level 1 on, a strategy's own signal served as a signal file is the next call
+        # (its save), and the file is said there once, not again on the issue. Off, today's refusal, the file on its
+        # issue's "valid" line.
+        saving = signal_file_save(detail) if level1_on() else None
+        if saving is not None:
+            err.detail = detail = saving[0]
     if tool in PLAN_TOOLS:
         text = refused_text(detail, args)
         if text is not None:
             err.args = (text,)
+    cause = detail.get("cause")
+    if isinstance(cause, Mapping) and cause.get("cause"):
+        # Q-9645 (X12): served only when the data read asked (include=cause, level 1); its own words and call
+        return apply_cause(err, cause, args)
+    from ._research_view import other_template_way_on
+
+    way = other_template_way_on(detail.get("remedy"))
+    if way is not None and isinstance(err, EntitlementError):
+        # A run refused because the plan lacks the study type carries the call that works now (founder,
+        # 2026-11-24): the study type the plan includes, of the same subject, as served (``remedy.plan_form``).
+        # With no such study for the subject there is no call; the served sentence says what can run.
+        said, form = way
+        # Q-8990 item 5: with no study type for the subject, the read of Keel's published study of it when one is
+        # served (``remedy.read``) is the call
+        from ._research_view import READ_TOOL, way_read
+
+        read = None if form else way_read(detail.get("remedy"))
+        err.recovery_tool = "keel_research_plan" if form else (READ_TOOL if read else None)
+        err.recovery_tool_args = form or read
+        # after the wall's own instruction ("Plan limit; retrying doesn't change it. The message carries which plans ...")
+        kept = str(getattr(err, "suggestion", "") or "").strip()
+        err.suggestion = f"{kept} {said}" if kept and said not in kept else said
+        err.retryable = False
+        return err
+    if isinstance(err, ValidationError) and code == ValidationError.error_code:
+        # Q-8764: an uncoded 422 (FastAPI refused the request's shape) is answered by errors.py's fallback, which was
+        # written for the strategy gate ("Re-validate locally via keel_strategy_compose …"): a research call is never
+        # a strategy's source. The served words keep their field, without pydantic's "Value error, " prefix.
+        words = str(err.args[0]) if err.args else ""
+        if words.startswith("Value error, "):
+            words = words[len("Value error, ") :]
+            words = words[:1].upper() + words[1:]
+        err.args = (words.replace("Value error, ", ""), *err.args[1:])
+        err.recovery_tool, err.recovery_tool_args = None, None
+        err.suggestion = RESEARCH_REFUSAL_EXPECTED
+        return err
     if code in NO_NEXT or isinstance(err, EntitlementError):
         err.recovery_tool, err.recovery_tool_args = None, None
         return err
-    row = REFUSALS.get(code) or _study_issue_row(code, args)
+    row = (
+        _plan_form_row(code, detail, args, caller)
+        or (
+            ("keel_strategy_compose", lambda a, d, s=saving[1]: dict(s), saving[2])
+            if saving is not None
+            else None
+        )
+        or REFUSALS.get(code)
+        or _level1_refusal_row(code)
+        or _study_issue_row(code, args, detail)
+    )
     if row is None:
         return err
     tool, build, expected = row
     built = build(args, detail) if build else None
-    if code == "STUDY_SUBJECT_NOT_FOUND" and detail.get("valid"):
+    fixed = served_fix(code, args, detail, caller)
+    if fixed is not None:
+        # Q-8741: the same call with the fix keel-api served as data (a pin, the whole coins call)
+        tool, built, expected = fixed
+    elif code == "STUDY_SUBJECT_NOT_FOUND" and detail.get("valid"):
         # MCP-FINAL batch 2 #5: a name the study does not hold (make_signal's mix) is refused with the names it does
         # hold (``detail.valid``, written as the "valid (N): …" line); the fix is one of them, not the help topic.
         # POLISH (MCP-FINAL S3): the next call is that same call on the first valid name, never ``{"tool": null}``.
@@ -462,14 +646,364 @@ def apply_research_refusal(
     return err
 
 
-def _study_issue_row(code: str, args: Args) -> tuple[str | None, Builder | None, str] | None:
-    """MCP-FINAL batch 2 #2: a study the validator refused (a ``STUDY_*`` issue with no REFUSALS row) carried the
-    envelope's ``{"tool": null}`` and the generic "Change that input and retry". Its next step is the read that names
-    the fix: a refused address reads the subject's addresses, a reference Keel's library does not hold reads the
-    library, and every other issue reads the research help topic, which has each form. ``None`` for any other code."""
+#: L2-22 (round 3b item 30, the SDK words): a Retry or Resume with nothing left to run answered with no next call and
+#: "Valid input matching the tool's schema.", and the agent tried the other one. The next call is the study read,
+#: which says what ran and what it holds. Level 1 on only (:func:`_level1_refusal_row`): off, today's refusal.
+LEVEL1_REFUSALS: dict[str, tuple[str | None, Builder | None, str | Callable[[Detail], str]]] = {
+    "RESEARCH_NOTHING_TO_RETRY": (
+        "keel_research_get",
+        _study,
+        "No run of this study failed, so there is nothing to retry; the study read says what ran and what it holds:",
+    ),
+    "RESEARCH_NOTHING_TO_RESUME": (
+        "keel_research_get",
+        _study,
+        "No run of this study is left to run, so there is nothing to resume; the study read says what ran and what"
+        " it holds:",
+    ),
+}
+
+
+def _level1_refusal_row(code: str) -> Any:
+    """The row of :data:`LEVEL1_REFUSALS` for ``code`` while level 1 is on, else ``None`` (today's refusal). The switch
+    is read only for those two codes."""
+    if code not in LEVEL1_REFUSALS:
+        return None
+    from ._toolsets import level1_on
+
+    return LEVEL1_REFUSALS[code] if level1_on() else None
+
+
+#: RW-52, L2-27 (round 3b items 22 and 30): the study states from which nothing more runs (00 §A.3; the run tool's
+#: ``TERMINAL``, kept here so this module imports no tool module).
+_STUDY_DONE = frozenset({"completed", "completed_partial", "cancelled", "failed"})
+
+
+def study_next_call(env: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The next call a study answer carries with level 1 on (RW-52, L2-27): a study still running names the read that
+    waits for it, and when (the served estimate of what is left, or its progress words); a finished one names the
+    read of its first view, the rows behind its headline (the call its text already gave). ``None`` for an answer
+    with no study, or no state, or one that already carries its ``next_call``."""
+    study = env.get("study") if isinstance(env.get("study"), Mapping) else {}
+    study_id, state = study.get("study_id"), study.get("state")
+    if not isinstance(study_id, str) or not isinstance(state, str) or env.get("next_call"):
+        return None
+    args: dict[str, Any] = {"study_id": study_id}
+    if isinstance(study.get("version"), int):
+        args["version"] = study["version"]
+    from keel.errors import tool_on_surface
+
+    # L2-21 (open list L1-38, L1-39; Q-10361): what a finished Check already holds, by its measured views' titles, as
+    # keel-api serves it beside the next call; it leads the reason, so a question one of them answers is read from
+    # the study rather than planned again. Absent (an older keel-api, another kind): the reason is today's.
+    held = env.get("holds_words")
+    holds = f"{held} " if isinstance(held, str) and held else ""
+    if state == "completed_partial":
+        # L2-33 (A-22, W09): part of the study did not run; the next call plans the retry of what failed (planning
+        # spends nothing), the again form keel-api takes for a version that ran
+        return {
+            "tool": "keel_research_plan",
+            "args": {**args, "retry": True},
+            "reason": holds
+            + "Part of the study did not run; this plans a retry of what failed (planning spends nothing).",
+        }
+    if state in _STUDY_DONE:
+        return {
+            "tool": "keel_research_get",
+            "args": {**args, "view": 0},
+            "reason": holds
+            + "The study is done; this reads its first view, the rows behind its headline."
+            + views_line(env),
+        }
+    progress = env.get("progress") if isinstance(env.get("progress"), Mapping) else {}
+    said = progress.get("receipt") or progress.get("words")
+    call: dict[str, Any] = {
+        # The CLI waits with `keel research watch`; every other surface reads the study again.
+        "tool": "keel_research_watch"
+        if tool_on_surface("keel_research_watch")
+        else "keel_research_get",
+        "args": args,
+        "reason": "The study is still running"
+        + (f" ({said})" if isinstance(said, str) and said else "")
+        + "; this reads it again, as it fills in.",
+    }
+    left = progress.get("estimate_left_s")
+    if isinstance(left, (int, float)) and not isinstance(left, bool) and left > 0:
+        call["after_s"] = int(left)
+    return call
+
+
+#: L2-33: at most this many views are named in a finished study's next call (a study has at most 24).
+MAX_VIEWS_NAMED = 24
+
+
+def views_line(env: Mapping[str, Any]) -> str:
+    """L2-33 (A-1): every view of a finished study by its index and title, so a read of view 0 is not taken for the
+    whole study (W08 Opus followed the call to view 0 and never read view 5, "Against chance": a partial). Empty for a
+    study with one view or none served."""
+    views = [
+        v
+        for v in env.get("views") or []
+        if isinstance(v, Mapping) and isinstance(v.get("index"), int) and v.get("title")
+    ]
+    if len(views) < 2:
+        return ""
+    listed = "; ".join(f"{v['index']} {v['title']}" for v in views[:MAX_VIEWS_NAMED])
+    return f" Its views: {listed}. Read any with view=N."
+
+
+#: Q-8741: the plan forms whose refused call can be sent again with a fix keel-api served (the direct run takes the
+#: same form).
+_FIXABLE_CALLERS = ("keel_research_plan", "keel_research_run")
+#: Q-8741: what the next call fixed, by the refusal's code.
+SERVED_FIX_REASONS = {
+    "STUDY_SUBJECT_UNPINNED": "The same call, each strategy pinned to its current version:",
+    "STUDY_COINS_HOW_MISSING": "The same call, its coins chosen by hand:",
+    "STUDY_SUBJECT_VARIATION": "The same call, each variation written as a Setting of its version (nothing is"
+    " saved):",
+}
+#: Research spec 14 §3.3: what the next call is when it fixes more than one kind of issue.
+SAME_CALL_CORRECTED = "The same call, corrected:"
+
+
+def _pin_subjects(sent: dict[str, Any], served: list[str]) -> dict[str, Any] | None:
+    """STUDY_SUBJECT_UNPINNED: every strategy named without a version pinned to the version served (``str_…@7``)."""
+    subjects = sent.get("subjects")
+    if not isinstance(subjects, list):
+        return None
+    fixed = list(subjects)
+    for pin in served:
+        base, _, version = pin.rpartition("@")
+        if base and version.isdigit():
+            fixed = [s.replace(f'"{base}"', f'"{pin}"') if isinstance(s, str) else s for s in fixed]
+    return None if fixed == list(subjects) else {**sent, "subjects": fixed}
+
+
+def _coins_by_hand(sent: dict[str, Any], served: list[str]) -> dict[str, Any] | None:
+    """STUDY_COINS_HOW_MISSING: coins named with no rule, as the whole call keel-api served (``chosen=ByHand()``)."""
+    if not served or not isinstance(sent.get("coins"), str):
+        return None
+    return {**sent, "coins": served[0]}
+
+
+#: L2-9: a template subject naming a strategy's variation (``Strategy("str_…@1{step[1].period=30}")``) and the
+#: version it varies.
+_VARIATION_SUBJECT = re.compile(
+    r'\s*Strategy\(\s*"(str_[0-9a-z]{26}@[1-9][0-9]*)\{.*\}"\s*\)\s*', re.S
+)
+_SETTING_BASE = re.compile(r'Setting\("(str_[0-9a-z]{26}@[1-9][0-9]*)"')
+
+
+def _variation_settings(sent: dict[str, Any], served: list[str]) -> dict[str, Any] | None:
+    """L2-9 (W40 Opus), level 1 only: each variation subject written as the ``Setting`` keel-api served for it
+    (STUDY_SUBJECT_VARIATION's data, in subject order), which studies those settings with nothing saved. ``None``
+    (no same-call fix) off, or when the served Settings do not pair one to one with the variation subjects."""
+    from ._toolsets import level1_on
+
+    subjects = sent.get("subjects")
+    if not level1_on() or not isinstance(subjects, list):
+        return None
+    at = [
+        (n, m.group(1))
+        for n, s in enumerate(subjects)
+        if isinstance(s, str) and (m := _VARIATION_SUBJECT.fullmatch(s))
+    ]
+    if not at or len(at) != len(served):
+        return None
+    fixed = list(subjects)
+    for (n, base), setting in zip(at, served):
+        named = _SETTING_BASE.match(setting)
+        if named is None or named.group(1) != base:
+            return None
+        fixed[n] = setting
+    return {**sent, "subjects": fixed}
+
+
+#: The fix of each code, applied to the call's own fields from the values the issue served (``valid``).
+_SERVED_FIXERS: dict[str, Callable[[dict[str, Any], list[str]], dict[str, Any] | None]] = {
+    "STUDY_SUBJECT_UNPINNED": _pin_subjects,
+    "STUDY_COINS_HOW_MISSING": _coins_by_hand,
+    "STUDY_SUBJECT_VARIATION": _variation_settings,
+}
+
+
+def served_fix(
+    code: str, args: Args, detail: Detail, caller: str | None
+) -> tuple[str, dict[str, Any], str] | None:
+    """Q-8741, research spec 14 §3.6: a plan refused for things keel-api already knows the fix of is answered with
+    the SAME call, corrected, from the fix each refused issue carries as data (``valid``): every strategy named
+    without a version pinned to its current version (STUDY_SUBJECT_UNPINNED's pin, ``str_…@7``), and coins named with
+    no rule as the whole call with ``chosen=ByHand()`` (STUDY_COINS_HOW_MISSING). ``(tool, args, reason)``.
+
+    EVERY error must have such a fix (spec 14 §3.6's first row): a call corrected in one field and refused again for
+    another is not the next call. ``None`` when one does not (another code, no served fix, a field written elsewhere,
+    as in a whole document), or for another tool: the refusal then keeps its next step. Arguments sent empty are left
+    out of the call."""
+    if caller not in _FIXABLE_CALLERS or not isinstance(args, Mapping):
+        return None
+    served: dict[str, list[str]] = {}
+    for issue in detail.get("issues") or []:
+        if not isinstance(issue, Mapping) or issue.get("severity", "error") != "error":
+            continue
+        values = served.setdefault(str(issue.get("code") or ""), [])
+        values.extend(v for v in issue.get("valid") or [] if isinstance(v, str) and v)
+    if code not in served or any(c not in _SERVED_FIXERS for c in served):
+        return None
+    fixed: dict[str, Any] | None = {k: v for k, v in args.items() if v is not None}
+    for issue_code, values in served.items():
+        fixed = _SERVED_FIXERS[issue_code](fixed, values)
+        if fixed is None:
+            return None
+    reason = SERVED_FIX_REASONS[code] if len(served) == 1 else SAME_CALL_CORRECTED
+    return caller, fixed, reason
+
+
+#: Research spec 14 SC-2: the tools whose call compiles a study plan (the plan tool, and the run tool's direct form,
+#: which plans the same form before it runs). The same two whose refused call can be sent again fixed (Q-8741).
+COMPILE_TOOLS = _FIXABLE_CALLERS
+#: What a refused plan serves beside its issues that the plan answer carries at its top level (spec 14 §3.2).
+_PLAN_ANSWER_FIELDS = ("scope", "plan_fit")
+
+
+def plan_not_ready(envelope: Mapping[str, Any], tool: str | None, args: Any) -> dict[str, Any]:
+    """Research spec 14 SC-2, SC-3 (Q-8790): a study plan the checker or the planner did not accept, as the MCP wire
+    carries it. It is a compile that found issues in what the caller wrote, so it answers as a plan answer does:
+    ``ready: false`` at the top level, and the served ``scope`` and ``plan_fit`` there too (spec 14 §3.2: they move
+    up from ``detail``, said once). The envelope's code, next step, ``retryable`` and ``detail.issues`` are
+    unchanged, so the refusal card and every reader of the envelope keep working; ``_channels.is_plan_issues_envelope``
+    reads the stamp, which leaves MCP ``isError`` off and records a failed validation verdict. Its ``message`` is
+    spec 14 §3.3's not-ready text (:func:`not_ready_text`).
+
+    Only a compile is stamped: ``keel_research_plan``, or ``keel_research_run`` sent without a ``plan_id`` (its
+    direct form), whose refusal carries at least one error issue of the study catalog. Any other envelope is returned
+    unchanged: a malformed request, an uncoded 422, a plan limit, an outage, another tool's refusal. The CLI never
+    calls this, so it raises, exits non-zero and prints the same envelope as before."""
+    from ._channels import study_issue_codes
+
+    out = dict(envelope)
+    if tool not in COMPILE_TOOLS:
+        return out
+    if tool == "keel_research_run" and isinstance(args, Mapping) and args.get("plan_id"):
+        return out
+    detail = out.get("detail")
+    if not isinstance(detail, Mapping) or not study_issue_codes(dict(detail)):
+        return out
+    rest = dict(detail)
+    out["ready"] = False
+    # Spec 14 §3.3: the words an agent reads, in the text and (the one channel ChatGPT keeps when a card draws) in
+    # structuredContent's ``message``. The CLI keeps 07 §4.12's "Plan refused: …" (:func:`refused_text`).
+    said = not_ready_text(rest, args if isinstance(args, Mapping) else None)
+    if said is not None:
+        out["message"] = said
+    for key in _PLAN_ANSWER_FIELDS:
+        if isinstance(rest.get(key), Mapping):
+            out[key] = rest.pop(key)
+    out["detail"] = rest
+    return out
+
+
+#: Q-8764: the template form's arguments as the plan tool takes them (``research_plan.PLAN_FIELDS``' template half).
+_TEMPLATE_ARGS = (
+    "template",
+    "subjects",
+    "days",
+    "split",
+    "coins",
+    "costs",
+    "delay",
+    "exposure_multiple",
+    "vol_cap",
+    "axes",
+)
+
+
+def _plan_form_row(
+    code: str, detail: Detail, args: Args, caller: str | None
+) -> tuple[str | None, Builder | None, str] | None:
+    """Q-8764: the next call for a plan whose form does not fit (keel-api's ``usage_error`` with ``field``, 07 §4.1;
+    the addresses read's own ``usage_error`` names no field and is not this). No subjects: the worked Check call
+    (:func:`usage_call`); a map with no axes: the read that lists the strategy's settings, each with the address an
+    axis copies; axes on another template: the same plan as a map (a plan spends nothing); anything else: the research
+    help topic, which has every form. ``None`` for any other refusal, and for a tool that sends no plan form."""
+    if code != "usage_error" or "field" not in detail or caller not in _USAGE_CALL_TOOLS:
+        return None
+    field = detail.get("field")
+    template = args.get("template") if isinstance(args, Mapping) else None
+    if field == "subjects":
+        tool = caller if caller and usage_call(caller) else "keel_research_plan"
+        worked, reason = usage_call(tool) or (dict(START_ONE), START_ONE_REASON)
+        return tool, lambda a, d: dict(worked), reason
+    if field == "axes" and template == "map":
+        subjects = args.get("subjects") if isinstance(args, Mapping) else None
+        for subject in subjects if isinstance(subjects, list) else []:
+            match = _PINNED_REF.search(str(subject))
+            if match:
+                ref = match.group(1)
+                return (
+                    "keel_research_get",
+                    lambda a, d, ref=ref: {"subject": f'Strategy("{ref}")'},
+                    "The settings this strategy has, each with the address an axis copies:",
+                )
+    if field == "axes" and template != "map":
+        return (
+            "keel_research_plan",
+            lambda a, d: {
+                **{k: a[k] for k in _TEMPLATE_ARGS if a.get(k) is not None},
+                "template": "map",
+            },
+            "To vary these settings, plan the same call as a map:",
+        )
+    return (
+        "keel_help",
+        lambda a, d: {"topic": "research"},
+        "The research help topic has every plan form:",
+    )
+
+
+#: Research spec 14 §3.6: what the next call is when it explains the first issue's rule.
+RULE_HELP_REASON = "What this rule checks, and its fix:"
+
+
+def _fit_way(detail: Detail) -> tuple[str, str, dict[str, Any]] | None:
+    """The first plan-fit finding's way forward that carries a call (research spec 14 §3.2, SC-4: ``plan_fit.findings[]
+    .way``, ``{"words", "call": {"tool", "args"}}``, served by keel-api): ``(words, tool, args)``. None when the
+    refusal carries no finding, or none with a call."""
+    fit = detail.get("plan_fit")
+    findings = fit.get("findings") if isinstance(fit, Mapping) else None
+    for finding in findings if isinstance(findings, list) else []:
+        way = finding.get("way") if isinstance(finding, Mapping) else None
+        made = way.get("call") if isinstance(way, Mapping) else None
+        if not isinstance(made, Mapping):
+            continue
+        tool, args = made.get("tool"), made.get("args")
+        if isinstance(tool, str) and tool and isinstance(args, Mapping) and args:
+            return str(way.get("words") or "").strip(), tool, dict(args)
+    return None
+
+
+def _is_document(args: Args) -> bool:
+    """The call sent a whole study document (``source``, or the CLI's ``source_file``): its issues point into the
+    document, which only its writer can edit."""
+    return isinstance(args, Mapping) and any(args.get(k) for k in ("source", "source_file"))
+
+
+def _study_issue_row(
+    code: str, args: Args, detail: Detail | None = None
+) -> tuple[str | None, Builder | None, str] | None:
+    """Research spec 14 §3.6 (SC-10; Q-8790): the next step of a study the validator refused (a ``STUDY_*`` issue with
+    no REFUSALS row and no served same-call fix), in order: a refused address or axis reads the subject's addresses;
+    a reference Keel's library does not hold reads the library; a step the catalog does not hold reads the step
+    catalog; a study type the plan lacks, served with the call
+    that runs on the plan (``plan_fit``), names that call; a whole document names no call (each line carries its fix)
+    and names the first issue's rule topic once; anything else is the rule's own help,
+    ``keel_help(topic="rule:<CODE>")``. Never the general research help topic: until Q-8790 that was the default,
+    and its only complete examples are whole documents, the form refused twice as often. ``None`` for any other
+    code."""
     if not code.startswith("STUDY_"):
         return None
-    if code.startswith(_ADDRESS_CODES):
+    detail = detail or {}
+    codes = [str(i.get("code") or "") for i in _error_issues(detail)] or [code]
+    if any(c.startswith(_ADDRESS_CODES) for c in codes):
         subjects = args.get("subjects") if isinstance(args, Mapping) else None
         for subject in subjects if isinstance(subjects, list) else []:
             match = _PINNED_REF.search(str(subject))
@@ -480,17 +1014,97 @@ def _study_issue_row(code: str, args: Args) -> tuple[str | None, Builder | None,
                     lambda a, d, ref=ref: {"subject": f'Strategy("{ref}")'},
                     "An address the subject has; this lists them:",
                 )
-    if code == "STUDY_LIBRARY_REF_UNKNOWN":
+    if "STUDY_LIBRARY_REF_UNKNOWN" in codes:
         return (
             "keel_research_get",
             lambda a, d: {"library": _library_kind(a, d)},
             "An item Keel's library holds; this lists each with its reference:",
         )
-    return (
-        "keel_help",
-        lambda a, d: {"topic": "research"},
-        "Fix what each issue names and plan again; the research help topic has every form:",
+    if "STUDY_STEP_UNKNOWN" in codes:
+        # the read that lists the valid values: the step catalog (the issue's own fix names it, Q-8796)
+        return (
+            "keel_help",
+            lambda a, d: {"topic": "research_steps"},
+            "A step the catalog names; the research steps help topic lists every step:",
+        )
+    way = _fit_way(detail)
+    if way is not None:
+        said, tool, form = way
+        return tool, lambda a, d, form=form: dict(form), said
+    topic = {"topic": f"rule:{code}"}
+    if _is_document(args):
+        from ._research_view import next_call
+
+        said = f"Each line names its fix; {next_call('keel_help', topic)} explains the first."
+        start = template_start_words(detail, args)
+        return None, None, f"{said} {start}" if start else said
+    return "keel_help", lambda a, d: dict(topic), RULE_HELP_REASON
+
+
+def _document_subjects(source: str | None) -> list[str]:
+    """The subject calls a study document writes (``Subjects(v3=Strategy("str_…@3"), …)`` gives
+    ``['Strategy("str_…@3")', …]``), read without parsing the document (it was refused); none when it has none."""
+    if not isinstance(source, str):
+        return []
+    at = source.find("Subjects(")
+    if at < 0:
+        return []
+    depth, start = 0, at + len("Subjects(")
+    for i in range(start - 1, len(source)):
+        ch = source[i]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if depth == 0:
+                inner = source[start:i]
+                break
+    else:
+        return []
+    subjects = []
+    for item in _top_level_items(inner):
+        _key, sep, value = item.partition("=")
+        if sep and value.strip():
+            subjects.append(value.strip())
+    return subjects
+
+
+def template_start_words(detail: Detail, args: Args) -> str | None:
+    """K1 (L2-8), level 1 on only: a refused hand-written study names where a working document comes from, and what
+    the plan runs, before another is written. W09 Opus planned 7 studies from a template's source and none was
+    refused; every hand-written one in level 2 was refused one to three times, and W06 Sonnet wrote four versions of
+    a signal study its plan did not run. The words name the template call with ``show_source`` over the document's
+    own subjects, each study type the plan runs, and the ones it lacks (``detail.scope.study_types``, served beside
+    every refused plan). Off, or with no study types served: ``None`` (today's words)."""
+    from ._toolsets import level1_on
+
+    scope = detail.get("scope") if isinstance(detail, Mapping) else None
+    types = scope.get("study_types") if isinstance(scope, Mapping) else None
+    included = (
+        [str(t) for t in (types or {}).get("included") or []] if isinstance(types, Mapping) else []
     )
+    if not included or not level1_on():
+        return None
+    lacking = [str(t) for t in types.get("not_included") or []]
+    from ._research_view import next_call
+
+    try:
+        source = read_source(args) if isinstance(args, Mapping) else None
+    except (OSError, KeelError):
+        source = None
+    subjects = _document_subjects(source)
+    call = next_call(
+        "keel_research_plan",
+        {"template": included[0], "subjects": subjects or None, "show_source": True},
+    )
+    runs = ", ".join(included)
+    words = (
+        f"A working document to edit starts from a template, planned with show_source (planning spends nothing): "
+        f"{call}; template is one of {runs}."
+    )
+    if lacking:
+        words += f" This plan does not run {', '.join(lacking)} studies."
+    return words
 
 
 #: The refusals that say the named study is not there (none to read or none of the caller's): their link is
@@ -521,6 +1135,28 @@ def _study_link(app_url: str, args: Any) -> str:
     link = research_link("study", study_id, origin=f"{parts.scheme}://{parts.netloc}")
     # an app_url that already is this study's page (a caller that built it) stays as given
     return app_url if app_url.rstrip("/") == link else link
+
+
+#: Q-8430: the plan call that starts a study (the study list's "Start one" form), and what it is; a run naming no
+#: study names it (``research_run``). Q-8739: an argument refusal of a tool below names it too.
+START_ONE = {"template": "check", "subjects": ['Strategy("str_…@3")']}
+START_ONE_REASON = "A Check of one of your strategies, its id and version in place of str_…@3:"
+
+#: Q-8739: the research tools whose bare call is refused (no form named), so an argument refusal names a worked call
+#: instead of ``args: {}``. ``keel_research_get`` and ``keel_research_brief`` are not here: their bare call lists.
+_USAGE_CALL_TOOLS = frozenset({"keel_research_plan", "keel_research_run"})
+
+
+def usage_call(tool: str) -> tuple[dict[str, Any], str] | None:
+    """Q-8739: the worked call an argument refusal of ``tool`` names (``_mcp_adapter._usage_example_and_action``):
+    a Check, its subject a placeholder the reader fills in (no id of anyone's), and its reason; ``None`` for a tool
+    whose bare call works. Until Q-8739 the refusal named ``{tool}()``, which is refused again."""
+    if tool not in _USAGE_CALL_TOOLS:
+        return None
+    return {
+        "template": START_ONE["template"],
+        "subjects": list(START_ONE["subjects"]),
+    }, START_ONE_REASON
 
 
 def usage_refusal(
@@ -651,19 +1287,29 @@ def cli_call(tool: str, args: Mapping[str, Any]) -> str | None:
         return None
     words = ["keel", *(p.replace("_", "-") for p in target.cli_path)]
     positional = positional_arg_of(target)
+    # Round 3b item 14 (Q-9644's class): a positional that begins with "-" (a share id is url-safe base64) is read by
+    # the CLI as an option, so it goes last, after "--", which ends the options. Any other value prints as before.
+    after_dashes: list[str] = []
     if positional is not None and isinstance(args.get(positional), str):
-        words.append(shlex.quote(args[positional]))
+        if args[positional].startswith("-"):
+            after_dashes = ["--", shlex.quote(args[positional])]
+        else:
+            words.append(shlex.quote(args[positional]))
+    properties = target.input_schema.get("properties", {}) if target.input_schema else {}
     for key, value in args.items():
         if value is None or value is False or key == positional:
             continue
-        flag = _flag_name(key)
+        # RW-53 (round 3b item 23): the flag as the CLI registers it, so a property with its own flag name
+        # (`simulated_capital` is `--capital`, S06 §3.2.6) is written as that flag, never as the input's name.
+        shape = properties.get(key) if isinstance(properties.get(key), dict) else {}
+        flag = shape.get("x-cli-flag") or _flag_name(key)
         if value is True:
             words.append(flag)
             continue
         for item in value if isinstance(value, list) else [value]:
             text = item if isinstance(item, str) else json.dumps(item, ensure_ascii=False)
             words += [flag, shlex.quote(text)]
-    return " ".join(words)
+    return " ".join(words + after_dashes)
 
 
 #: ``next_call`` writes JSON's literals (``resume=true``); Python's ``literal_eval`` knows only its own.
@@ -683,7 +1329,12 @@ def _call_literal(node):
         return [_call_literal(e) for e in node.elts]
     if isinstance(node, ast.Dict):
         return {_call_literal(k): _call_literal(v) for k, v in zip(node.keys, node.values)}
-    return ast.literal_eval(node)
+    value = ast.literal_eval(node)
+    if value is Ellipsis:
+        # A placeholder (``source=...`` in a skill's text) is not a value: no command is written for it (Q-9722:
+        # ``keel help skill:strategy-creation`` crashed in ``cli_call``'s ``json.dumps``).
+        raise ValueError("a placeholder is not a value")
+    return value
 
 
 def cli_text(markdown: str) -> str:
@@ -729,7 +1380,13 @@ def cli_text(markdown: str) -> str:
     out.append(markdown[pos:])
     # MCP-FINAL batch 3 #1: a share read's "Make it yours" names the app link with the CLI's own command beside it
     # (for an MCP reader, who has no copy verb); on the CLI the command alone is the step.
-    text = re.sub(r"keel app open (\S+) \(the CLI: (keel research copy \S+)\)", r"\2", "".join(out))
+    # Q-9644: an id that begins with "-" is printed after "--", which the command keeps.
+    # Round 3b item 14: the app link of such an id is itself written after "--" (`cli_call`).
+    text = re.sub(
+        r"keel app open (?:-- )?(\S+) \(the CLI: (keel research copy (?:-- )?\S+)\)",
+        r"\2",
+        "".join(out),
+    )
     # AUDIT-WORDS M34: on the CLI a never-run Draft has its own verb, so its next step is that one command
     return re.sub(
         r"keel research plan (stu_\S+) --version (\d+) plans its run; keel research run runs that plan\.",
@@ -860,65 +1517,275 @@ def call(
     out = result if isinstance(result, dict) else {"items": result}
     from ._toolsets import is_listed_profile
 
-    # Value-and-pricing spec 02 §C3.2 (MC D-12, Q-2080): the listed profile shows no other plans' features, in the
-    # card's data and the text alike, so the strip happens here, where every research tool reads keel-api.
+    # Research spec 14 SC-5, SC-6 (Q-8791; value-and-pricing spec 02 §C3.2): the listed profile names no other plan
+    # outside a limit, in the card's data and the text alike, so the strip happens here, where every research tool
+    # reads keel-api. It keeps every row: nothing is hidden.
     return strip_other_plans(out) if is_listed_profile() else out
 
 
-#: The served words that present another plan's features (spec 02 §C3.2): the runs-without line names the steps
-#: another plan adds, ``adds`` is the app's group line, ``runs_on`` the home's capability badge.
+#: The served words that name another plan in the app's or the limit copy's voice (spec 02 §C3.2): ``runs_without``
+#: is the limit copy's sentence for the steps a plan runs without ("Nearby settings and re-pick are included on
+#: Trader, Quant and Pro. The rest of the Check runs on Free. …"), ``adds`` the app's group line ("Trader adds 2 steps
+#: to this Check") and ``runs_on`` the home's capability badge. The fact each states stays: the rows it is about are
+#: kept, and a ready plan says what it runs without by step label (``_research_view.runs_without_line``).
 _OTHER_PLAN_WORDS = frozenset({"runs_without", "adds", "runs_on"})
 
 
-def _other_plan_row(item: Any) -> bool:
-    """A list item that presents another plan's feature: a check row over a step the reader's plan does not run
-    (``locked: true``), a plan step it does not run (``locked`` served), or a read step whose run state is
-    ``locked``."""
-    if not isinstance(item, Mapping):
-        return False
-    lock = item.get("locked")
-    if lock is True or (isinstance(lock, Mapping) and lock):
-        return True
-    state = item.get("run_state")
-    return isinstance(state, Mapping) and state.get("state") == "locked"
+def _is_finding(env: Mapping[str, Any]) -> bool:
+    """An answer that is a plan-fit finding (research spec 14 SC-4, SC-6): a plan the account's plan does not run
+    (``run_allowed: false``), or one that serves ``plan_fit`` saying so. A limit met before the run names the plans
+    that include more, in its served clause (MC D-14, R6); every other answer names none."""
+    fit = env.get("plan_fit")
+    return env.get("run_allowed") is False or (
+        isinstance(fit, Mapping) and fit.get("fits") is False
+    )
+
+
+def _row_without_plan_names(row: Any) -> Any:
+    """A locked row as the listed profile shows it (research spec 14 SC-5, SC-6): the row stays, the plans do not.
+    ``more`` (the plans that include it, "Trader, Quant and Pro") leaves; its served words keep the step and say the
+    plain fact ("Nearby settings: included on Trader, Quant and Pro." reads "Nearby settings: not included in this
+    account's plan."), the clause the plan text already writes for a row that names no plan; words that name the
+    plans in any other form leave, and the reader falls back to the row's label. A row that names no plan (a study
+    type's own words, a map's size) is returned as served."""
+    from ._research_view import NOT_INCLUDED
+
+    if not isinstance(row, Mapping):
+        return row
+    more = row.get("more")
+    out = {k: v for k, v in row.items() if k != "more"}
+    words = row.get("words")
+    if not (isinstance(more, str) and more and isinstance(words, str)):
+        return out
+    body = words.rstrip()
+    stop = "." if body.endswith(".") else ""
+    body = body.rstrip(".")
+    named = f": included on {more}"
+    if body.endswith(named):
+        out["words"] = f"{body[: -len(named)]}: {NOT_INCLUDED}{stop}"
+    elif more in words:
+        del out["words"]
+    return out
+
+
+def _strip(env: Any, finding: bool) -> Any:
+    if isinstance(env, Mapping):
+        out: dict[str, Any] = {}
+        for key, value in env.items():
+            if key in _OTHER_PLAN_WORDS:
+                continue
+            if key == "locked" and isinstance(value, Mapping):
+                # a plan step's lock ({unit, words, more})
+                out[key] = _row_without_plan_names(value)
+            elif key == "locked" and isinstance(value, list):
+                # the answer's locked rows ({step, unit, moment, words, example, name, question, more})
+                out[key] = [_row_without_plan_names(row) for row in value]
+            elif key == "plan_fit" and finding:
+                # the finding is where the plans are named: its served clause and `more_plans`, as served
+                out[key] = value
+            elif key == "more_plans" and not finding:
+                continue
+            else:
+                out[key] = _strip(value, finding)
+        return out
+    if isinstance(env, list):
+        return [_strip(item, finding) for item in env]
+    return env
 
 
 def strip_other_plans(env: Any) -> Any:
-    """The LISTED profile's research answer (spec 02 §C3.2, §C5.8 "MCP listed profile: none"; MC D-12, Q-2080): no
-    locked check rows, no plan steps or read steps another plan runs, no ``locked[]`` rows and no words that present
-    another plan's features (:data:`_OTHER_PLAN_WORDS`), at any depth (the card's data and what the text renders
-    from). A limit the person reaches keeps its words, which name the plans (MC D-14): ``words.limit``, the
-    refusals, the remedies. Returns a new value; ``env`` is not changed."""
-    if isinstance(env, Mapping):
-        # A plan's issue line over a step it does not run (STUDY_PLAN_STEP_NOT_INCLUDED at /steps/<id>) is that row
-        # again, in the validator's words: it goes with the row.
-        gone = {
-            f"/steps/{s.get('id')}"
-            for s in env.get("steps") or []
-            if _other_plan_row(s) and isinstance(s, Mapping) and s.get("id")
+    """The LISTED profile's research answer (research spec 14 SC-5, SC-6; Q-8791). Nothing is hidden: every locked
+    check row, every plan step and read step the reader's plan does not run, the ``locked[]`` rows and the issue
+    that says a step is not included all stay, so the answer says what the account's plan runs and what it runs
+    without. What leaves is what names another plan on an answer that is not a limit: the plans inside a locked row
+    (``more``, and its words' "included on …"), the sentences that name them (:data:`_OTHER_PLAN_WORDS`) and
+    ``more_plans`` outside a finding. A limit the person reaches keeps its words, which name the plans (MC D-14,
+    R6): ``words.limit``, ``plan_fit`` on a finding, the refusals, the remedies. So does the served study-count line
+    (``words.allowance``: "Used 1 of 2 studies; resets Dec 30. Trader, Quant and Pro include more. …"), which is
+    D-14's one clause beside a count and ships as served on every profile (spec 14 SC-6 as amended); it is never
+    swapped for the card's no-plan form (``words.card_allowance``, D-381), which stays the card's.
+
+    Until Q-8791 this removed the rows whole (MC D-12, Q-2080, after the 2026-09-28 directory rejection for plan
+    upsell), including the plain fact that the plan runs without a step, which no rule forbids: a Free Check's answer
+    did not say it runs without re-picking. Returns a new value; ``env`` is not changed."""
+    finding = isinstance(env, Mapping) and _is_finding(env)
+    return _strip(env, finding)
+
+
+# ── Level 1 (quant-direction-and-plans tool spec §3.1; lane D5) ──────────────
+#
+# Each new field on a plan, a study read or a data read is asked for only when /v1/me lists its capability (lane R2's
+# ``study_configs``, lane C3's ``tried``); with level 1 off nothing below is sent and every answer is today's.
+
+#: Lane R2: a set of configs with study roles; ``include=config_set`` on a plan and a study read; ``include=cause`` on
+#: a data read.
+STUDY_CONFIGS = "study_configs"
+#: Lane C3: what was tried and who made each try, ``include=tried`` on a plan and a study read.
+TRIED = "tried"
+#: Lane R3b-G2: a study read's next call (``include=next_call``) and each map row's reference (``include=reference``).
+STUDY_NEXT_CALLS = "study_next_calls"
+#: Lane R2's three study roles (``research.study.config_set.STUDY_ROLES``).
+STUDY_ROLES = ("subject", "baseline", "control")
+
+#: The level 1 input every plan form takes: each subject's study role, by subject id (lane R2 §2).
+STUDY_ROLES_INPUT: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": {"enum": list(STUDY_ROLES)},
+    "maxProperties": 50,
+    "description": (
+        "Each subject's study role, by its id in the study: baseline (the one the others are read against, at most "
+        'one), control (listed in the table, not counted as a try) or subject (the default). {"v3": "baseline", '
+        '"hold": "control"}.'
+    ),
+    "x-level1": STUDY_CONFIGS,
+}
+
+
+def asked_fields(*names: str) -> list[str]:
+    """The ``include`` names this caller's service supports, in the order given: each only when ``/v1/me`` lists its
+    capability (``config_set`` and ``cause`` under ``study_configs``, ``tried`` under ``tried``, ``next_call`` and
+    ``reference`` under ``study_next_calls``). Empty with level 1 off, so the request is today's."""
+    from ._toolsets import level1_on
+
+    capability = {
+        "config_set": STUDY_CONFIGS,
+        "cause": STUDY_CONFIGS,
+        TRIED: TRIED,
+        "next_call": STUDY_NEXT_CALLS,
+        "reference": STUDY_NEXT_CALLS,
+    }
+    return [name for name in names if level1_on(capability[name])]
+
+
+#: A variation written inline as a subject, in lane A3's reference grammar: a pinned version and its settings,
+#: ``str_…@3{step[2].period=7,execution.rebalance_threshold=0.05}`` (the strategy and library id classes are
+#: ``research.subject_refs.BARE_REF``'s, so the bare and the inline forms reach the same ids).
+_INLINE_VARIATION = re.compile(
+    r"(?P<ref>(?:str_[0-9A-Za-z_]+|keel/[a-z0-9][a-z0-9_-]{0,63})@[1-9][0-9]*)\{(?P<settings>.*)\}"
+)
+#: A settings-map address (``research.addresses``): ``step[2].period``, ``branch[fast].step[0].period``,
+#: ``var[lookback]``, ``execution.<field>``, ``universe.<field>``. The alias form (``ROC#2.period``) is not one.
+_ADDRESS = re.compile(
+    r"[A-Za-z_][A-Za-z0-9_]*(?:\[[A-Za-z0-9_]+\])?(?:\.[A-Za-z_][A-Za-z0-9_]*(?:\[[A-Za-z0-9_]+\])?)*"
+)
+
+
+def _top_level_items(text: str) -> list[str]:
+    """``text`` split at the commas that sit outside brackets, braces and JSON strings."""
+    items, depth, start, quoted, escaped = [], 0, 0, False, False
+    for i, ch in enumerate(text):
+        if quoted:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                quoted = False
+        elif ch == '"':
+            quoted = True
+        elif ch in "[{(":
+            depth += 1
+        elif ch in "]})":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            items.append(text[start:i])
+            start = i + 1
+    items.append(text[start:])
+    return items
+
+
+def inline_subject(text: str) -> str:
+    """A subject written as a variation in the reference grammar, as the study call that names it: ``str_…@3{a=7}``
+    is ``Setting("str_…@3", set={"a": 7})``, the spelling ``strategy_registry.refs.subject_call`` writes (settings in
+    address order, values as JSON); ``str_…@3{}`` is the version itself, ``Strategy("str_…@3")``. Every other text is
+    returned as written, for keel-api to read or refuse in its own words. A text of the variation's shape whose
+    settings do not read is refused here, naming the part: nothing is sent."""
+    stripped = text.strip()
+    match = _INLINE_VARIATION.fullmatch(stripped)
+    if match is None:
+        return text
+    ref, written = match.group("ref"), match.group("settings").strip()
+    if not written:
+        return f'Strategy("{ref}")'
+    values: dict[str, Any] = {}
+    for item in _top_level_items(written):
+        address, sep, value = item.partition("=")
+        address = address.strip()
+        if not sep or not _ADDRESS.fullmatch(address):
+            invalid(
+                f"{stripped!r} is not a variation: {item.strip()!r} is not address=value "
+                "(an address such as step[2].period, a value as JSON)."
+            )
+        if address in values:
+            invalid(f"{stripped!r} is not a variation: {address} is set twice.")
+        try:
+            values[address] = json.loads(value)
+        except json.JSONDecodeError:
+            invalid(
+                f"{stripped!r} is not a variation: the value of {address}, {value.strip()!r}, is not JSON "
+                '(a number, true, false, null, "text" or a list).'
+            )
+    ordered = {k: values[k] for k in sorted(values)}
+    return f'Setting("{ref}", set={json.dumps(ordered, ensure_ascii=False)})'
+
+
+def roles_applied(tool: str, sent: Mapping[str, Any] | None, env: Mapping[str, Any]) -> None:
+    """The echo check of ``study_roles`` (lane D1's :func:`_base.require_applied`): the answer's ``config_set`` is
+    what keel-api applied (lane R2 §4.1), so every role sent must be its row's ``study_role``. An answer with no set
+    block, or a row that disagrees, raises before the plan is read as if the roles had held."""
+    from ._base import require_applied
+
+    if not sent:
+        return
+    block = env.get("config_set")
+    rows = block.get("rows") if isinstance(block, Mapping) else None
+    got = {
+        r.get("id"): r.get("study_role")
+        for r in (rows if isinstance(rows, list) else [])
+        if isinstance(r, Mapping)
+    }
+    held = bool(got) and all(got.get(k) == v for k, v in sent.items())
+    require_applied(
+        tool, {"study_roles": dict(sent)}, {"study_roles": dict(sent)} if held else None
+    )
+
+
+#: X12 (lane R2 §4.2): the causes whose fix is to read the study again (it is running, or it has not run yet).
+_CAUSE_READS = frozenset({"running", "not_run"})
+
+
+def apply_cause(err: KeelError, cause: Mapping[str, Any], args: Args) -> KeelError:
+    """Q-9645 (X12): a data read with no rows, answered with its served ``cause`` (``include=cause``, level 1). The
+    refusal's own message stays; the cause's words and what to do (``next``) replace the one fixed "Read the study to
+    see which parts have run." The call is the one that can change it: the study read for a step that is running or
+    has not run, the retry of a failure a retry can change (``retry`` true), else none, since reading again or
+    running again changes nothing (a locked step, a cleared or never-kept detail, a step that does not apply)."""
+    said = " ".join(
+        str(cause[k]).strip()
+        for k in ("words", "next")
+        if isinstance(cause.get(k), str) and cause[k].strip()
+    )
+    study_id = args.get("study_id") if isinstance(args, Mapping) else None
+    kind = cause.get("cause")
+    tool: str | None = None
+    built: dict[str, Any] | None = None
+    if study_id and kind in _CAUSE_READS:
+        tool = "keel_research_get"
+        built = {
+            "study_id": study_id,
+            **({"version": args["version"]} if args.get("version") else {}),
         }
-        out: dict[str, Any] = {}
-        for key, value in env.items():
-            if key == "locked" and isinstance(value, list):
-                out[key] = []
-            elif key in _OTHER_PLAN_WORDS:
-                continue
-            elif key == "issues" and isinstance(value, list) and gone:
-                out[key] = [
-                    strip_other_plans(i)
-                    for i in value
-                    if not (
-                        isinstance(i, Mapping)
-                        and i.get("code") == "STUDY_PLAN_STEP_NOT_INCLUDED"
-                        and i.get("path") in gone
-                    )
-                ]
-            else:
-                out[key] = strip_other_plans(value)
-        return out
-    if isinstance(env, list):
-        return [strip_other_plans(item) for item in env if not _other_plan_row(item)]
-    return env
+    elif study_id and kind == "failed" and cause.get("retry") is True:
+        tool = "keel_research_plan"
+        built = {
+            "study_id": study_id,
+            **({"version": args["version"]} if args.get("version") else {}),
+            "retry": True,
+        }
+    err.recovery_tool, err.recovery_tool_args = tool, built
+    err.suggestion = said or err.suggestion
+    err.retryable = False
+    return err
 
 
 def read_source(args: Mapping[str, Any]) -> str | None:
@@ -966,6 +1833,14 @@ def study_result(
         # CARDUI (13 §4.4): the version a card reads joins its election key, so an older version's card reads
         # "shown below" rather than "superseded" when a newer card of the same study arrives.
         extra["view"]["version"] = study["version"]
+    if mode in ("run", "study"):
+        from ._toolsets import level1_on
+
+        if level1_on():
+            # RW-52, L2-27 (round 3b item 22): a run or a study read names its next call, running or done.
+            nxt = study_next_call(env)
+            if nxt is not None:
+                extra["next_call"] = nxt
     hero = (env.get("links") or {}).get("app") if isinstance(env.get("links"), Mapping) else None
     return OutcomeResult(hero_url=hero, extra=extra)
 

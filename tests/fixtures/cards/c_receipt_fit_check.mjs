@@ -366,6 +366,27 @@ for (const w of MR_WIDTHS) {
     );
   }
 }
+/* The sweep (Q-10990): the one-row widths every 8 px for the long-named
+ * save and run receipts. Where the name's word-end cut lands depends on
+ * the fonts the host has, so a fixed width can pass on one machine and red
+ * on another (stSaveLong@560 red on CI's Linux Chromium only); the sweep
+ * crosses those edges on any machine. Kept out of `arms`, so the counts
+ * above are unchanged. */
+out.sweep = {};
+const SWEEP = {
+  stSaveLong: ["strategy", "strategy_receipt.envelope.json"],
+  btCompletedLong: ["backtest", "c_bt_receipt_completed.envelope.json"],
+};
+for (const [name, [kind, file]] of Object.entries(SWEEP)) {
+  const env = renamed(readFixture(file));
+  for (let w = 484; w <= 720; w += 8) {
+    jobs.push(
+      measure(kind, env, w).then((m) => {
+        out.sweep[`${name}@${w}`] = m;
+      }),
+    );
+  }
+}
 await Promise.all(jobs);
 console.log(JSON.stringify(out));
 await browser.close();

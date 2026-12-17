@@ -1,0 +1,2310 @@
+{
+  "about": "Build-time questions (08-search §9.7 stage 3, R37): written once from each section's own text by a model blind to the gate's query sets, checked in as source, indexed as a field and never served. written_from is the digest of the text each set was written from; tests/test_search_questions.py names every section whose text has changed since, or that has none.",
+  "questions": {
+    "backtest_costs#a-maker-fee-backtest-is-a-scenario-not-the-live-default": [
+      "can I backtest with maker fees to get better results?",
+      "will my live strategy get the maker rate?",
+      "maker execution grant live fills at taker rate by default",
+      "maker-fee backtest what-if versus achievable taker result",
+      "cheaper passive fee assumption unrealistic for live deployment"
+    ],
+    "backtest_costs#backtest-cost-defaults": [
+      "what fees does Keel assume if I don't set any?",
+      "why does each trade cost about 18 bps round trip?",
+      "default fees=0.00045 slippage=0.00045 charged per order",
+      "backtest cost path venue fee plus fixed slippage only",
+      "standard friction assumptions charged on every simulated order"
+    ],
+    "backtest_costs#backtest-costs": [
+      "how much do fees and slippage cost in my backtest?",
+      "does the backtest include trading fees?",
+      "default fees slippage parameters backtest 4.5 bps taker",
+      "override fees= slippage= in backtest run cost model",
+      "round-trip transaction cost assumptions for Hyperliquid simulation"
+    ],
+    "backtest_costs#hyperliquid-base-fees": [
+      "what are Hyperliquid's trading fees?",
+      "how much does a taker order cost on Hyperliquid?",
+      "Hyperliquid maker 1.5 bps taker 4.5 bps base fee schedule",
+      "HL taker fee raised from 3.5 bps volume tier discounts",
+      "exchange commission rates for perps on Hyperliquid"
+    ],
+    "best_practices#autocorrelation": [
+      "my signal flips every bar, is that bad?",
+      "how stable should my signal be from day to day?",
+      "signal autocorrelation range 0.3-0.8 persistence check",
+      "forecast autocorrelation too low noise above 0.95 stale",
+      "signal smoothness and how it drives turnover"
+    ],
+    "best_practices#common-pipeline-mistakes": [
+      "what are the usual mistakes when building a strategy?",
+      "my positions are huge on some bars, why?",
+      "missing ForecastCapper missing normalization pipeline mistakes",
+      "ForecastScaler then ForecastCapper always cap after scaling",
+      "frequent errors assembling a forecast pipeline"
+    ],
+    "best_practices#cross-validation-signals": [
+      "what are the signs my strategy is overfit?",
+      "my Sharpe dropped a lot on newer data, what does that mean?",
+      "overfitting indicators Sharpe drop over 50% out-of-sample",
+      "parameters hitting min max bounds narrow date range overfit",
+      "red flags of curve-fitting in backtest results"
+    ],
+    "best_practices#forecastcapper": [
+      "what does a forecast of 20 mean?",
+      "how strong can a signal get?",
+      "ForecastCapper limit=20 clip -20 +20 maximum confidence",
+      "forecast cap 20/10 ratio strongest signal 2x average",
+      "maximum conviction bound on forecasts"
+    ],
+    "best_practices#forecastscaler": [
+      "what settings should I use for forecast scaling?",
+      "should I scale each coin's signal separately?",
+      "ForecastScaler avg_abs_target=10 method MAD pool global",
+      "ForecastScaler pool by_asset for different signal scales",
+      "robust rescaling of forecasts against outliers"
+    ],
+    "best_practices#forecastscaler-forecastcapper-usage": [
+      "what do forecast values of 10 and 20 mean?",
+      "how should I set up scaling and capping of signals?",
+      "ForecastScaler avg_abs_target MAD pool ForecastCapper limit conventions",
+      "canonical signal to forecast pipeline ForecastMapper scaler capper",
+      "conviction scale for trading signals from -20 to +20"
+    ],
+    "best_practices#in-sample-out-of-sample": [
+      "should I test my strategy on data it wasn't tuned on?",
+      "how much history should I hold back to check my strategy?",
+      "in-sample 60-70% out-of-sample 30-40% backtest split",
+      "out-of-sample validation never re-tune after seeing results",
+      "train test holdout period for a trading strategy"
+    ],
+    "best_practices#leverage-caps": [
+      "how do I limit my leverage?",
+      "what's the maximum leverage allowed?",
+      "LeverageCap max_leverage gross leverage sum of absolute weights",
+      "platform 10x gross limit pro-rata sizer target_leverage max 5",
+      "capping total exposure of the book"
+    ],
+    "best_practices#minimum-lookback": [
+      "how much history does my indicator need before it works?",
+      "why are the first bars of my backtest empty?",
+      "min_periods warmup NaN 500 bars of target timeframe backtest",
+      "minimum lookback 2x longest period EWMA MACD 1.5x RSI Bollinger",
+      "indicator burn-in period before the first valid signal"
+    ],
+    "best_practices#missing-forecastcapper": [
+      "one crazy signal value blew up my position size",
+      "do I need to cap my forecasts?",
+      "ForecastCapper limit=20 after ForecastScaler avg_abs_target=10",
+      "uncapped forecast outliers cause outsized positions",
+      "clipping extreme forecast values to limit exposure"
+    ],
+    "best_practices#missing-normalization": [
+      "combining RSI and momentum gives weird results",
+      "do I need to normalize signals before mixing them?",
+      "normalize before ForecastCombiner different signal scales",
+      "combining unnormalized branches produces garbage forecast",
+      "putting indicators on a common scale before blending"
+    ],
+    "best_practices#overfitting-prevention": [
+      "is my strategy just curve fitted?",
+      "how do I know if my backtest is too good to be true?",
+      "overfitting checks free parameter count in-sample out-of-sample split",
+      "detect overfit Sharpe degradation out-of-sample parameters at bounds",
+      "avoiding data snooping when tuning a strategy"
+    ],
+    "best_practices#parameter-count": [
+      "how many settings should my strategy have?",
+      "I have lots of knobs in my strategy, is that bad?",
+      "free parameter count rule of thumb simple vs multi-signal vs regime",
+      "more than 25 free parameters overfitting threshold",
+      "model complexity limit degrees of freedom in a strategy"
+    ],
+    "best_practices#position-sizing": [
+      "how big should each position be?",
+      "how do I target a certain volatility for my portfolio?",
+      "VolTargetWeightConverter ReturnVolatility pct_target LeverageCap sizing",
+      "position sizing best practice volatility targeting leverage caps",
+      "risk-based allocation per coin"
+    ],
+    "best_practices#regime-components": [
+      "what market regime indicators are available?",
+      "can I use volatility or funding to detect regimes?",
+      "FundingLevelRegime RealizedVolatilityRegime FundingDispersionRegime detectors",
+      "RealizedVolatilityRegime annualized output threshold index < 1.0",
+      "built-in market condition detectors"
+    ],
+    "best_practices#regime-detection": [
+      "can my strategy behave differently in trending and choppy markets?",
+      "how do I switch strategy behaviour based on market conditions?",
+      "regime detection FundingLevelRegime RealizedVolatilityRegime RegimeWeightedBlender",
+      "regime_conditioning pattern regime branch read by blender keys",
+      "market state classification to adapt a strategy"
+    ],
+    "best_practices#regime-integration-pattern": [
+      "how do I blend trend and carry depending on the regime?",
+      "how do I wire a regime into my strategy?",
+      "RegimeWeightedBlender signal_a_key signal_b_key regime_key branches",
+      "FundingDataLoader FundingLevelRegime lookback branch beside signals",
+      "conditional weighting of two signals by market state"
+    ],
+    "best_practices#signal-diversity": [
+      "should I combine three momentum signals?",
+      "what signals mix well together?",
+      "combine low correlation signals sub_category trend mean_reversion carry",
+      "stacking momentum windows still one idea signal diversity",
+      "diversifying alpha sources with uncorrelated factors"
+    ],
+    "best_practices#signal-quality": [
+      "how do I tell if my signal is any good?",
+      "my strategy trades too often, is the signal just noise?",
+      "signal quality minimum lookback autocorrelation signal diversity",
+      "sub_category combine trend mean_reversion carry low correlation",
+      "assessing predictive signal persistence and independence"
+    ],
+    "best_practices#standard-pipeline": [
+      "what's the usual order of steps from signal to forecast?",
+      "where does scaling go in my strategy?",
+      "Signal Normalize ForecastMapper ForecastScaler ForecastCapper order",
+      "canonical forecast pipeline step order",
+      "recommended chain turning indicator output into a forecast"
+    ],
+    "best_practices#volatility-targeting": [
+      "how do I make my strategy run at 20% annual volatility?",
+      "what volatility target is normal for crypto?",
+      "ReturnVolatility window 36d Store return_vol VolTargetWeightConverter pct_target",
+      "pct_target 0.15-0.30 annual vol typical crypto strategies",
+      "scaling positions by realized risk to hit a target"
+    ],
+    "best_practices#when-to-add-regime": [
+      "should I add a market regime filter?",
+      "when is regime switching worth it?",
+      "when to add regime detection trending vs mean-reverting hypothesis",
+      "regime conditioning needs 3+ signals to differentiate",
+      "criteria for state-dependent signal weighting"
+    ],
+    "best_practices#when-to-adjust": [
+      "my signal is RSI from 0 to 100, how do I scale it?",
+      "does combining many signals change the forecast range?",
+      "ForecastMapper for a bounded signal before ForecastScaler",
+      "ForecastCombiner diversification multiplier combined forecast still targets 20",
+      "rescaling bounded oscillator outputs"
+    ],
+    "capability_boundaries#bar-close-consent-sessions-smc-pine-style-risk": [
+      "can I put a stop below the range low?",
+      "does my stop loss trigger intrabar?",
+      "bar-close semantics SessionMask SessionRangeHigh SessionCloseExit",
+      "NY open ORB SessionRangeHigh Crossover ThresholdCross TradeManager",
+      "opening range breakout with session-based exits"
+    ],
+    "capability_boundaries#bar-fill-honesty-for-flowmicrostructure-signals": [
+      "is backtesting an order flow strategy realistic?",
+      "can I get liquidation heatmaps?",
+      "flow microstructure signals bar close fill fixed slippage",
+      "L2 depth queue priority liquidation heatmap not supported",
+      "limits of simulating order-book driven signals"
+    ],
+    "capability_boundaries#capability-boundaries-what-keel-can-test": [
+      "can Keel test this strategy idea?",
+      "what can't Keel backtest?",
+      "capability boundaries authority component registry symbol timeframe coverage",
+      "which source decides if a component or symbol exists",
+      "limits of the platform's backtesting scope"
+    ],
+    "capability_boundaries#cvd-anchor-honesty": [
+      "can I use cumulative volume delta?",
+      "why does my CVD level change with the backtest window?",
+      "TakerFlowLoader side=net CumulativeSum CVD",
+      "CVD no absolute level slopes divergences window z-score",
+      "running total of net aggressive buying"
+    ],
+    "capability_boundaries#exact-vs-proxy-named-never-silently-swapped": [
+      "how far back does VWAP data go?",
+      "is the dollar volume exact or estimated?",
+      "VWAPLoader vs VWAP indicator flow floor 2025-03-23",
+      "DollarVolumeLoader vs NotionalVolumeExtractor exact versus proxy",
+      "trade-grid measurement versus candle approximation history depth"
+    ],
+    "capability_boundaries#grid-dca-bots-and-other-different-engine-asks": [
+      "can I run a grid bot on Keel?",
+      "can I backtest a martingale?",
+      "grid bot resting-order ladder different execution engine",
+      "DCA-in schedule bar close Execution rebalance martingale refused",
+      "averaging-down order ladder strategy support"
+    ],
+    "capability_boundaries#how-execution-actually-works": [
+      "does Keel use market orders or limit orders?",
+      "can I set a limit price or a stop order?",
+      "live execution Ioc aggressive limit taker fill target weight difference",
+      "rebalance every_bar on_change buffered maker style Alo post-only",
+      "how target weights become exchange orders"
+    ],
+    "capability_boundaries#interpretation-as-configuration-smc-and-price-action-terms": [
+      "can I trade order blocks and fair value gaps?",
+      "which smart money concepts definition does Keel use?",
+      "SMC OrderBlock FairValueGap LiquiditySweep BreakOfStructure parameters",
+      "OrderBlockEntry FairValueGapEntry output level at distal",
+      "ICT price action concepts as configurable components"
+    ],
+    "capability_boundaries#no-repaint-by-contract": [
+      "why do swing highs show up later than on TradingView?",
+      "does Keel repaint indicators?",
+      "no repaint contract structure components confirm with lag",
+      "lookahead-free swing confirmation delay",
+      "indicator values never revised after the fact"
+    ],
+    "capability_boundaries#notional-vs-base-units-cross-asset-comparison-needs-dollars": [
+      "how do I rank coins by volume fairly?",
+      "how do I get open interest in dollars?",
+      "base-coin units cross-asset rank refused DollarVolumeLoader",
+      "OpenInterestLoader SignalProduct close dollar OI SignalROC",
+      "comparing coins needs USD-denominated values"
+    ],
+    "capability_boundaries#per-series-freshness-backtestable-now-live-deployable-when-the-capture-is-live": [
+      "why can't I go live with my taker flow strategy?",
+      "can I deploy a strategy that uses whale prints?",
+      "BACKTEST_GRADE_SERIES live deploy refused flow loaders",
+      "TakerFlowLoader WhalePrintLoader bars_1m live trades capture gate",
+      "data series availability for live trading vs backtesting"
+    ],
+    "capability_boundaries#r-vocabulary-mapping": [
+      "how do I risk 1% per trade?",
+      "how do I set a 2R take profit?",
+      "RiskSizer risk distance max_weight stop distance sizing",
+      "TradePnL AtEntry SignalRatio R multiple RealizedPnL daily loss limit",
+      "risk-reward ratio and sizing from stop distance"
+    ],
+    "capability_boundaries#the-authority-for-each-claim": [
+      "is a 1 minute timeframe supported?",
+      "how do I check if a coin can be traded?",
+      "supported timeframe alphabet 5min 15min 30min 1h 4h 1d",
+      "component search typed filter input_type output_type proves absence",
+      "source of truth for symbols, timeframes and data history"
+    ],
+    "combining_signals#analytical-fdm-example": [
+      "example of combining three EWMAC speeds",
+      "show me how to combine signals using their correlation",
+      "AnalyticalFDMCombiner weights correlation_window 90d ewmac factory",
+      "ewmac fast slow branches AnalyticalFDMCombiner ForecastCapper",
+      "sample code for a multi-speed trend blend"
+    ],
+    "combining_signals#common-mistakes": [
+      "what goes wrong when combining signals?",
+      "my combined forecast goes above 20",
+      "ForecastCapper after ForecastCombiner FDM exceeds 20",
+      "combining ForecastSeries with SignalSeries at different stages",
+      "blending pitfalls with unequal signal counts per family"
+    ],
+    "combining_signals#component-sequence": [
+      "what order do I combine multiple signals in?",
+      "how do I turn several forecasts into weights?",
+      "ForecastCombiner EmpiricalFDM ForecastCapper ForecastWeightNormalizer sequence",
+      "AnalyticalFDMCombiner optional level 2+ combine step",
+      "multi-signal blending workflow"
+    ],
+    "combining_signals#empirical-fdm-example": [
+      "simple example of combining momentum and carry",
+      "how do I add an FDM after combining?",
+      "ForecastCombiner EmpiricalFDM window 90d ForecastCapper",
+      "EmpiricalFDM sequential step after combiner",
+      "data-estimated diversification boost snippet"
+    ],
+    "combining_signals#fdm-forecast-diversification-multiplier": [
+      "why is my combined forecast weaker than each signal?",
+      "how do I restore forecast size after combining?",
+      "EmpiricalFDM AnalyticalFDMCombiner forecast diversification multiplier",
+      "AnalyticalFDMCombiner 1/sqrt(w'Rw) correlation_window",
+      "boosting blended forecasts to offset diversification"
+    ],
+    "combining_signals#hierarchical-combination": [
+      "how do I combine trend, carry and mean reversion?",
+      "can I combine signals in two stages?",
+      "nested Parallel ForecastCombiner level 1 level 2",
+      "hierarchical combine within family then across families",
+      "tiered signal aggregation"
+    ],
+    "combining_signals#minimal-example": [
+      "simple strategy combining momentum and mean reversion",
+      "give me a two signal strategy example",
+      "ROC RSI NegateTransform CrossSectionalZScore ForecastCombiner dual_signal",
+      "buffered rebalance to_edge two branch forecast combine example",
+      "starter template blending two indicators"
+    ],
+    "combining_signals#within-family-vs-across-family": [
+      "should I weight all my signals equally?",
+      "my strategy ends up mostly trend, how do I balance it?",
+      "family-level weights trend carry 0.5 0.5 ForecastCombiner",
+      "equal weights within family EWMAC speeds explicit across families",
+      "allocating weight between signal groups"
+    ],
+    "common_mistakes#m-03-normalizing-binary-signals": [
+      "should I z-score my buy/sell signal?",
+      "my entry signal gives weird results after scaling",
+      "ThresholdCross CrossSectionalZScore binary signal mistake",
+      "binary signal path 2 EqualWeightSizer TradeManager",
+      "standardizing on/off signals is pointless"
+    ],
+    "common_mistakes#m-11-top-n-without-a-hold": [
+      "my top coins strategy reshuffles every day",
+      "how do I hold the top picks for a week?",
+      "TopNAssetSelector EqualWeightSizer WeightCadence duration 7d FillNaN",
+      "rank select re-selected every bar without a hold",
+      "rebalancing a top-N basket on a fixed schedule"
+    ],
+    "common_mistakes#m-16-over-indexing-on-one-pattern": [
+      "do I need a complex multi-signal strategy?",
+      "can I keep my strategy simple?",
+      "over-indexing hierarchical forecast-combine vs factor tilt",
+      "match pipeline complexity to user intent M-16",
+      "avoiding overengineering a strategy"
+    ],
+    "common_mistakes#m-18-parallel-branch-shape-mismatch-advanced": [
+      "my combiner says the shapes don't match",
+      "why do my branches have different numbers of coins?",
+      "VolumeUniverseReducer AssetAligner reference_slot shape mismatch",
+      "parallel branch asset count mismatch ForecastCombiner",
+      "aligning columns after filtering assets"
+    ],
+    "common_mistakes#m-34-same-length-different-timestamps-at-a-combiner-a-span-not-a-clock": [
+      "error says same length, different timestamps",
+      "combining two branches fails with branch indices differ",
+      "SignalProduct SignalRatio Crossover span difference head tail interior",
+      "span vs clock mismatch TargetSignalProjector TargetSignalResampler",
+      "coin listed mid-window causes misaligned series"
+    ],
+    "common_mistakes#m-35-measuring-a-trade-from-its-signal": [
+      "my max holding time exit closes trades too early",
+      "how do I exit 48 bars after entry?",
+      "BarsHeld AboveThresholdFilter Exit vs Lag of entries",
+      "rule on the Position not the stored entry signal TradeManager",
+      "time stop counted from when the trade opened"
+    ],
+    "common_mistakes#polarity-mistakes": [
+      "my carry strategy is going long the wrong coins",
+      "my mean reversion strategy buys overbought coins",
+      "NegateTransform after FundingDataLoader carry polarity",
+      "RSI NegateTransform mean reversion sign",
+      "flipped signal direction sign error"
+    ],
+    "composition#complete-example": [
+      "full example of a realistic strategy",
+      "show me a complete trend plus carry strategy with vol targeting",
+      "ewmac carry factories position_pipeline IDMPortfolioAggregator",
+      "VolTargetWeightConverter ReturnVolatility xs_post complete DSL",
+      "end-to-end reference strategy file"
+    ],
+    "composition#consuming-parallel-results": [
+      "what happens after my branches finish?",
+      "how do I pick just one branch's output?",
+      "Composer Extract Load consume dict after Parallel",
+      "Extract momentum branch dict current value",
+      "reducing branch outputs to a single value"
+    ],
+    "composition#factories-and-variable-pipelines": [
+      "how do I reuse the same signal with different settings?",
+      "can I define functions in my strategy?",
+      "factory def return Pipeline keyword arguments variable",
+      "variable Pipeline reuse nested inherits parent Context",
+      "parameterized templates for repeated sub-pipelines"
+    ],
+    "composition#nesting": [
+      "can I put a pipeline inside a branch?",
+      "how do I build a strategy out of sub-strategies?",
+      "nested Pipeline inside Parallel branch ForecastCombiner",
+      "hierarchical strategy structure nested pipelines",
+      "composing pipelines within pipelines"
+    ],
+    "composition#nesting-rules": [
+      "do nested pipelines share stored values?",
+      "how deep can I nest pipelines?",
+      "nested Pipeline inherits Context own phase scope",
+      "maximum validation depth 10 levels nesting",
+      "scoping rules for embedded sub-pipelines"
+    ],
+    "composition#parallel-behavior": [
+      "do branches run at the same time?",
+      "can two branches write the same slot?",
+      "SlotOverwriteError Context snapshot sibling isolation",
+      "parallel branches execute sequentially results dict keyed by name",
+      "branch isolation and merge semantics"
+    ],
+    "composition#parallel-branches": [
+      "how do I run two signals side by side?",
+      "how do I split my strategy into branches?",
+      "Parallel dict step named branches rejoin via Composer",
+      "PARALLEL_BRANCH_SHAPE Parallel class rejected by DSL parser",
+      "forking a pipeline into independent paths"
+    ],
+    "composition#parallel-branches-a-dict-step": [
+      "how do I write branches in the strategy file?",
+      "why is Parallel() rejected in my strategy?",
+      "dict literal step list branch keys PARALLEL_BRANCH_SHAPE",
+      "momentum carry dict step ForecastCombiner example",
+      "syntax for branching in the DSL"
+    ],
+    "composition#sequential-pipeline": [
+      "what's the simplest possible strategy?",
+      "how do steps pass data to each other?",
+      "sequential Pipeline current input EWMA ForecastScaler",
+      "PriceDataLoader serves Globals clock no resampler step",
+      "linear chain of components"
+    ],
+    "composition_mechanics#composition-mechanics": [
+      "there's no component for what I want, what now?",
+      "should I use branches or store and load?",
+      "compose missing component composition_patterns Parallel vs Store Load",
+      "Parallel branches receive current automatically no Load needed",
+      "building custom logic from existing parts"
+    ],
+    "composition_mechanics#dependency-graph-dsl": [
+      "how should I plan my strategy before writing it?",
+      "where do I put Store steps?",
+      "dependency graph group independent blocks Parallel Store points",
+      "stage order SoldFraction later stage TradeManager prices",
+      "mapping building blocks to pipeline structure"
+    ],
+    "composition_patterns#a-market-wide-regime-as-a-per-coin-mask-gating-a-ranked-book": [
+      "only trade alts when BTC is trending up",
+      "turn off my whole book when bitcoin turns down",
+      "RegimeGate ConstantForecast MarketTrendRegimeFilter AssetSelect BTC",
+      "AllowEntry Exit MaxHold regime mask ranked long-short book",
+      "broadcast a benchmark trend filter to every coin"
+    ],
+    "composition_patterns#a-percentage-change-before-a-cross-coin-rank-and-a-flat-n-day-mean": [
+      "how do I rank coins by open interest change?",
+      "how do I get a 7 day average of funding?",
+      "OpenInterestLoader SignalROC period 7 not Difference",
+      "RollingMean window 7d FundingDataLoader flat mean",
+      "comparable growth rates across coins"
+    ],
+    "composition_patterns#a-rolling-low-or-high-of-n-bars": [
+      "how do I get the lowest low of the last N bars?",
+      "is there a rolling minimum component?",
+      "rolling minimum Lag doubling SignalDifference Abs Scale",
+      "rolling high low N bars composition low_4",
+      "Donchian-style channel low without a dedicated indicator"
+    ],
+    "composition_patterns#a-running-low-since-the-sessions-open": [
+      "how do I put a stop under today's low?",
+      "how do I track the day's low so far?",
+      "SessionMask CumulativeSum reset=session LevelStop day_low",
+      "running low since session open rolling minimum dropped lags",
+      "intraday low-of-day reference level"
+    ],
+    "composition_patterns#a-square-root-and-a-standard-deviation-from-moments": [
+      "how do I compute a square root?",
+      "how do I get a rolling standard deviation?",
+      "BoxCox lambda_param 0.5 Scale ConstantForecast square root",
+      "standard deviation from moments RollingMean SignalProduct",
+      "volatility as mean of squares minus squared mean"
+    ],
+    "composition_patterns#a-strategys-own-signal-as-a-study-subject": [
+      "can I run a study on my own signal?",
+      "why can't the study see my strategy's signal?",
+      "Outputs slots roles signal Output str_ output momentum",
+      "declare Outputs so a research study reads the signal",
+      "exposing a custom indicator for analysis"
+    ],
+    "composition_patterns#an-open-interest-washout-day": [
+      "how do I find days with heavy liquidations?",
+      "can I enter after open interest and price both fall on the same day?",
+      "OpenInterestLoader SignalROC ROC BelowThresholdFilter MaskAnd washout",
+      "open interest washout day deleveraging stand-in",
+      "one-day open interest percentage drop with a price drop"
+    ],
+    "composition_patterns#hold-until-out-of-the-top-n": [
+      "buy the top 2 coins and hold until they drop below 4th",
+      "how do I stop a ranking strategy from churning?",
+      "RankTransform BelowThresholdFilter AboveThresholdFilter TradeManager Exit",
+      "rank band enter top2 exit out of top4",
+      "hysteresis on ranking membership"
+    ],
+    "composition_patterns#minimum-and-maximum-of-two-series": [
+      "how do I take the lower of two values?",
+      "is there a min or max function?",
+      "SignalSum SignalDifference Abs Scale element-wise min max",
+      "min(a,b) = (a+b-|a-b|)/2 composition",
+      "element-wise smaller and larger of two lines"
+    ],
+    "composition_patterns#the-prior-days-vwap-and-a-volume-weighted-band": [
+      "how do I use yesterday's VWAP?",
+      "can I get a value area or volume profile?",
+      "SignalResampler sum SignalRatio TargetSignalProjector daily VWAP",
+      "volume-weighted band standard deviation va_low va_mid",
+      "previous session volume-weighted average price"
+    ],
+    "composition_patterns#two-signals-on-one-scale-combined-under-a-cap": [
+      "blend momentum and funding with at most 1.5x leverage",
+      "example of a momentum plus carry strategy",
+      "CrossSectionalZScore ForecastScaler ForecastCombiner LeverageCap 1.5",
+      "momentum_carry_blend buffered to_center NegateTransform carry",
+      "two-factor blend with an exposure limit"
+    ],
+    "composition_patterns#what-cannot-be-composed": [
+      "can I build a volume profile?",
+      "can I use liquidation data?",
+      "volume profile point of control not composable",
+      "liquidations no loader nearest washout day stand-in",
+      "unsupported analytics and their nearest substitute"
+    ],
+    "data_loading#common-mistakes": [
+      "my strategy has no data and won't run",
+      "why do I get CLOCK_MISMATCH?",
+      "M-10 missing data loader RESAMPLER_NOOP CLOCK_MISMATCH",
+      "forgot Store ohlcv_1d VolatilityStandardizer AssetAligner slot",
+      "data loading errors and their fixes"
+    ],
+    "data_loading#data-sources": [
+      "what data can I load into a strategy?",
+      "which loaders are available and what do they return?",
+      "PriceDataLoader OHLCVDict served timeframe data loader table",
+      "data loader output types FundingDataLoader OpenInterestLoader",
+      "catalog of market data feeds"
+    ],
+    "data_loading#funding-only-price-free-pipelines": [
+      "can I build a strategy just on funding rates?",
+      "do I need price data for a carry strategy?",
+      "FundingDataLoader only no PriceDataLoader PRICE_MARKS_AUTO",
+      "funding_included true simulation prices loaded by platform",
+      "price-free carry pipeline"
+    ],
+    "data_loading#multi-timeframe-an-explicit-timeframe-is-a-branch-on-its-own-clock": [
+      "can I use 15 minute data in a daily strategy?",
+      "how do I mix hourly funding with 15 minute prices?",
+      "explicit timeframe branch TargetSignalResampler TargetSignalProjector",
+      "TargetTimeframeResampler not needed separate PriceDataLoader per clock",
+      "combining signals from multiple bar sizes"
+    ],
+    "data_loading#standard-data-opening-the-loader-follows-globals": [
+      "how should my strategy start?",
+      "do I need a resampler after the price loader?",
+      "PriceDataLoader follows Globals Store ohlcv_1d no resampler",
+      "bar_offset 12h daily close loader rolls 1m grid",
+      "typical first steps for loading candles"
+    ],
+    "data_loading#stream-data-funding-open-interest-premium-follow-globals-too": [
+      "how is funding aggregated on a daily strategy?",
+      "can I get open interest at the close of each bar?",
+      "FundingDataLoader agg mean sum last OpenInterestLoader agg last",
+      "PremiumLoader PredictedFundingLoader native 1m aggregation in loader",
+      "downsampling funding and OI to strategy bars"
+    ],
+    "data_loading#time-one-clock-and-how-to-change-follow-and-re-clock-it": [
+      "how do I change my strategy from daily to hourly?",
+      "can daily bars close at noon instead of midnight?",
+      "Globals target_timeframe bar_offset BAR_OFFSET_TOO_LARGE BAR_OFFSET_NOT_MULTIPLE",
+      "lookbacks count bars ROC period restate when timeframe changes",
+      "candle close time and trading schedule settings"
+    ],
+    "data_loading#universe-reduction-alignment-advanced": [
+      "I filtered to the top coins by volume and now branches break",
+      "how do I keep funding aligned with my reduced coin list?",
+      "VolumeUniverseReducer dollar_volume_slot AssetAligner reference_slot",
+      "GroupAssetFilter dropped assets align secondary branches",
+      "matching asset sets after universe pruning"
+    ],
+    "dsl_syntax#dsl-syntax-python-based": [
+      "what does a strategy file look like?",
+      "is the strategy written in YAML or Python?",
+      "DSL declarations Globals Universe Execution Pipeline Store Load",
+      "Universe top_volume top_n market perp slots Store Load",
+      "strategy language grammar basics"
+    ],
+    "dsl_syntax#strategy-template": [
+      "how do I start a new strategy file?",
+      "can I reuse another strategy's output?",
+      "Globals Universe Execution then loader strategy template",
+      "Use str_ @version output expands in place",
+      "boilerplate skeleton for a strategy"
+    ],
+    "entry_exit_patterns#actions-and-short-forms": [
+      "how do I sell half my position?",
+      "how do I add to a winning trade?",
+      "Exit Reduce ScaleIn AllowEntry Exposure actions",
+      "StopLoss TakeProfit TrailingStop MaxHold Cooldown short forms",
+      "partial close and pyramiding commands"
+    ],
+    "entry_exit_patterns#common-mistakes": [
+      "why does the validator reject my stop loss rule?",
+      "I typed -5 for a 5% stop and it failed",
+      "reader above TradeManager gate without AllowEntry refused",
+      "M-35 M-03 mean-reversion polarity NegateTransform ThresholdCross",
+      "trade rule errors and how to fix them"
+    ],
+    "entry_exit_patterns#defaults": [
+      "when can I re-enter after an exit?",
+      "what happens if I get an opposite signal while in a trade?",
+      "reentry any_bar rules start bar after entry flip outranks exit",
+      "Cooldown bars n+1 max_units ScaleIn missing AtEntry refuses entry",
+      "order of operations for trade rules within a bar"
+    ],
+    "entry_exit_patterns#exits": [
+      "how do I set a trailing stop?",
+      "how do I exit after a set number of bars?",
+      "StopLoss TakeProfit TrailingStop atr LevelStop RiskRewardTarget MaxHold",
+      "exit rule branch table LevelTakeProfit fraction Reduce",
+      "ways to close a trade"
+    ],
+    "entry_exit_patterns#more-rules": [
+      "stop below the order block with a 2R target",
+      "how do I size trades to risk 1% from a structure stop?",
+      "OrderBlock output level distal LevelStop RiskRewardTarget RiskSizer",
+      "LevelStop buffer trail side LevelEntry structure_stop_2r",
+      "swing-based invalidation stop and reward multiple"
+    ],
+    "entry_exit_patterns#not-expressible": [
+      "can I limit myself to 3 open positions at once?",
+      "why does live differ from my backtest for long trades?",
+      "LIVE_WINDOW_SHORTER_THAN_TRADES live recomputes last 365 days",
+      "cross-asset max positions book loss limit not expressible",
+      "unsupported trade management features"
+    ],
+    "entry_exit_patterns#readers": [
+      "how do I know how long I've held a trade?",
+      "how do I check the trade's profit so far?",
+      "TradeReturn BarsHeld PeakPrice DrawdownFromPeak AtEntry readers",
+      "between-trade readers BarsSinceExit LossStreak RealizedPnL AllowEntry",
+      "trade state variables available to exit rules"
+    ],
+    "entry_exit_patterns#stateless-first-iteration": [
+      "simplest way to trade a signal on and off",
+      "when do I need a trade manager?",
+      "ThresholdCross EqualWeightSizer stateless no memory",
+      "move to TradeManager for stop target partial re-entry",
+      "memoryless position from a threshold signal"
+    ],
+    "entry_exit_patterns#the-bracket-and-the-market-exit": [
+      "example of an RSI entry with a stop and target",
+      "exit when RSI goes back above 50",
+      "TradeManager stop target TradeReturn BelowThresholdFilter inclusive Exit",
+      "market_exit Load rsi_recovered Exit canonical",
+      "OCO-style bracket evaluated at bar close"
+    ],
+    "entry_exit_patterns#the-model": [
+      "how do stop losses and take profits work in Keel?",
+      "how does Keel remember open trades?",
+      "TradeManager entries prices Position rules Exit Reduce ScaleIn AllowEntry",
+      "position layer rule branches on_change rebalance",
+      "trade lifecycle management framework"
+    ],
+    "forecast_pipeline#common-mistakes": [
+      "one of my signals dominates when combined",
+      "can I normalize a signal more than once?",
+      "skipping CrossSectionalZScore double normalization RollingZScoreTransform",
+      "VolatilityStandardizer and CrossSectionalZScore pick one method",
+      "overprocessing signals with stacked standardization"
+    ],
+    "forecast_pipeline#component-sequence": [
+      "steps to build a basic momentum strategy",
+      "what order do components go in for a forecast strategy?",
+      "PriceDataLoader ROC VolatilityStandardizer CrossSectionalZScore ForecastScaler",
+      "replace ForecastWeightNormalizer with VolTargetWeightConverter level 3",
+      "continuous signal to weights recipe"
+    ],
+    "forecast_pipeline#minimal-example": [
+      "show me a simple momentum strategy",
+      "basic 20 day momentum strategy code",
+      "simple_momentum ROC period 20 CrossSectionalZScore ForecastWeightNormalizer",
+      "buffered rebalance to_edge minimal forecast strategy",
+      "starter cross-sectional momentum template"
+    ],
+    "forecast_pipeline#why-each-step-matters": [
+      "why do I need to normalize before scaling?",
+      "why do stronger signals get bigger positions?",
+      "ForecastWeightNormalizer vs EqualWeightAllocator vs VolTargetWeightConverter",
+      "scale then cap avg forecast 10 clip 20 rationale",
+      "purpose of each stage in the forecast chain"
+    ],
+    "improvement_ladders#anti-pattern-skipping-levels": [
+      "can I build the full strategy all at once?",
+      "why add one thing at a time?",
+      "skipping improvement levels cannot isolate effect in backtest",
+      "25 free parameters overfitting incremental level testing",
+      "ablation-style incremental strategy building"
+    ],
+    "improvement_ladders#improvement-ladder": [
+      "how do I improve my strategy step by step?",
+      "what should I add next to my strategy?",
+      "improvement ladder level 1 to level 6 vol targeting IDM regime",
+      "add second signal vol-targeted sizing buffer cost optimization",
+      "incremental upgrade path for a strategy"
+    ],
+    "improvement_ladders#level-1-level-2-add-a-second-signal": [
+      "what second signal should I add to momentum?",
+      "how do I diversify a single-indicator strategy?",
+      "complementary signal family trend carry mean reversion breakout",
+      "ROC BreakoutDistance EWMAC funding complementary pairs",
+      "pairing uncorrelated signal families"
+    ],
+    "improvement_ladders#level-2-level-3-upgrade-to-vol-targeted-sizing": [
+      "how do I make each position carry similar risk?",
+      "when should I switch to volatility-based sizing?",
+      "replace ForecastWeightNormalizer ReturnVolatility VolTargetWeightConverter",
+      "vol-targeted sizing comparable risk across assets over time",
+      "risk-normalized position sizing upgrade"
+    ],
+    "improvement_ladders#level-3-level-4-add-position-management": [
+      "my strategy trades too much, how do I reduce turnover?",
+      "how do I get diversification benefit across coins?",
+      "IDMPortfolioAggregator buffered buffer_threshold 0.2 to_edge",
+      "instrument diversification multiplier buffer turnover control",
+      "rebalancing band to cut churn"
+    ],
+    "improvement_ladders#level-4-level-5-add-regime-conditioning": [
+      "how do I make signal weights depend on market conditions?",
+      "what's the next step after vol targeting?",
+      "RegimeWeightedBlender FundingLevelRegime regime conditioning",
+      "regime conditioning level 5 multiple signals full sizing",
+      "adaptive weighting based on market state"
+    ],
+    "improvement_ladders#level-5-level-6-cost-optimization": [
+      "how do I lower my trading costs?",
+      "my strategy is complete, how do I cut fees?",
+      "buffer_threshold tuning slower signal rebalance frequency costs",
+      "cost optimization fewer and smaller trades",
+      "reducing turnover expense"
+    ],
+    "mistakes#key-mistakes-to-avoid": [
+      "my strategy makes zero trades",
+      "what mistakes does the validator not catch?",
+      "M-21 MaskAnd threshold filters MinMaxNormalize ThresholdCross zero trades",
+      "strategy must end in WeightSeries unconsumed Parallel refused",
+      "judgment errors beyond automated checks"
+    ],
+    "normalization#1-double-normalization": [
+      "I z-scored my signal twice, is that bad?",
+      "can I use both cross-sectional and rolling z-scores?",
+      "ROC CrossSectionalZScore RollingZScoreTransform double normalization",
+      "pick one normalization relative vs absolute",
+      "redundant standardization distorts the distribution"
+    ],
+    "normalization#2-missing-normalization-before-combining": [
+      "combining ROC and RSI directly gives bad results",
+      "do I normalize inside each branch?",
+      "ForecastCombiner unnormalized ROC RSI branches",
+      "normalize and scale inside each branch before combiner",
+      "mixing raw indicators on different scales"
+    ],
+    "normalization#3-wrong-volatilitystandardizer-signal-type": [
+      "my volatility-adjusted signal is scaled wrong",
+      "which signal_type do I use for ROC?",
+      "VolatilityStandardizer signal_type price_points vs percentage mismatch",
+      "match signal_type parameter to signal units",
+      "unit mismatch in volatility normalization"
+    ],
+    "normalization#common-mistakes": [
+      "my normalized signal looks distorted",
+      "what normalization errors should I avoid?",
+      "double normalization missing normalization wrong signal_type",
+      "CrossSectionalZScore then RollingZScoreTransform wrong fix",
+      "standardization pitfalls"
+    ],
+    "normalization#crosssectionalzscore": [
+      "how do I compare a signal across coins?",
+      "does cross-sectional z-scoring work with only 3 coins?",
+      "CrossSectionalZScore mean 0 std 1 across assets each bar",
+      "CrossSectionalZScore degenerate under five assets pool by_asset",
+      "relative standardization against peers"
+    ],
+    "normalization#forecastcapper": [
+      "how do I clip my forecast?",
+      "what bounds should forecasts have?",
+      "ForecastCapper limit 20 clips -20 +20 after ForecastScaler",
+      "standard pipeline Normalize ForecastMapper ForecastScaler ForecastCapper",
+      "symmetric limit on conviction values"
+    ],
+    "normalization#forecastscaler": [
+      "how does forecast scaling work?",
+      "is MAD or mean better for scaling forecasts?",
+      "ForecastScaler avg_abs_target method MAD pool global by_asset",
+      "ForecastScaler after normalization before ForecastCapper",
+      "setting the average forecast magnitude"
+    ],
+    "normalization#normalization-methods": [
+      "which normalization should I use?",
+      "how do I make signals comparable?",
+      "CrossSectionalZScore RollingZScoreTransform VolatilityStandardizer comparison",
+      "normalization methods signal_type price_points percentage",
+      "standardizing indicators across coins or over time"
+    ],
+    "normalization#rollingzscoretransform": [
+      "how do I compare a coin's signal to its own history?",
+      "what window should I use for a rolling z-score?",
+      "RollingZScoreTransform window 60 bars 2-4x signal lookback",
+      "time-series z-score RSI Bollinger absolute signals",
+      "self-referenced standardization over time"
+    ],
+    "normalization#volatilitystandardizer": [
+      "how do I adjust my signal for volatility?",
+      "should I divide my signal by volatility?",
+      "VolatilityStandardizer signal_type price_points percentage ohlcv_slot",
+      "VolatilityStandardizer window 36d returns pct",
+      "risk-adjusting raw indicator values"
+    ],
+    "normalization#when-to-normalize": [
+      "when should I normalize my signals?",
+      "does normalizing after storing change what I load?",
+      "normalize before ForecastCombiner before Store never double-normalize",
+      "CrossSectionalZScore RollingZScoreTransform per branch normalization",
+      "placement of standardization in a pipeline"
+    ],
+    "phases#data-loader": [
+      "how do I load funding or open interest?",
+      "what does a data loader output?",
+      "DATA_LOADER OHLCVDict StreamSeries deterministic False use_cache",
+      "PriceDataLoader timeframe 15min override FundingDataLoader agg default",
+      "market data source components"
+    ],
+    "phases#data-transform": [
+      "can I use Heikin-Ashi candles?",
+      "how do I transform prices before indicators?",
+      "DATA_TRANSFORM HeikinAshi VolatilityAdjustedPriceSeries PriceTransform",
+      "signal re-clockers TargetSignalResampler data group bridge",
+      "preprocessing OHLCV candles"
+    ],
+    "phases#forecast-composer": [
+      "how do I weight trend vs carry forecasts?",
+      "my combiner weights don't match my branch names",
+      "ForecastCombiner RegimeWeightedBlender WeightConcatenator composers",
+      "composer key validation expected_keys Parallel branch names",
+      "merging forecast branches into one"
+    ],
+    "phases#forecast-mapper": [
+      "how do I convert my indicator into a -20 to 20 forecast?",
+      "what produces a forecast?",
+      "FORECAST_MAPPER ForecastSeries Bounds -20 20 ForecastScaler",
+      "ForecastMapper ForecastTransform VolatilityStandardizer ForecastCapper",
+      "mapping signals to standardized conviction"
+    ],
+    "phases#group-0-data": [
+      "what counts as a data step?",
+      "how do I convert candles to Heikin-Ashi?",
+      "DATA_LOADER DATA_TRANSFORM HeikinAshi VolatilityAdjustedPriceSeries",
+      "data group TargetSignalResampler TargetSignalProjector bridge",
+      "ingestion and price transformation stage"
+    ],
+    "phases#group-1-universe": [
+      "how do I filter coins inside the strategy?",
+      "can I only trade DeFi coins?",
+      "UNIVERSE_FILTER GroupAssetFilter AssetSelect TopNAssetSelector",
+      "universe filter same type fewer columns",
+      "asset screening step in a pipeline"
+    ],
+    "phases#group-2-signal": [
+      "what kinds of signal components are there?",
+      "where do indicators and regime filters go?",
+      "SIGNAL group INDICATOR SIGNAL_TRANSFORM SIGNAL_COMPOSER REGIME_DETECTOR",
+      "Crossover ApplyMask MaskOr signal composer",
+      "signal generation stage categories"
+    ],
+    "phases#group-3-forecast": [
+      "how do signals become forecasts?",
+      "how do I blend forecasts from different branches?",
+      "FORECAST_MAPPER FORECAST_COMPOSER ForecastScaler ForecastCombiner",
+      "composer key validation weights expected_keys branch names",
+      "forecast stage of the pipeline"
+    ],
+    "phases#group-4-position": [
+      "how do forecasts become portfolio weights?",
+      "where do risk limits go in my strategy?",
+      "POSITION_SIZER RISK_MANAGER POSITION_MANAGER group 4",
+      "TradeManager Exposure RiskSizer LeverageCap position group",
+      "sizing and risk stage of a pipeline"
+    ],
+    "phases#group-5-output": [
+      "do I need to write order execution code?",
+      "how does my strategy end?",
+      "EXECUTOR REPORTER output group strategy ends at WeightSeries",
+      "platform execution engine turns weights into orders",
+      "final stage after weights"
+    ],
+    "phases#indicator": [
+      "what indicators can I use?",
+      "how do I compute RSI or an EMA?",
+      "INDICATOR OHLCVDict to SignalSeries EWMA ROC RSI ReturnVolatility",
+      "Indicator base class SignalTransform",
+      "technical indicator components"
+    ],
+    "phases#phase-groups": [
+      "what order must components go in?",
+      "can I put Store anywhere in the pipeline?",
+      "phase groups DATA UNIVERSE SIGNAL FORECAST POSITION OUTPUT",
+      "SLOT_OP Parallel dict step exempt from phase ordering",
+      "pipeline stage hierarchy of categories"
+    ],
+    "phases#phase-ordering-rules": [
+      "why does the validator say my steps are out of order?",
+      "can I load data after computing an indicator?",
+      "phase ordering rules groups 0-5 forward STRICT RELAXED",
+      "DATA_TRANSFORM after INDICATOR phase violation",
+      "sequence constraints for component categories"
+    ],
+    "phases#position-manager": [
+      "where does the trade manager fit in?",
+      "what does Exposure do?",
+      "POSITION_MANAGER TradeManager InertiaManager IDMPortfolioAggregator",
+      "Position to POSITION_SIZER Exposure RiskSizer",
+      "position layer component category"
+    ],
+    "phases#position-sizer": [
+      "what turns my signal into position sizes?",
+      "which sizers are available?",
+      "POSITION_SIZER ForecastWeightNormalizer VolTargetWeightConverter EqualWeightSizer",
+      "PositionSizer WeightSeries input types run method hints",
+      "allocation components producing weights"
+    ],
+    "phases#regime-detector": [
+      "how do I detect bull or bear markets?",
+      "what does a regime filter output?",
+      "REGIME_DETECTOR RegimeLabel FundingLevelRegime MarketTrendRegimeFilter",
+      "RealizedVolatilityRegime ohlcv_slot declared category attribute",
+      "market state classifier labels"
+    ],
+    "phases#risk-manager": [
+      "how do I cap the weight of a single coin?",
+      "how do I fill missing weights with zero?",
+      "RISK_MANAGER LeverageCap max_asset_weight FillNaN",
+      "WeightSeries to WeightSeries risk constraints",
+      "per-asset concentration limit"
+    ],
+    "phases#signal-composer": [
+      "how do I combine fast and slow averages?",
+      "how do I apply a filter to a signal?",
+      "SIGNAL_COMPOSER Crossover ApplyMask MaskOr dict from Parallel",
+      "SignalComposer reduces branches to SignalSeries",
+      "joining signal branches into one"
+    ],
+    "phases#signal-transform": [
+      "how do I smooth my signal?",
+      "how do I flip or threshold a signal?",
+      "SIGNAL_TRANSFORM CrossSectionalZScore EWMATransform NegateTransform ThresholdCross",
+      "NormalizedSignal BinarySignal RankSignal transforms",
+      "post-processing indicator outputs"
+    ],
+    "phases#universe-filter": [
+      "how do I pick just BTC and ETH in a branch?",
+      "how do I select the top 10 coins?",
+      "AssetSelect symbols TopNAssetSelector n method largest mask",
+      "GroupAssetFilter group defi UniverseFilter base class",
+      "subsetting instruments in a strategy"
+    ],
+    "phases#validation": [
+      "is step order checked when I backtest?",
+      "can phase violations be warnings instead of errors?",
+      "validate_phase_ordering PHASE_INDEX PhaseOrderMode STRICT RELAXED",
+      "BACKTEST mode skips phase validation force=True",
+      "ordering check severity settings"
+    ],
+    "pipeline_system#how-the-pipeline-system-works": [
+      "how does a Keel strategy work under the hood?",
+      "what kind of data flows between steps?",
+      "pipeline types OHLCVDict SignalSeries ForecastSeries WeightSeries Position",
+      "DataFrame time x assets type progression four paths",
+      "data model of the strategy engine"
+    ],
+    "platform_operations#data-coverage-per-asset-and-moving": [
+      "when does BTC price history start?",
+      "why does my 5 minute backtest start later?",
+      "earliest bar per asset 15m capture 1m grid era",
+      "max(universe_floor, series_era(timeframe)) default span per clock",
+      "listing date determines history depth"
+    ],
+    "platform_operations#platform-operations-data-coverage-and-the-backtest-window": [
+      "how far back can I backtest?",
+      "what date range does my backtest use by default?",
+      "data coverage per-asset universe_floor series_era backtest window",
+      "BTC ETH SOL 2024-06-25 HYPE 2024-12-05 5min 2025-03-22",
+      "historical data availability and default test period"
+    ],
+    "platform_operations#the-backtest-window-rule": [
+      "should I set a start date for my backtest?",
+      "why are the first weeks of my backtest flat?",
+      "start_date end_date default window warm-up exposure",
+      "named period regime test window near data floor under-warmed",
+      "choosing the test period and indicator burn-in"
+    ],
+    "position_sizing#common-mistakes": [
+      "equal weight sizing ignores my signal strength",
+      "my pair trade has more leverage than expected",
+      "FORECAST_MAGNITUDE_DISCARDED equal-weight sizer continuous forecast",
+      "WeightConcatenator legs gross leverage sum of targets",
+      "sizing errors that lose conviction"
+    ],
+    "position_sizing#path-a-forecastweightnormalizer-for-simple-forecast-strategies": [
+      "simplest way to turn a forecast into weights",
+      "size by signal strength without vol targeting",
+      "ForecastWeightNormalizer target_leverage no slots required",
+      "forecast-proportional weights abs sum equals target_leverage",
+      "conviction-weighted allocation"
+    ],
+    "position_sizing#path-b-returnvolatility-voltargetweightconverter-for-vol-targeted-strategies": [
+      "size positions the Carver way with a vol target",
+      "how do I size with a volatility target and diversification?",
+      "ReturnVolatility VolTargetWeightConverter IDMPortfolioAggregator LeverageCap",
+      "return_vol forecast_combined slots required vol targeting",
+      "risk-targeted portfolio construction"
+    ],
+    "position_sizing#path-c-equalweightsizer-for-rank-and-select-strategies": [
+      "equal weight the coins I pick",
+      "why are my top 10 picks only 0.2x?",
+      "EqualWeightSizer vs EqualWeightAllocator selection mask",
+      "TopNAssetSelector EqualWeightSizer WeightCadence FillNaN",
+      "1/k allocation of selected assets"
+    ],
+    "position_sizing#path-d-equalweightallocator-for-factor-tilts": [
+      "simple factor tilt weights",
+      "give every selected coin the same weight straight from the signal",
+      "EqualWeightAllocator SignalSeries WeightSeries factor tilt",
+      "no forecast scaling equal allocation path",
+      "uniform weighting for factor exposure"
+    ],
+    "position_sizing#path-e-entryexit-sizers-for-discrete-entryexit-strategies": [
+      "how do I size entry and exit trades?",
+      "fixed 10% per position sizing",
+      "EqualWeightSizer FixedWeightSizer VolWeightSizer RiskBudgetSizer BinarySignal",
+      "RiskSizer takes Position without Exposure vol_slot max_weight",
+      "sizing discrete long/short signals"
+    ],
+    "position_sizing#path-f-sizing-with-adds-and-partials": [
+      "how do I size a DCA strategy that adds over time?",
+      "how do position sizes grow when I pyramid?",
+      "Exposure FixedWeightSizer weight_per_position ScaleIn Reduce",
+      "SIZER_ERASES_SIZE max_units LeverageCap",
+      "scaling into and out of positions sizing"
+    ],
+    "position_sizing#path-g-hold-index-basket-no-signal": [
+      "how do I just hold BTC?",
+      "buy and hold a basket of coins",
+      "ConstantForecast ForecastWeightNormalizer hold_btc",
+      "FORECAST_MAGNITUDE_DISCARDED FIXED_WEIGHT_UNCAPPED constant forecast",
+      "passive index benchmark strategy"
+    ],
+    "position_sizing#when-to-use-each": [
+      "which sizing method should I use?",
+      "how should I size a top-N strategy vs a forecast strategy?",
+      "sizing method table ForecastSeries BinarySignal selections",
+      "VolWeightSizer equal risk contribution EqualWeightSizer TradeManager",
+      "choosing an allocation scheme per signal type"
+    ],
+    "preferences#bars": [
+      "I want strategies to clear a Sharpe of 1",
+      "set my minimum performance thresholds",
+      "prefers bars measure op at_least at_most between",
+      "preferences bars sharpe.engine.window at_least value",
+      "pass/fail criteria for metrics"
+    ],
+    "preferences#cash": [
+      "change the starting capital for my backtests",
+      "use $10,000 as my account size",
+      "prefers cash value dollars applied to runs plans",
+      "preferences cash starting balance",
+      "default initial equity setting"
+    ],
+    "preferences#costs": [
+      "set my default fees and slippage",
+      "always use 4.5 bps fees in my runs",
+      "prefers costs fees slippage rate per fill",
+      "preferences costs value applied to runs and plans",
+      "saved trading friction assumptions"
+    ],
+    "preferences#measures": [
+      "set which metrics I care about",
+      "save Sharpe and drawdown as my preferred stats",
+      "prefers measures ids sharpe.engine.window drawdown.engine.window",
+      "preferences measures 1 to 8 ids none repeated",
+      "preferred performance statistics list"
+    ],
+    "preferences#period": [
+      "always backtest the last year",
+      "can I save a default date range?",
+      "prefers period last_days start end not applied yet",
+      "preferences period YYYY-MM-DD last_days up to 3650",
+      "remembered lookback window preference"
+    ],
+    "preferences#report": [
+      "give me brief reports with returns in percent",
+      "how do I get full detail reports?",
+      "prefers report detail brief full returns_as percent decimal",
+      "preferences report kept not applied yet",
+      "output verbosity and return format setting"
+    ],
+    "preferences#universe": [
+      "save my favorite coins as default",
+      "remember BTC ETH SOL as my universe",
+      "prefers universe reference coins 1 to 200 symbols",
+      "preferences universe kept not applied to runs yet",
+      "default asset list preference"
+    ],
+    "rank_select_patterns#common-mistakes": [
+      "why does my top N strategy pick the worst coins?",
+      "my ranked strategy errors when I use vol targeting after selection",
+      "M-11 TopNAssetSelector without hold mistake",
+      "VolTargetWeightConverter after TopNAssetSelector BinarySignal not ForecastSeries",
+      "pitfalls when picking leaders from a ranked list of coins"
+    ],
+    "rank_select_patterns#component-sequence": [
+      "how do I build a strategy that buys the top 10 coins by momentum?",
+      "what steps do I need to rotate into the strongest coins every week?",
+      "TopNAssetSelector EqualWeightSizer WeightCadence FillNaN pipeline order",
+      "EqualWeightAllocator vs EqualWeightSizer gross leverage with top-N mask",
+      "ordered recipe for a cross-sectional leaders rotation portfolio"
+    ],
+    "rank_select_patterns#dollar-liquidity-floor-and-calendar-cadence": [
+      "how do I skip coins trading under $10M a day?",
+      "how do I rebalance my portfolio once a week on Mondays?",
+      "RollingDollarVolumeMask ApplyUniverseMask min_trailing_dollar_volume liquidity gate",
+      "WeightCadence anchor MONDAY timezone UTC NONDENSE_TERMINAL_WEIGHTS FillNaN",
+      "minimum turnover filter for illiquid perps before ranking"
+    ],
+    "rank_select_patterns#hold-period-choices": [
+      "how long should I hold my picks before rebalancing?",
+      "weekly or monthly rotation, which costs less in fees?",
+      "hold period 3-7 vs 14-30 days turnover tradeoff WeightCadence duration",
+      "rebalance frequency trading costs reaction speed ranked strategy",
+      "choosing the rotation interval length for a momentum basket"
+    ],
+    "rank_select_patterns#minimal-example": [
+      "show me a simple top 10 momentum rotation strategy",
+      "example code for a weekly coin rotation using 20-day returns",
+      "ROC TopNAssetSelector EqualWeightSizer WeightCadence example pipeline",
+      "top_n_rotation Globals Universe manual symbols Execution on_change",
+      "starter template for a relative strength coin portfolio"
+    ],
+    "rank_select_patterns#why-each-step-matters": [
+      "why does my top-N strategy trade every single bar?",
+      "my ranked basket never exits positions, what's missing?",
+      "TopNAssetSelector without WeightCadence excessive turnover no exit",
+      "ranked book rebalance boundary vs position layer exits entry_exit_patterns",
+      "purpose of the holding step in a coin selection portfolio"
+    ],
+    "reasoning_principles#reasoning-principles": [
+      "do I need to normalize my signal before sizing it?",
+      "how should I think about building a strategy step by step?",
+      "pipeline output type data signal forecast WeightSeries composition rules",
+      "CrossSectionalZScore vs RollingZScoreTransform small universe ForecastScaler pool by_asset",
+      "design rules for turning an indicator into portfolio weights"
+    ],
+    "regime_conditioning#available-regime-detectors": [
+      "how can I detect a high volatility market?",
+      "what tells me if funding rates are high right now?",
+      "FundingLevelRegime RealizedVolatilityRegime MarketTrendRegimeFilter detectors",
+      "RealizedVolatilityRegime annualized threshold target_timeframe ExtractSeries close slot",
+      "market condition classifiers for volatility, trend and funding"
+    ],
+    "regime_conditioning#common-mistakes": [
+      "should I add a regime filter before my signal even works?",
+      "my funding regime detector can't find its data",
+      "Store funding_level_funding_data before FundingLevelRegime slot",
+      "RegimeGate vs RegimeWeightedBlender noisy regime transitions mistake",
+      "errors when adding market state conditioning too early"
+    ],
+    "regime_conditioning#minimal-example": [
+      "show me a strategy that blends trend and funding carry by regime",
+      "example of switching between momentum and carry using funding levels",
+      "RegimeWeightedBlender FundingLevelRegime ForecastWeightNormalizer example",
+      "regime_conditioned pipeline buffered execution to_edge ForecastCapper",
+      "sample code for a funding-driven signal mixer"
+    ],
+    "regime_conditioning#pattern-structure": [
+      "how do I combine a trend signal and a carry signal with a regime?",
+      "why do I get a clock mismatch error when blending branches?",
+      "RegimeWeightedBlender signal_a_key signal_b_key regime_key branch dict",
+      "CLOCK_MISMATCH TargetSignalResampler TargetSignalProjector branch timeframe",
+      "layout of parallel branches feeding a state-dependent mixer"
+    ],
+    "regime_conditioning#two-approaches": [
+      "how do I switch between trend and carry depending on market conditions?",
+      "should I turn my strategy off in bad markets or just reduce it?",
+      "RegimeWeightedBlender vs RegimeGate soft modulation hard switching",
+      "regime whipsaw stability blend two signals by regime",
+      "gradual versus on-off market state filtering for signals"
+    ],
+    "research#changing-what-a-study-measures-start-from-keels-document": [
+      "can I customize what a study tests?",
+      "how do I add my own pass/fail bar to a study?",
+      "study/1 document show_source true edit source Steps Bars Views",
+      "CostStress DelayStress Bar sharpe cost_multiple study document edit",
+      "editing the generated study script to change its measurements"
+    ],
+    "research#reading-the-answer": [
+      "does Keel tell me if my strategy is good or bad?",
+      "what does a study result show me?",
+      "research measurement unit sample interval withheld bars met not met",
+      "failed run costs nothing study result reporting",
+      "how analysis outputs report confidence and sample size"
+    ],
+    "research#references": [
+      "how do I point a study at my paper run or an old backtest?",
+      "how do I reference a signal from my strategy in a study?",
+      "Strategy Output Paper Stored StudyOut reference forms",
+      "keel_research_get library strategies signals mine benchmarks market_states",
+      "identifiers for subjects pulled into an analysis"
+    ],
+    "research#study-types": [
+      "what kinds of tests can I run on my strategy?",
+      "can I compare two strategies side by side?",
+      "keel_research_plan templates check signal compare map entries",
+      "SettingAxis address map axes keel_research_get subject",
+      "available analysis modes for strategies and signals"
+    ],
+    "research#the-flow": [
+      "how do I run a study on my strategy?",
+      "does planning a study cost me anything?",
+      "keel_research_plan keel_research_run keel_research_get workflow",
+      "research plan expiry 24 hours plan_id rerun reuse quota",
+      "steps to check, launch and read an analysis of a strategy"
+    ],
+    "research#the-other-plan-forms": [
+      "how do I edit a study I already saved?",
+      "can I run someone's shared study on my own strategy?",
+      "keel_research_plan study_id source base add cell share_id from_plan",
+      "stale newer_data offer.plan resume retry Draft version refused",
+      "ways to re-plan, extend or resume an existing analysis"
+    ],
+    "research#where-each-verb-lives": [
+      "can I cancel or share a study from the chat connector?",
+      "which research actions are only in the app?",
+      "research verbs connector full profile keel mcp serve CLI keel research",
+      "view_set brief note cancel make_signal keel_app_link availability",
+      "which interface supports each study operation"
+    ],
+    "research_recipes#a-grid-of-runs": [
+      "how do I test lots of lookbacks and timeframes at once?",
+      "can I compare many backtest versions together?",
+      "map template two SettingAxis grid keel_backtest_compare 8 runs",
+      "keel_backtest_run set variation version tried",
+      "batch parameter combinations across multiple backtests"
+    ],
+    "research_recipes#a-signal-question-on-free": [
+      "can I test a signal on the free plan?",
+      "the signal study isn't on my plan, what else can I do?",
+      "Free plan check only signal as strategy keel_backtest_compare benchmark",
+      "keel_research_plan check workaround free tier",
+      "evaluating an indicator without the paid factor study"
+    ],
+    "research_recipes#are-costs-eating-it": [
+      "are fees killing my strategy's returns?",
+      "what if my orders fill a day late?",
+      "CostStress multiples DelayStress fees slippage check study",
+      "keel_backtest_summarize fees paid share of profit funding",
+      "sensitivity of profit to transaction costs and execution lag"
+    ],
+    "research_recipes#does-it-add-to-mine-or-what-is-left-after-mine": [
+      "does this new signal add anything to the one I already have?",
+      "can I combine two signals into one?",
+      "WhatsLeft Correlations SignalMix compare signals",
+      "make-signal call saves a mix as a new signal, add to left step study_id",
+      "incremental value and overlap between two factors"
+    ],
+    "research_recipes#does-my-signal-rank-or-predict": [
+      "does my signal actually predict which coins go up?",
+      "is my indicator any better than random?",
+      "RankIC Fifths DateShuffle WhatsLeft signal study",
+      "keel_research_plan template signal Output role event",
+      "information coefficient and quintile returns of a factor"
+    ],
+    "research_recipes#how-the-settings-behave": [
+      "how sensitive is my strategy to its settings?",
+      "can I save the best setting from a parameter grid?",
+      "map template SettingAxis Neighbours SplitCompare",
+      "settings_from cell keel_strategy_compose map cell save",
+      "parameter sweep heatmap and stability check"
+    ],
+    "research_recipes#is-it-getting-weaker": [
+      "is my strategy losing its edge lately?",
+      "did my signal stop working this year?",
+      "keel_backtest_summarize periods monthly quarterly keel_backtest_positions",
+      "check split day SplitCompare ICOverTime decay listed_since",
+      "alpha decay over time detection"
+    ],
+    "research_recipes#is-it-real-or-luck": [
+      "is my strategy just lucky?",
+      "does my backtest only work because of a few coins?",
+      "DeflatedSharpe ResampledPaths WithoutBestCoins TopCoins check template",
+      "keel_research_plan check overfitting versions tried robustness",
+      "test whether results are statistically significant or chance"
+    ],
+    "research_recipes#split-it-by-x": [
+      "does my signal work in both bull and bear markets?",
+      "does my strategy only work on the big coins?",
+      "RankIC regime tiers by_coin SplitCompare ICOverTime",
+      "MarketStates ReturnByCoin check study split by regime",
+      "breakdown of performance by market condition and coin"
+    ],
+    "research_recipes#what-happens-after-my-entries-or-after-an-event": [
+      "what happens to price after my strategy buys?",
+      "are my stop losses and take profits set well?",
+      "EventReturns ExitsByReason StopTargetMap TradeStats TradeShuffle entries study",
+      "event study returns after entry vs random dates win rate hold time",
+      "post-trade analysis of entries and exit reasons"
+    ],
+    "research_recipes#which-plans-include-which-study": [
+      "which plan do I need for signal studies?",
+      "can I map settings on the Trader plan?",
+      "research templates by plan Free Trader Quant Pro",
+      "keel_plan_usage study availability check entries map signal compare",
+      "subscription tier access to analysis types"
+    ],
+    "research_steps#addresses": [
+      "how do I tell a study which setting to vary?",
+      "my setting address isn't found in the study",
+      "step_path param var execution globals address syntax",
+      "step[2].period branch step threshold address verbatim exact lookup",
+      "path notation for targeting a strategy parameter"
+    ],
+    "research_steps#reference-forms": [
+      "how do I use another study's result in a new study?",
+      "how do I refer to a single final number in a study?",
+      "Output Final StudyOut step_id reference forms study",
+      "Final measure at horizon role regime Output ref",
+      "syntax to cite series, values and outputs inside an analysis"
+    ],
+    "research_steps#rules": [
+      "my study says the setting address is dead, what do I do?",
+      "what does a study validation error mean?",
+      "STUDY_ADDRESS_NOT_FOUND STUDY_AXES_SAME_NAME STUDY_BAR_UNKNOWN fixes",
+      "STUDY_CLOCK_MISMATCH STUDY_COINS_UNKNOWN validator codes",
+      "list of analysis error codes and remedies",
+      "can a study use a strategy version with different settings without saving it?"
+    ],
+    "research_steps#steps": [
+      "what tests can a study include?",
+      "how many random portfolios can I compare against?",
+      "research steps Backtest CostStress DelayStress TopCoins RandomBooks ranges",
+      "RepickSettings Neighbours DeflatedSharpe ResampledPaths MarketStates RankIC",
+      "catalog of analysis building blocks and parameter limits"
+    ],
+    "research_steps#templates": [
+      "what does a strategy check include by default?",
+      "why is the re-pick settings row locked in my check?",
+      "check signal compare templates defining default steps",
+      "feature:research_repick RepickSettings Neighbours SettingsGrid CorrelationWithRunning",
+      "default analysis contents for each study kind and signal role"
+    ],
+    "research_steps#views": [
+      "how do I make a heatmap chart in my study?",
+      "what chart types can a study show?",
+      "Curve Bars Heatmap Distribution Fan Lines River view kinds",
+      "Axis Raw Rebased Rank Final marks HLine Page view syntax",
+      "plotting options for analysis results"
+    ],
+    "risk_management#buffered-execution-turnover": [
+      "it trades too much, how do I cut turnover?",
+      "how do I only rebalance when my positions drift a lot?",
+      "Execution rebalance buffered buffer_threshold buffer_mode relative to_edge",
+      "buffered execution declaration not pipeline step trading costs",
+      "no-trade band around target weights to reduce churn"
+    ],
+    "risk_management#common-mistakes": [
+      "should I use the diversification multiplier with one signal?",
+      "my buffer is so small it still trades constantly",
+      "IDMPortfolioAggregator single signal mistake buffer threshold below 0.05",
+      "missing VolTargetWeightConverter forecasts not WeightSeries",
+      "sizing and risk control errors to avoid"
+    ],
+    "risk_management#full-position-pipeline": [
+      "show me a full vol-targeted position sizing setup",
+      "how do I size positions to a 25% volatility target?",
+      "VolTargetWeightConverter IDMPortfolioAggregator LeverageCap pipeline fragment",
+      "ReturnVolatility return_vol slot forecast_combined pct_target target_vol",
+      "end-to-end risk-based sizing chain from forecast to weights"
+    ],
+    "risk_management#idmportfolioaggregator": [
+      "how do I get credit for diversifying across many coins?",
+      "can I size up when my positions aren't correlated?",
+      "IDMPortfolioAggregator target_vol window shrinkage oas cap",
+      "instrument diversification multiplier multi-asset portfolio",
+      "scale exposure using a diversification boost factor"
+    ],
+    "risk_management#leveragecap": [
+      "how do I stop my strategy from using too much leverage?",
+      "can I limit how big any one coin's position gets?",
+      "LeverageCap max_leverage max_asset_weight",
+      "LeverageCap after VolTargetWeightConverter FixedWeightSizer IDMPortfolioAggregator",
+      "gross exposure ceiling and per-asset weight limit"
+    ],
+    "screen_recipes#funding-extremes": [
+      "which coins have the highest funding rates?",
+      "show me coins with the most negative funding this week",
+      "FundingDataLoader RollingMean 7d Scale 8760 rate_per_year screen",
+      "funding_7d funding_now funding_z Outputs view recipe",
+      "annualized carry ranking across perpetuals"
+    ],
+    "screen_recipes#funding-right-now-vs-its-7-day-average": [
+      "how does current funding compare to the weekly average?",
+      "show me latest funding next to the 7 day average",
+      "FundingDataLoader agg last vs RollingMean 7d screen branches",
+      "funding_now funding_7d rate_per_year yearly decimal filter",
+      "spot funding reading against its trailing mean"
+    ],
+    "screen_recipes#one-indicator-ranked": [
+      "rank coins by RSI across the market",
+      "which coins have the strongest MACD right now?",
+      "preset ROC MACD macd_slope rsi SignalRatio ReturnVolatility CrossSectionalZScore",
+      "single output screen slug Column label rank across coins",
+      "volatility-adjusted indicator leaderboard presets"
+    ],
+    "screen_recipes#patterns-the-recipes-share": [
+      "how do I build a screen of the top 30 coins?",
+      "should I rank coins or show raw values in my screen?",
+      "Universe top_volume top_n market perp coins_per_screen Outputs slots limit",
+      "CrossSectionalZScore RankTransform pct Column label sigma scale OUTPUTS_TOO_MANY",
+      "conventions for building a coin scanner table"
+    ],
+    "screen_recipes#shorts-paying-longs": [
+      "where are shorts paying longs right now?",
+      "list coins with negative funding and their price moves",
+      "BelowThresholdFilter threshold 0 negative funding screen",
+      "Rebased price Lines Rule Control funding_below view",
+      "perps with sub-zero average funding rate scanner"
+    ],
+    "screen_recipes#top-movers-this-week": [
+      "which coins went up or down the most this week?",
+      "show me biggest gainers and losers over 7 days",
+      "screen ROC period 168 RelativeVolume Outputs ret_7d rel_vol ret_1d",
+      "Lines Ends Control Table view top movers recipe",
+      "weekly winners and losers scanner"
+    ],
+    "screen_recipes#whos-paying-for-the-losing-side": [
+      "which traders are paying funding while losing money?",
+      "are longs paying funding while price drops?",
+      "SignalProduct NegateTransform pain score funding vs return screen",
+      "Scatter quadrants quadrant_x quadrant_y TopN Play view",
+      "crowded positioning squeeze quadrant chart"
+    ],
+    "screener#more-than-one-clock": [
+      "can my screen mix hourly funding with daily returns?",
+      "how do I shift the daily close to noon?",
+      "FundingDataLoader timeframe 1h TargetSignalResampler last bar_offset 12h",
+      "explicit causal clock alignment resampler vs projector screen",
+      "combining multiple timeframes in one scanner"
+    ],
+    "screener#plan-limits-on-screens": [
+      "why was my screen refused for too many coins?",
+      "how many coins can my plan screen at once?",
+      "SCREEN_COINS_OVER_PLAN narrow_to_plan coins_per_screen plan_findings",
+      "keel_plan_usage screens refresh backtest allowance",
+      "subscription cap on scanner universe size"
+    ],
+    "screener#refreshing-a-screen": [
+      "how often does a saved screen refresh by itself?",
+      "does refreshing a screen use up my backtests?",
+      "turn auto-refresh on or off for a screen",
+      "keel screener refresh closed bar plan pace keel_plan_usage",
+      "can a private screen refresh without being published?"
+    ],
+    "screener#reusing-a-screen": [
+      "can I use my screen as a filter in a strategy?",
+      "can I backtest a screen directly?",
+      "Use str_id version output as_ filter USE_PIN_DIFFERS",
+      "detach expansion universe-sensitive warning auto-refresh publish",
+      "linking a scanner's output into another pipeline"
+    ],
+    "screener#roles-and-units": [
+      "how do I save my output as a signal instead of a screen?",
+      "is 5% written as 5 or 0.05 in a threshold?",
+      "Outputs roles signal filter event regime universe inferred",
+      "ROC percent x100 trade returns fractions funding decimal per hour Scale",
+      "output intent declaration and value scaling conventions"
+    ],
+    "screener#tools": [
+      "how do I save and run a screen?",
+      "how do I change the view on an existing screen?",
+      "keel_strategy_compose keel_screener_run keel_screener_view keel_screener_view_set",
+      "include_view_source expected_revision keel_screener_list keel-trade 0.10.0",
+      "MCP and CLI commands for scanners"
+    ],
+    "screener#view-or-pipeline": [
+      "how do I filter my screen to coins with negative funding?",
+      "do I need to rerun the screen to change the sort or title?",
+      "view edit vs pipeline edit Rule Raw filter new view revision no run",
+      "Page Column unit viewer control RollingMean vs SMA funding",
+      "presentation changes versus recomputation in a scanner"
+    ],
+    "session_and_structure_patterns#session-family-one-shared-clock": [
+      "how do I only trade during New York market hours?",
+      "how do I build an opening range breakout?",
+      "SessionMask SessionRangeHigh SessionRangeLow range_duration SessionVWAP",
+      "session timezone IANA open close days anchor close label",
+      "trading hours window and opening range components"
+    ],
+    "session_and_structure_patterns#smc-structure-family-interpretation-as-configuration": [
+      "can I trade smart money concepts like swing highs and lows?",
+      "does Keel's structure indicator repaint?",
+      "SwingPivot side detector width expiry_bars SMC components",
+      "market structure confirmation lag configurable school defaults",
+      "break of structure and order block style price action tools"
+    ],
+    "shares#ending-a-link-at-a-set-time": [
+      "make a share link expire after a date",
+      "expires_at on keel_share_create",
+      "does a share link expire by default",
+      "set an end time on a public link"
+    ],
+    "shares#ending-a-share-link": [
+      "how do I turn off a public share link",
+      "where do I see all the links I have shared",
+      "stop sharing a strategy or backtest link",
+      "keel_shares_end end a share by its id",
+      "does ending a link remove what people already copied"
+    ],
+    "shares#what-the-ref-in-a-link-is": [
+      "what is ref= in my share link",
+      "does the share link work without the ref code",
+      "do I get referral credit when someone signs up from my link",
+      "referral code in a shared backtest URL"
+    ],
+    "slots#common-slot-patterns": [
+      "how do I combine momentum and carry using the same price data?",
+      "how do I mix a daily and a 15-minute signal?",
+      "Store before Parallel Load in branches ForecastCombiner shared_ohlcv",
+      "multi-timeframe TargetSignalResampler TargetSignalProjector forecast_combined",
+      "typical ways to reuse stored data across a strategy"
+    ],
+    "slots#core-operations": [
+      "how do I save data and reuse it later in my strategy?",
+      "where do I set the timeframe, not with StoreValue?",
+      "Store Load StoreValue Extract slot operations",
+      "StoreValue genuine runtime slot not target_timeframe Globals",
+      "named variables passing data between pipeline steps"
+    ],
+    "slots#extract": [
+      "how do I pick just one branch's result after splitting?",
+      "my parallel branches return a dict, how do I get one?",
+      "Extract after Parallel select branch SLOT_OP phase",
+      "Extract momentum branch dict output",
+      "choose a single path's output from a fork"
+    ],
+    "slots#load": [
+      "how do I bring back data I saved earlier?",
+      "how do I switch back to prices after computing funding?",
+      "Load replaces current value from named slot",
+      "Load ohlcv_1d then ROC input ignored",
+      "retrieve a stored series into the pipeline"
+    ],
+    "slots#multi-timeframe-slot-sharing": [
+      "can I use a 15 minute signal in a daily strategy?",
+      "how do I combine intraday and daily momentum?",
+      "PriceDataLoader timeframe 15min TargetSignalResampler mean two_clocks",
+      "TargetSignalProjector coarser branch Globals clock override",
+      "mixing bar sizes in one strategy"
+    ],
+    "slots#no-slot-overwrites-in-parallel": [
+      "my strategy crashes when two branches save the same name",
+      "why does the validator not catch duplicate slot names?",
+      "SlotOverwriteError parallel branches distinct slots runtime",
+      "parameterize slot names factory multiple branches",
+      "name collision between forked paths"
+    ],
+    "slots#parallel-branch-isolation": [
+      "can one branch see what another branch saved?",
+      "when do results from parallel branches become available?",
+      "Parallel branch snapshot parent context merge after completion",
+      "branch_a branch_b Store isolation momentum rsi",
+      "independence of forked pipeline paths"
+    ],
+    "slots#self-cycle-detection": [
+      "warning that a step reads and writes the same slot",
+      "what does slot self cycle mean?",
+      "SLOT_SELF_CYCLE warning",
+      "step reads and writes same slot validator",
+      "circular variable dependency in one step"
+    ],
+    "slots#share-data-between-branches": [
+      "how do I load prices once and use them in two signals?",
+      "example mixing momentum and funding carry 60/40",
+      "Store ohlcv_1d Load in branches EWMA FundingDataLoader ForecastCombiner",
+      "shared_ohlcv pipeline ForecastWeightNormalizer example",
+      "reuse one dataset across forked paths"
+    ],
+    "slots#slot-names-and-types": [
+      "what should I name my saved data slots?",
+      "why does reading a slot give a type mismatch?",
+      "SLOT_TYPE_MISMATCH slot identified by name conventional names",
+      "ohlcv ohlcv_1d return_vol vol entries forecast_combined defaults",
+      "naming conventions for stored pipeline values"
+    ],
+    "slots#slot-parameters": [
+      "how does vol targeting know where my volatility data is?",
+      "how do components read saved data besides the main input?",
+      "*_slot parameters ohlcv_slot return_vol_slot forecast_slot",
+      "VolatilityStandardizer VolTargetWeightConverter IDMPortfolioAggregator slot reads",
+      "side inputs fed to a component by name"
+    ],
+    "slots#slot-validation": [
+      "why does my strategy say slot not found?",
+      "can two parallel branches save to the same name?",
+      "SLOT_NOT_FOUND SLOT_REF_NOT_FOUND SlotOverwriteError SLOT_SELF_CYCLE",
+      "parallel branch snapshot isolation merge slots",
+      "checks on stored-variable usage in pipelines"
+    ],
+    "slots#static-validation": [
+      "it says my Load has no matching Store",
+      "why is the validator asking me to add a Store?",
+      "SLOT_NOT_FOUND SLOT_REF_NOT_FOUND prior Store StoreValue",
+      "static check every slot read has writer",
+      "missing saved variable error before run"
+    ],
+    "slots#store": [
+      "how do I keep a copy of the price data for later steps?",
+      "does saving data stop it flowing to the next step?",
+      "Store passthrough named slot Context side effect",
+      "Store ohlcv_1d after PriceDataLoader",
+      "stash intermediate result without interrupting flow"
+    ],
+    "slots#store-for-later-position-sizing": [
+      "how do I keep my combined forecast for the sizing step?",
+      "where does the diversification multiplier get the forecast?",
+      "Store forecast_combined IDMPortfolioAggregator VolTargetWeightConverter",
+      "forecast slot read later by sizer",
+      "save blended signal for risk sizing"
+    ],
+    "slots#storevalue": [
+      "how do I put a fixed number into a slot?",
+      "should I set the timeframe with StoreValue?",
+      "StoreValue literal constant slot passthrough",
+      "StoreValue target_timeframe forbidden Globals declaration refs",
+      "constant parameter injection for downstream components"
+    ],
+    "strategy_paths#paths-from-data-to-weights": [
+      "how do I go from an indicator to actual positions?",
+      "should I use entry/exit rules or a continuous signal?",
+      "Path 1 continuous forecast ForecastScaler ForecastCapper ForecastWeightNormalizer",
+      "Path 2 discrete entry exit VolTargetWeightConverter LeverageCap vol-targeted",
+      "routes from raw signal to portfolio allocation"
+    ],
+    "strategy_patterns#common-strategy-patterns": [
+      "what are the common types of trading strategies I can build?",
+      "how do I set a stop loss on my trades?",
+      "Forecast-Combine Rank-and-Select Entry/Exit patterns",
+      "TradeManager entries prices bracket TradeReturn BelowThresholdFilter EmpiricalFDM",
+      "archetypes of systematic strategy designs"
+    ],
+    "tool_usage#backtest-mechanics-single-continuous-simulation": [
+      "does the backtest reset my capital every day?",
+      "what if I withdraw profits every week, can the backtest show that?",
+      "backtest half-open window start_date end_date default window warm-up",
+      "strategy execution simulation framing layers one continuous backtest",
+      "compounding equity curve versus many short test runs"
+    ],
+    "tool_usage#pipeline-completeness": [
+      "why won't my strategy backtest?",
+      "it says my pipeline isn't ready to backtest",
+      "PIPELINE_NOT_BACKTEST_READY backtest_ready stage check",
+      "pipeline stage data signal forecast sized ends in weights",
+      "strategy missing final allocation step error"
+    ],
+    "trading_domain#leverage-is-a-risk-decision-not-a-dial": [
+      "can I run my strategy at 20x leverage?",
+      "why is my backtest leverage lower than I asked for?",
+      "LeverageCap max 10 target_leverage max 5 validation pro-rata scale",
+      "venue per-symbol max leverage Universe declaration low-cap perps",
+      "liquidation risk and maximum gross exposure limits"
+    ],
+    "trading_domain#trading-domain-knowledge": [
+      "my carry strategy is paying funding instead of earning it",
+      "what timeframe should my strategy use?",
+      "NegateTransform after FundingDataLoader carry polarity",
+      "supported timeframes 5min floor 1d default unsupported 1min 3d 1w",
+      "bar interval choice and funding sign conventions"
+    ],
+    "types#base-domain-types": [
+      "what kinds of data flow through a strategy?",
+      "what's the difference between a signal and a forecast?",
+      "OHLCVDict StreamSeries SignalSeries ForecastSeries WeightSeries types",
+      "pipeline_engine domain types NewType Annotated Bounds",
+      "core data shapes in the strategy language"
+    ],
+    "types#binarysignal": [
+      "what type is a long/flat/short signal?",
+      "what does a threshold step output?",
+      "BinarySignal DiscreteValues -1 0 1",
+      "threshold transform output short flat long",
+      "tri-state direction signal type"
+    ],
+    "types#bounded-type-constraints": [
+      "how does Keel know a forecast must stay in range?",
+      "can a type restrict allowed values?",
+      "Bounds DiscreteValues Ge Le Annotated constraints",
+      "get_origin get_args Annotated metadata runtime",
+      "value-range limits attached to data types"
+    ],
+    "types#dict": [
+      "what do I get after splitting into parallel branches?",
+      "how do I use the result of a parallel step?",
+      "dict output of Parallel keyed by branch name",
+      "consume dict with Composer Extract Load",
+      "branch result mapping type"
+    ],
+    "types#entry": [
+      "what must the first step of a strategy be?",
+      "what does a data loader produce?",
+      "None -> DATA_LOADER -> OHLCVDict StreamSeries",
+      "entry transition pipeline start",
+      "starting point of the step graph"
+    ],
+    "types#forecastseries": [
+      "what range should a forecast be in?",
+      "why are forecasts between -20 and 20?",
+      "ForecastSeries Annotated Bounds -20 20",
+      "is_compatible ForecastSeries SignalSeries PEP 593",
+      "standardized conviction score scale"
+    ],
+    "types#from-binarysignal": [
+      "what can I do with a long/short signal?",
+      "can a binary signal go straight into a sizer?",
+      "BinarySignal SIGNAL_TRANSFORM FORECAST_MAPPER POSITION_SIZER",
+      "transitions from BinarySignal",
+      "valid next steps after a direction flag"
+    ],
+    "types#from-dict-after-parallel": [
+      "what can I do after combining two branches?",
+      "how do I merge parallel results?",
+      "dict SIGNAL_COMPOSER FORECAST_COMPOSER POSITION_SIZER",
+      "transitions from dict after Parallel",
+      "valid next steps after a fork's outputs"
+    ],
+    "types#from-forecastseries": [
+      "what comes after a forecast?",
+      "can I combine forecasts before sizing?",
+      "ForecastSeries FORECAST_COMPOSER FORECAST_MAPPER POSITION_SIZER REPORTER",
+      "transitions from ForecastSeries",
+      "valid next steps after a conviction score"
+    ],
+    "types#from-normalizedsignal": [
+      "what can follow a z-score step?",
+      "after normalizing, what do I do next?",
+      "NormalizedSignal SIGNAL_TRANSFORM FORECAST_MAPPER",
+      "transitions from NormalizedSignal",
+      "valid next steps after scaling a signal"
+    ],
+    "types#from-ohlcvdict": [
+      "what can I do right after loading price data?",
+      "can I size positions straight from price bars?",
+      "OHLCVDict DATA_TRANSFORM UNIVERSE_FILTER INDICATOR POSITION_SIZER",
+      "transitions from OHLCVDict",
+      "valid next steps after candle data"
+    ],
+    "types#from-orderseries": [
+      "what happens after orders are created?",
+      "can anything follow the order output?",
+      "OrderSeries REPORTER transition",
+      "transitions from OrderSeries",
+      "valid next step after trade instructions"
+    ],
+    "types#from-position": [
+      "what can follow TradeManager trades?",
+      "how do trades turn into weights?",
+      "Position POSITION_MANAGER POSITION_SIZER transitions",
+      "transitions from Position SignalSeries BinarySignal WeightSeries",
+      "valid next steps after per-trade state"
+    ],
+    "types#from-ranksignal": [
+      "what comes after ranking coins?",
+      "can I turn a rank into a forecast?",
+      "RankSignal SIGNAL_TRANSFORM FORECAST_MAPPER",
+      "transitions from RankSignal",
+      "valid next steps after percentile ranks"
+    ],
+    "types#from-signalseries": [
+      "what comes after an indicator?",
+      "can I go straight from a signal to weights?",
+      "SignalSeries FORECAST_MAPPER POSITION_SIZER UNIVERSE_FILTER REPORTER",
+      "transitions from SignalSeries",
+      "valid next steps after a raw signal"
+    ],
+    "types#from-streamseries": [
+      "what can I do with funding data after loading it?",
+      "can I feed funding into a regime detector?",
+      "StreamSeries SIGNAL_TRANSFORM REGIME_DETECTOR INDICATOR transitions",
+      "transitions from StreamSeries",
+      "valid next steps after a market data feed"
+    ],
+    "types#from-weightseries": [
+      "what can I do after I have weights?",
+      "can I add risk limits after sizing?",
+      "WeightSeries RISK_MANAGER POSITION_MANAGER EXECUTOR OrderSeries",
+      "transitions from WeightSeries",
+      "valid next steps after allocations"
+    ],
+    "types#none": [
+      "how does a strategy start, what feeds the first step?",
+      "do data loaders take any input?",
+      "None input DATA_LOADER pipeline entry point",
+      "PriceDataLoader None -> OHLCVDict branch start",
+      "empty input at the head of a pipeline"
+    ],
+    "types#normalizedsignal": [
+      "what range does cross-sectional normalization output?",
+      "is a z-scored signal bounded?",
+      "NormalizedSignal Annotated Bounds -1 1",
+      "CrossSectionalZScore output type",
+      "scaled signal between minus one and one"
+    ],
+    "types#ohlcvdict": [
+      "what format does the price data come in?",
+      "what columns does the candle data have?",
+      "OHLCVDict per-symbol DataFrame open high low close volume",
+      "PriceDataLoader output DATA_TRANSFORM UNIVERSE_FILTER phases",
+      "dictionary of candlestick tables keyed by coin"
+    ],
+    "types#orderseries": [
+      "what produces the actual orders?",
+      "what's the last output of a complete strategy?",
+      "OrderSeries symbol side quantity",
+      "OrderSeries final pipeline output EXECUTOR",
+      "trade instruction table type"
+    ],
+    "types#other-aliases": [
+      "is a capped forecast a different type?",
+      "what's TargetWeights?",
+      "RawSignal Forecast CappedForecast TargetWeights aliases",
+      "alias ForecastSeries WeightSeries SignalSeries",
+      "alternative names for core data types"
+    ],
+    "types#position": [
+      "how do I read the return of my open trade?",
+      "what can I do with trades after TradeManager?",
+      "Position type TradeManager TradeReturn BarsHeld AtEntry",
+      "Exit Reduce ScaleIn AllowEntry Exposure RiskSizer Position consumers",
+      "per-trade state object for exits and sizing"
+    ],
+    "types#ranksignal": [
+      "what does a ranking step output?",
+      "is a rank between 0 and 1?",
+      "RankSignal Annotated Bounds 0 1",
+      "cross-sectional rank transform output",
+      "percentile ordering of coins type"
+    ],
+    "types#regimelabel": [
+      "what does a regime detector output?",
+      "how are bull and bear labels represented?",
+      "RegimeLabel alias SignalSeries integer labels",
+      "regime classification 0 bear 1 neutral 2 bull category",
+      "market state label data type"
+    ],
+    "types#scope-aware-types": [
+      "how is market-wide data different from per-coin data?",
+      "what type is a single series for the whole market?",
+      "InstrumentFrame GlobalSeries T x N shape",
+      "per-instrument vs market-wide scope types",
+      "cross-asset matrix versus single scalar series"
+    ],
+    "types#semantic-type-aliases": [
+      "what types do normalized, ranked or binary signals have?",
+      "what type do trades from TradeManager have?",
+      "NormalizedSignal BinarySignal RankSignal RegimeLabel Position aliases",
+      "Annotated Bounds DiscreteValues semantic aliases",
+      "intent-carrying named variants of signal data"
+    ],
+    "types#signalseries": [
+      "what does an indicator output look like?",
+      "what is the basic signal data type?",
+      "SignalSeries pd.DataFrame asset columns datetime index",
+      "SIGNAL phase workhorse type raw indicator output",
+      "generic numeric table of indicator values per coin"
+    ],
+    "types#streamseries": [
+      "what type is funding or open interest data?",
+      "can I use funding data where a signal is expected?",
+      "StreamSeries NewType SignalSeries funding open interest premium",
+      "stream market data subtype compatibility",
+      "non-price market feed time series type"
+    ],
+    "types#type-compatibility": [
+      "why does my step say the input type doesn't fit?",
+      "is a type mismatch an error or a warning?",
+      "is_compatible structural check NewType Annotated Any",
+      "structural vs semantic TYPE_TRANSITIONS errors warnings",
+      "how data type matching is checked between steps"
+    ],
+    "types#type-transition-graph": [
+      "which steps can come after which in a strategy?",
+      "why can't I put a sizer right after a loader?",
+      "TYPE_TRANSITIONS step categories successors",
+      "DATA_LOADER INDICATOR FORECAST_MAPPER POSITION_SIZER transitions",
+      "allowed ordering of component categories"
+    ],
+    "types#weightseries": [
+      "what does the final portfolio output look like?",
+      "do my weights need to add up to 1?",
+      "WeightSeries target allocation asset columns",
+      "WeightSeries sum target leverage",
+      "allocation table type for positions"
+    ],
+    "universe_selection#universe-selection": [
+      "how do I pick which coins my strategy trades?",
+      "can I trade the top 20 coins by volume automatically?",
+      "Universe mode manual category top_volume resolved symbols",
+      "top_n lookback volume_quartiles inclusions exclusions min_trailing_dollar_volume groups",
+      "choosing the tradable asset list for a strategy"
+    ],
+    "view_language#a-complete-view-source": [
+      "show me a full example of a screen view",
+      "how do I chart open interest build-up with high funding?",
+      "complete view Columns Page Lines River Table Control Pct",
+      "oi_above funding_above units percent rate_per_year days 2160",
+      "end-to-end scanner display definition"
+    ],
+    "view_language#a-fixed-view-no-controls": [
+      "example screen view without any sliders",
+      "show a simple chart of coins with open interest growth",
+      "fixed view Columns Page Lines Rule no Control",
+      "oi_chg7 Lines filter Rule Last 90 example",
+      "static display without adjustable inputs"
+    ],
+    "view_language#calls": [
+      "how do I show percentage change or drawdown in a screen?",
+      "how do I pick only the top 10 coins in a view?",
+      "Raw Rank Pct Rebased Cum Drawdown Change Rolling transforms",
+      "TopN BottomN Ends Rule Pinned All filters arguments",
+      "function reference for view transforms and filters"
+    ],
+    "view_language#declarations": [
+      "how do I set the title and description of my screen?",
+      "how many days does my screen show?",
+      "Columns Column label unit about Page window start at default switch",
+      "Page about under 280 characters Last counts bars Play bars_per_second",
+      "top-level setup lines of a scanner display"
+    ],
+    "view_language#kinds": [
+      "what chart types can I use in a screen?",
+      "can I show my screen as a table?",
+      "view kinds Lines River Scatter Table channels options",
+      "required channels plot x y columns",
+      "available visual formats for scanner output"
+    ],
+    "view_language#lines": [
+      "how do I draw a line chart of a signal per coin?",
+      "how do I highlight the top coins on a line chart?",
+      "Lines plot filter colour series x",
+      "Lines options relative anchor y_scale highlight_top_n others",
+      "time series line plot in a scanner"
+    ],
+    "view_language#river": [
+      "how do I show coin ranks over time?",
+      "what's a river chart in a screen?",
+      "River plot filter order series clamp_quantile",
+      "River Pct signal ranks view",
+      "streamgraph of rankings across time"
+    ],
+    "view_language#rule": [
+      "how do I show only coins where OI is up more than 5%?",
+      "can I filter on two conditions at once?",
+      "Rule conditions comparison Raw literal control",
+      "Rule 1-3 conditions all hold filter",
+      "multi-criteria condition filter in a display"
+    ],
+    "view_language#scatter": [
+      "how do I plot one signal against another?",
+      "can I make a quadrant chart of coins?",
+      "Scatter x y filter colour trail_bars",
+      "Scatter quadrant_x quadrant_y labels quadrants",
+      "two-variable dot plot of coins"
+    ],
+    "view_language#table": [
+      "how do I show my screen results as a sortable table?",
+      "can I add sparklines to the table?",
+      "Table columns sort filter colour",
+      "Table sort_dir sparkline_bars options",
+      "grid listing of coins with values"
+    ],
+    "view_language#values-default-controls-literals-elsewhere": [
+      "how do I let viewers change the threshold on my screen?",
+      "how do I add a days shown slider?",
+      "Control Last days options bars per day TopN rows shown",
+      "viewer controls literal values highlight_top_n Show toolbar",
+      "adjustable knobs versus fixed numbers in a chart"
+    ]
+  },
+  "written_from": {
+    "backtest_costs#a-maker-fee-backtest-is-a-scenario-not-the-live-default": "e5944ab3857b9055",
+    "backtest_costs#backtest-cost-defaults": "caf15f0462789f02",
+    "backtest_costs#backtest-costs": "d1e5726425e4d6d4",
+    "backtest_costs#hyperliquid-base-fees": "203ee4e46a5c07ed",
+    "best_practices#autocorrelation": "609fdb7a54387350",
+    "best_practices#common-pipeline-mistakes": "0df489db46fc21c7",
+    "best_practices#cross-validation-signals": "d91327f49a7cc0c6",
+    "best_practices#forecastcapper": "fdacea4ba7ff5101",
+    "best_practices#forecastscaler": "6e72ce66cfee1854",
+    "best_practices#forecastscaler-forecastcapper-usage": "c41ac5535fae840b",
+    "best_practices#in-sample-out-of-sample": "92b6585101057024",
+    "best_practices#leverage-caps": "304e5c9859f89b8b",
+    "best_practices#minimum-lookback": "0c8fb44162ad2cef",
+    "best_practices#missing-forecastcapper": "4ad2e4127eb46fda",
+    "best_practices#missing-normalization": "8ea42e41bc58d867",
+    "best_practices#overfitting-prevention": "3721f80a0815d2c3",
+    "best_practices#parameter-count": "4e83bf11f0652277",
+    "best_practices#position-sizing": "e6978e322524bf01",
+    "best_practices#regime-components": "cfd5618c51204ea6",
+    "best_practices#regime-detection": "d7ce471c44047c3c",
+    "best_practices#regime-integration-pattern": "4a092dd6cd9fe226",
+    "best_practices#signal-diversity": "14623bd8b99296eb",
+    "best_practices#signal-quality": "a5623c505d276574",
+    "best_practices#standard-pipeline": "a93cf93f59b05ed2",
+    "best_practices#volatility-targeting": "0f61e003235484ea",
+    "best_practices#when-to-add-regime": "a1fe2e229d3db28b",
+    "best_practices#when-to-adjust": "f8480dd1d656859d",
+    "capability_boundaries#bar-close-consent-sessions-smc-pine-style-risk": "8315e5bc6c0c1a57",
+    "capability_boundaries#bar-fill-honesty-for-flowmicrostructure-signals": "7567103b685e6d5a",
+    "capability_boundaries#capability-boundaries-what-keel-can-test": "83f9a3c7019b0e03",
+    "capability_boundaries#cvd-anchor-honesty": "23f9c1f0c551b925",
+    "capability_boundaries#exact-vs-proxy-named-never-silently-swapped": "9798674e11722178",
+    "capability_boundaries#grid-dca-bots-and-other-different-engine-asks": "b7afc07e268d8b1a",
+    "capability_boundaries#how-execution-actually-works": "d3c2dfc024c9e0ee",
+    "capability_boundaries#interpretation-as-configuration-smc-and-price-action-terms": "f65507f929753f72",
+    "capability_boundaries#no-repaint-by-contract": "449325234ebc9d78",
+    "capability_boundaries#notional-vs-base-units-cross-asset-comparison-needs-dollars": "ea2ef9fc2bc40c99",
+    "capability_boundaries#per-series-freshness-backtestable-now-live-deployable-when-the-capture-is-live": "ae8ac17b110fd0e1",
+    "capability_boundaries#r-vocabulary-mapping": "d1edc8ffb2b2f75f",
+    "capability_boundaries#the-authority-for-each-claim": "324c361a6d66eb8a",
+    "combining_signals#analytical-fdm-example": "5e1a7d2982dab134",
+    "combining_signals#common-mistakes": "c0efc8313a57f0db",
+    "combining_signals#component-sequence": "11dac01f1b91ca92",
+    "combining_signals#empirical-fdm-example": "653f11671a4d7d42",
+    "combining_signals#fdm-forecast-diversification-multiplier": "dbf0c2df0fe16f56",
+    "combining_signals#hierarchical-combination": "e579741a88a03f10",
+    "combining_signals#minimal-example": "7b7278c86a547e5a",
+    "combining_signals#within-family-vs-across-family": "057dee8e5063346a",
+    "common_mistakes#m-03-normalizing-binary-signals": "fd25fb1eca5e6187",
+    "common_mistakes#m-11-top-n-without-a-hold": "6c04090b3a307f91",
+    "common_mistakes#m-16-over-indexing-on-one-pattern": "cef9e4a25b6dbe4a",
+    "common_mistakes#m-18-parallel-branch-shape-mismatch-advanced": "508de3adac83990e",
+    "common_mistakes#m-34-same-length-different-timestamps-at-a-combiner-a-span-not-a-clock": "666444fb0c40ec77",
+    "common_mistakes#m-35-measuring-a-trade-from-its-signal": "0b04248e1dfa0e48",
+    "common_mistakes#polarity-mistakes": "cdc6062aa71834d6",
+    "composition#complete-example": "66911ed0d99da46a",
+    "composition#consuming-parallel-results": "3a6c4d7087d6625a",
+    "composition#factories-and-variable-pipelines": "6e24154523313b99",
+    "composition#nesting": "4b02a5f05004f237",
+    "composition#nesting-rules": "43cb719b7aba8c77",
+    "composition#parallel-behavior": "30a8d1698e69f8f3",
+    "composition#parallel-branches": "28a4af1930fb91d6",
+    "composition#parallel-branches-a-dict-step": "a01a799bb1e71b01",
+    "composition#sequential-pipeline": "6b2ae64f74e34f3e",
+    "composition_mechanics#composition-mechanics": "c33c131cc49e41a1",
+    "composition_mechanics#dependency-graph-dsl": "4ba834d17b739c68",
+    "composition_patterns#a-market-wide-regime-as-a-per-coin-mask-gating-a-ranked-book": "3303168974b95615",
+    "composition_patterns#a-percentage-change-before-a-cross-coin-rank-and-a-flat-n-day-mean": "bef131d1de9ae024",
+    "composition_patterns#a-rolling-low-or-high-of-n-bars": "d6a6874cd6f97c1a",
+    "composition_patterns#a-running-low-since-the-sessions-open": "dc4c9efa572f18e8",
+    "composition_patterns#a-square-root-and-a-standard-deviation-from-moments": "07874cb23d65d9d6",
+    "composition_patterns#a-strategys-own-signal-as-a-study-subject": "c9a9dd7c3aa945b1",
+    "composition_patterns#an-open-interest-washout-day": "b118243d022f9315",
+    "composition_patterns#hold-until-out-of-the-top-n": "3a06f0c3b023b241",
+    "composition_patterns#minimum-and-maximum-of-two-series": "57b1e6b0e9c45915",
+    "composition_patterns#the-prior-days-vwap-and-a-volume-weighted-band": "aabf559b18d6625c",
+    "composition_patterns#two-signals-on-one-scale-combined-under-a-cap": "1384240ab9c4e903",
+    "composition_patterns#what-cannot-be-composed": "519614ac695f10d4",
+    "data_loading#common-mistakes": "675a55524d51a59e",
+    "data_loading#data-sources": "c588633b5e790c40",
+    "data_loading#funding-only-price-free-pipelines": "a519408f236c1951",
+    "data_loading#multi-timeframe-an-explicit-timeframe-is-a-branch-on-its-own-clock": "d5043df8cd2617fe",
+    "data_loading#standard-data-opening-the-loader-follows-globals": "ef02c34d0f604acc",
+    "data_loading#stream-data-funding-open-interest-premium-follow-globals-too": "602f9acf9909f581",
+    "data_loading#time-one-clock-and-how-to-change-follow-and-re-clock-it": "43596f3990a5415d",
+    "data_loading#universe-reduction-alignment-advanced": "462ea4a768382288",
+    "dsl_syntax#dsl-syntax-python-based": "768ed4165e53f152",
+    "dsl_syntax#strategy-template": "c753f927d07f51bd",
+    "entry_exit_patterns#actions-and-short-forms": "f7853e8315d76822",
+    "entry_exit_patterns#common-mistakes": "c6ca45f86a50ac8f",
+    "entry_exit_patterns#defaults": "c817a2d4d2e7b45b",
+    "entry_exit_patterns#exits": "2fe461235c5f4ed9",
+    "entry_exit_patterns#more-rules": "bcb2766b4a00b439",
+    "entry_exit_patterns#not-expressible": "80b5324d0839612a",
+    "entry_exit_patterns#readers": "3f6f206fd824d932",
+    "entry_exit_patterns#stateless-first-iteration": "0f1f30bd4068389d",
+    "entry_exit_patterns#the-bracket-and-the-market-exit": "6ee97598626fbe59",
+    "entry_exit_patterns#the-model": "547236bd24643e7b",
+    "forecast_pipeline#common-mistakes": "7fe775cb3222f216",
+    "forecast_pipeline#component-sequence": "21fa3c2297b4357e",
+    "forecast_pipeline#minimal-example": "8738d74e30410642",
+    "forecast_pipeline#why-each-step-matters": "70c975f8db0f602e",
+    "improvement_ladders#anti-pattern-skipping-levels": "d08a626850b01d48",
+    "improvement_ladders#improvement-ladder": "b045ef02194e89f1",
+    "improvement_ladders#level-1-level-2-add-a-second-signal": "caa4e0aa97f3f89a",
+    "improvement_ladders#level-2-level-3-upgrade-to-vol-targeted-sizing": "eb951eaf5f76df0b",
+    "improvement_ladders#level-3-level-4-add-position-management": "762e1d2722cf3360",
+    "improvement_ladders#level-4-level-5-add-regime-conditioning": "71e2b270c35bc0ae",
+    "improvement_ladders#level-5-level-6-cost-optimization": "84332d422aa94379",
+    "mistakes#key-mistakes-to-avoid": "1136d086de2f1b32",
+    "normalization#1-double-normalization": "a7e8bded0941772d",
+    "normalization#2-missing-normalization-before-combining": "e4c61821ce663eb4",
+    "normalization#3-wrong-volatilitystandardizer-signal-type": "fb2841e15c244728",
+    "normalization#common-mistakes": "a16d15ae9c2423d0",
+    "normalization#crosssectionalzscore": "452b68766d7e04da",
+    "normalization#forecastcapper": "4d945097f05112c2",
+    "normalization#forecastscaler": "a649d4537b5d1689",
+    "normalization#normalization-methods": "8c3ec2875b9079b6",
+    "normalization#rollingzscoretransform": "5915390bfb8bf951",
+    "normalization#volatilitystandardizer": "0905d33fb774e30d",
+    "normalization#when-to-normalize": "1e23cc0bd173fbcf",
+    "phases#data-loader": "3d7d13e7eed531a8",
+    "phases#data-transform": "486567ad4641cf6f",
+    "phases#forecast-composer": "86903be58785c74a",
+    "phases#forecast-mapper": "1e8991fee5389c28",
+    "phases#group-0-data": "16925226337b2feb",
+    "phases#group-1-universe": "1a35aa1a35581218",
+    "phases#group-2-signal": "e33d3f4d28fa183f",
+    "phases#group-3-forecast": "eacc11e7e7d6d787",
+    "phases#group-4-position": "63e0c7e2e7bfadc7",
+    "phases#group-5-output": "29da6279dbc3c1ba",
+    "phases#indicator": "686c71125b1a9628",
+    "phases#phase-groups": "391a3f6bad38374b",
+    "phases#phase-ordering-rules": "fc785204a19c8086",
+    "phases#position-manager": "647219671ca3fde9",
+    "phases#position-sizer": "1da078d3c2f1e776",
+    "phases#regime-detector": "9b6d737311fb3537",
+    "phases#risk-manager": "24bb7c1157d3b5bf",
+    "phases#signal-composer": "21b34ce1b4e1798a",
+    "phases#signal-transform": "0386a4237af8f7b1",
+    "phases#universe-filter": "ca0f40310f4eee05",
+    "phases#validation": "39a11670755c1528",
+    "pipeline_system#how-the-pipeline-system-works": "d2d6a7746bb7c8c3",
+    "platform_operations#data-coverage-per-asset-and-moving": "cb183e48d78b7c11",
+    "platform_operations#platform-operations-data-coverage-and-the-backtest-window": "ebe2ee03e5b2085c",
+    "platform_operations#the-backtest-window-rule": "c4b4c68bb95272ad",
+    "position_sizing#common-mistakes": "0769cd1ffa10662c",
+    "position_sizing#path-a-forecastweightnormalizer-for-simple-forecast-strategies": "f4ea045991351ff2",
+    "position_sizing#path-b-returnvolatility-voltargetweightconverter-for-vol-targeted-strategies": "23c72f7305de11cf",
+    "position_sizing#path-c-equalweightsizer-for-rank-and-select-strategies": "1fe492fe063650c6",
+    "position_sizing#path-d-equalweightallocator-for-factor-tilts": "0fc513ef23a3ecc9",
+    "position_sizing#path-e-entryexit-sizers-for-discrete-entryexit-strategies": "5baa958a5b409c72",
+    "position_sizing#path-f-sizing-with-adds-and-partials": "00f4a438b82af9a7",
+    "position_sizing#path-g-hold-index-basket-no-signal": "7e38b87d651f5e35",
+    "position_sizing#when-to-use-each": "9f461896a5f68c90",
+    "preferences#bars": "b205da40328999d7",
+    "preferences#cash": "097caf6b1beeed16",
+    "preferences#costs": "022c22783f6cda58",
+    "preferences#measures": "29556d2948de9bbf",
+    "preferences#period": "834dcbde07954b7c",
+    "preferences#report": "c42620c1a3053623",
+    "preferences#universe": "a62383af27d3c2b3",
+    "rank_select_patterns#common-mistakes": "c0cf7de1152f613b",
+    "rank_select_patterns#component-sequence": "10da9d26abba5cb9",
+    "rank_select_patterns#dollar-liquidity-floor-and-calendar-cadence": "07039b6ab6854122",
+    "rank_select_patterns#hold-period-choices": "e639573f724f2f33",
+    "rank_select_patterns#minimal-example": "e980d3d7b705d046",
+    "rank_select_patterns#why-each-step-matters": "7a6cc7a80818aa6e",
+    "reasoning_principles#reasoning-principles": "873c33a1b839ad5b",
+    "regime_conditioning#available-regime-detectors": "b6fbf153a3ad4ad0",
+    "regime_conditioning#common-mistakes": "c828a1b08e7db95f",
+    "regime_conditioning#minimal-example": "21dca552694494b9",
+    "regime_conditioning#pattern-structure": "d69f8b0f4181a45d",
+    "regime_conditioning#two-approaches": "99a449b7a06561b4",
+    "research#changing-what-a-study-measures-start-from-keels-document": "0ad1ff02929ac75e",
+    "research#reading-the-answer": "5d7d78ea7311156e",
+    "research#references": "87d1451d099e5a89",
+    "research#study-types": "44441d1e4a41f0a9",
+    "research#the-flow": "10bdf585c1140357",
+    "research#the-other-plan-forms": "750ac3ce988366bc",
+    "research#where-each-verb-lives": "e25e8160176faa05",
+    "research_recipes#a-grid-of-runs": "6b7d4ec7a5165ff3",
+    "research_recipes#a-signal-question-on-free": "ddfe9931b1b52e43",
+    "research_recipes#are-costs-eating-it": "d1a5e128aaae7e17",
+    "research_recipes#does-it-add-to-mine-or-what-is-left-after-mine": "fad0113998a1ffcf",
+    "research_recipes#does-my-signal-rank-or-predict": "1172eb02b1bfe604",
+    "research_recipes#how-the-settings-behave": "4de4da2f311d9269",
+    "research_recipes#is-it-getting-weaker": "a5a5d897cdfed5bd",
+    "research_recipes#is-it-real-or-luck": "22bcf814801c3fd9",
+    "research_recipes#split-it-by-x": "ec35858c01a95ace",
+    "research_recipes#what-happens-after-my-entries-or-after-an-event": "2cb8b3e347afea26",
+    "research_recipes#which-plans-include-which-study": "8b93d2b50e3b0793",
+    "research_steps#addresses": "90c358fd0537f4f7",
+    "research_steps#reference-forms": "59e31c5561f0d4bc",
+    "research_steps#rules": "eaf1d95d9373deb6",
+    "research_steps#steps": "79ffd4f9db7dd58d",
+    "research_steps#templates": "f836cb4cafc49d72",
+    "research_steps#views": "10b2a1bb0ad229c1",
+    "risk_management#buffered-execution-turnover": "2416e9e028bd3c68",
+    "risk_management#common-mistakes": "058a2147cf4217a4",
+    "risk_management#full-position-pipeline": "b6909374e4e5e59e",
+    "risk_management#idmportfolioaggregator": "efd1fbc15bc2e48b",
+    "risk_management#leveragecap": "8b700a40bbe4d450",
+    "screen_recipes#funding-extremes": "b4d630e1c5c0e89d",
+    "screen_recipes#funding-right-now-vs-its-7-day-average": "99716b77bcf88a84",
+    "screen_recipes#one-indicator-ranked": "3f96bf11097d83e3",
+    "screen_recipes#patterns-the-recipes-share": "3504462c31c89582",
+    "screen_recipes#shorts-paying-longs": "10cfe8ad72c55b07",
+    "screen_recipes#top-movers-this-week": "1c7d2660c608516f",
+    "screen_recipes#whos-paying-for-the-losing-side": "94656d23ff5b9ef7",
+    "screener#more-than-one-clock": "724a7b0d1c1ed986",
+    "screener#plan-limits-on-screens": "ec777a1c6fd2c900",
+    "screener#refreshing-a-screen": "fca783bbbf516427",
+    "screener#reusing-a-screen": "ce83c780f51b173b",
+    "screener#roles-and-units": "20574381fcc7f850",
+    "screener#tools": "2dd9cf1a2fdb5842",
+    "screener#view-or-pipeline": "7f6c14a7d9df9e77",
+    "session_and_structure_patterns#session-family-one-shared-clock": "d649f90ad290ca92",
+    "session_and_structure_patterns#smc-structure-family-interpretation-as-configuration": "ecccb4e80712f152",
+    "shares#ending-a-link-at-a-set-time": "4727efbd03ce6143",
+    "shares#ending-a-share-link": "714d9aea9ead7561",
+    "shares#what-the-ref-in-a-link-is": "d7bd3988882564e1",
+    "slots#common-slot-patterns": "881cca088c87f6c1",
+    "slots#core-operations": "7a5a8f0e6496b633",
+    "slots#extract": "0ebbc371ac02cf1b",
+    "slots#load": "f1aafc042d341f5c",
+    "slots#multi-timeframe-slot-sharing": "29c5ccb4846e827b",
+    "slots#no-slot-overwrites-in-parallel": "8b39c733ad199a19",
+    "slots#parallel-branch-isolation": "0b620f041edca440",
+    "slots#self-cycle-detection": "75fe94eeb948a718",
+    "slots#share-data-between-branches": "0b053f7d8bea1efb",
+    "slots#slot-names-and-types": "74431025ffc0b0b4",
+    "slots#slot-parameters": "dd172d16bcca9d5a",
+    "slots#slot-validation": "9ee13124c6899e42",
+    "slots#static-validation": "72d6bb18a9eca276",
+    "slots#store": "8dbba2271d9b2dc6",
+    "slots#store-for-later-position-sizing": "272d89d71f52d8d0",
+    "slots#storevalue": "d59adf93eb769de9",
+    "strategy_paths#paths-from-data-to-weights": "2ae6daeb82f3c646",
+    "strategy_patterns#common-strategy-patterns": "300a6adfcff09e64",
+    "tool_usage#backtest-mechanics-single-continuous-simulation": "a89db7204ab3221a",
+    "tool_usage#pipeline-completeness": "5738bc8a71390edb",
+    "trading_domain#leverage-is-a-risk-decision-not-a-dial": "0597ea4b40bf2e02",
+    "trading_domain#trading-domain-knowledge": "f334fe0177d98eaf",
+    "types#base-domain-types": "1ce48146a4bcd8ef",
+    "types#binarysignal": "c35df8e115e3c3b3",
+    "types#bounded-type-constraints": "3916f405d98b8aca",
+    "types#dict": "8f7e5a6347f07042",
+    "types#entry": "0803887025f16cc1",
+    "types#forecastseries": "b701d9327877ff26",
+    "types#from-binarysignal": "25b390752f30f048",
+    "types#from-dict-after-parallel": "abd9aed72f731151",
+    "types#from-forecastseries": "a17c846afa7e0e5d",
+    "types#from-normalizedsignal": "b6b20302a5ef645f",
+    "types#from-ohlcvdict": "686a42b6d9c3e831",
+    "types#from-orderseries": "5becda66cd60a411",
+    "types#from-position": "3fcd15d4643a8d80",
+    "types#from-ranksignal": "ad632058f1a04800",
+    "types#from-signalseries": "1d9c9e53f1d68005",
+    "types#from-streamseries": "271f479d8a53b0d3",
+    "types#from-weightseries": "06dbd480a217a12f",
+    "types#none": "99d3d56ac47929ad",
+    "types#normalizedsignal": "da03c4f087a05d60",
+    "types#ohlcvdict": "724f9a5d422c044f",
+    "types#orderseries": "23ee199e01e1b173",
+    "types#other-aliases": "1a9abddda4f3877e",
+    "types#position": "d8650e467ce48a0d",
+    "types#ranksignal": "d861ae74abe01dff",
+    "types#regimelabel": "43acf099203a3d76",
+    "types#scope-aware-types": "983a87e88b14242f",
+    "types#semantic-type-aliases": "52482077f8cb4f68",
+    "types#signalseries": "1241f94c2a937c14",
+    "types#streamseries": "378306c0132ed257",
+    "types#type-compatibility": "d11ba0d67d35aa07",
+    "types#type-transition-graph": "147a5b2af9248ab1",
+    "types#weightseries": "2e505b4868cad182",
+    "universe_selection#universe-selection": "b531216475ebd604",
+    "view_language#a-complete-view-source": "ae9263839c06aead",
+    "view_language#a-fixed-view-no-controls": "44fb5e8002a8b757",
+    "view_language#calls": "01535c24147e68db",
+    "view_language#declarations": "5709603197941091",
+    "view_language#kinds": "914dfaa7a3034bd3",
+    "view_language#lines": "a355890f80512401",
+    "view_language#river": "ab0c33f90462fcb6",
+    "view_language#rule": "02d58d366c7ac7a7",
+    "view_language#scatter": "d8c36edea57cbdd8",
+    "view_language#table": "7b93e7d7df176d32",
+    "view_language#values-default-controls-literals-elsewhere": "22e221b10f5a8117"
+  }
+}

@@ -33,7 +33,13 @@ def register_command(
     listed_input_schema=None,
     listed_title=None,
     rate_tier=None,
+    listed_level1_description=None,
+    open_world=False,
+    level1=None,
 ):
+    """``open_world``: the command changes publicly visible state (the annotation policy in
+    ``_annotation_justifications``: a public page made), so its ``openWorldHint`` is true (L1-10, AUDIT P4).
+    ``level1``: the command's ``Level1`` declaration (it exists only while level 1 is on and lists that capability)."""
     if "dry_run" in properties:
         route_handler = handler
 
@@ -53,7 +59,9 @@ def register_command(
             input_schema={"type": "object", "properties": properties, "required": required},
             listed_input_schema=listed_input_schema,
             listed_title=listed_title,
+            listed_level1_description=listed_level1_description,
             cli_only=cli_only,
+            level1=level1,
             annotations={
                 # A human title (approval prompts show it); the name-derived
                 # one ("Screener view set") read as a machine label.
@@ -61,7 +69,7 @@ def register_command(
                 "readOnlyHint": read,
                 "destructiveHint": destructive,
                 "idempotentHint": idempotent,
-                "openWorldHint": False,
+                "openWorldHint": open_world,
             },
             handler=handler,
             required_action=action,
@@ -80,7 +88,16 @@ def route(method, template, *, rename=None, public=False, omit=()):
         for key in fields:
             if not args.get(key):
                 invalid(f"{key} is required.")
-        path = template.format(**{key: seg(str(args[key])) for key in fields})
+        # Round 3b item 14 (T14): a pasted share link goes where a share id does (`keel screener copy`, `unpublish`),
+        # read as its id while level 1 is on (`share_argument`; a bare id, today's call, never reads the switch).
+        from ._share_ref import share_argument
+
+        path = template.format(
+            **{
+                key: seg(str(share_argument(args[key]) if key == "share_id" else args[key]))
+                for key in fields
+            }
+        )
         body = {
             (rename or {}).get(k, k): v
             for k, v in args.items()
@@ -110,6 +127,23 @@ def lines_result(extra, lines, *, share_url=None):
         share_url=share_url,
         extra={**extra, "view": {"kind": "screener", "size": "receipt", "markdown": text}},
     )
+
+
+def screen_copy_next(result, strategy_id):
+    """A copied screen's next step, in one line (`keel_strategy_fork` of a screen's share id, `keel screener copy`).
+
+    A copy that was fitted to the plan has its run submitted by keel-api (the copy must not show the share's
+    result: that covers coins the copy does not), so the next call reads that run. Any other copy has not run."""
+    from ._toolsets import screens_served
+    from .strategy_compose import screen_not_run_line
+
+    run = result.get("run") if isinstance(result.get("run"), dict) else {}
+    run_id = run.get("run_id")
+    if run_id and screens_served():
+        return f'This copy is your own screen and its run has started; keel_screener_view(run_id="{run_id}") reads it.'
+    if run_id:
+        return "This copy is your own screen and its run has started."
+    return "This copy is your own screen. " + screen_not_run_line(strategy_id)
 
 
 def _publish_args(args, detail):
@@ -288,13 +322,60 @@ def _bare(err):
     return message.startswith("API error (fields:") or message in ("", "Resource not found")
 
 
+def _refresh_due(detail):
+    """3C-15: when a not-run screen's auto-refresh first runs, in words; ``None`` off level 1 (``screens``), when
+    the refresh is off or has run, or when the refusal carries no refresh state (the refusal is then today's).
+
+    The refusal carries the state itself (keel-api's ``SCREENER_NOT_RUN_YET`` ``refresh``, exactly as ``GET
+    /v1/screeners/{id}/refresh`` serves it; L2-20, Q-10077), so no second read is made (Q-10232). keel-api ships
+    before the SDK (QD-110 (3))."""
+    from ._toolsets import level1_on
+
+    if not level1_on("screens"):
+        return None
+    refresh = detail.get("refresh") if isinstance(detail, dict) else None
+    if not isinstance(refresh, dict) or not refresh.get("enabled"):
+        return None
+    from .screener_refresh import first_run_line
+
+    line = first_run_line(refresh.get("schedule"))
+    return line.removeprefix("Its first run is due about ").removesuffix(".") if line else None
+
+
+def _compile_failed(err, args, detail, tool):
+    """3C-16: a screen's compile refusal leads with its first error issue (what is wrong and how to fix it), keel-api's
+    headline after it, and names the same call, with the file fixed, as the next step."""
+    issues = detail.get("issues") if isinstance(detail.get("issues"), list) else []
+    first = next(
+        (
+            i
+            for i in issues
+            if isinstance(i, dict) and i.get("severity") == "error" and i.get("message")
+        ),
+        None,
+    )
+    if first is None:
+        return err
+    lead = str(first["message"]).strip()
+    fix = str(first.get("suggestion") or "").strip()
+    err.args = (" ".join(p for p in (lead, fix, f"({err})") if p),)
+    if tool:
+        # The same call; an inline source is not echoed back (it can be 256 KB): its place says what goes there.
+        again = {k: v for k, v in args.items() if v is not None}
+        if "source" in again:
+            again["source"] = "<the source, fixed as the first issue says>"
+        err.recovery_tool, err.recovery_tool_args = tool, again
+        err.suggestion = "The same call with the file fixed as the first issue says."
+    return err
+
+
 def refusal_code(err):
     detail = err.detail if isinstance(getattr(err, "detail", None), dict) else {}
     code = detail.get("code")
     return code if isinstance(code, str) else err.error_code
 
 
-def _not_run(err, args, detail):
+def _not_run(err, args, detail, ctx=None):
     """A screen with no completed run: one plain sentence, and the run as the
     next step (or the list, when no screen was named)."""
     sid = args.get("strategy_id") or detail.get("strategy_id")
@@ -304,6 +385,13 @@ def _not_run(err, args, detail):
         err.error_code = "SCREENER_NOT_RUN_YET"
         err.recovery_tool, err.recovery_tool_args = "keel_screener_run", {"strategy_id": sid}
         err.suggestion = NOT_RUN_EXPECTED
+        due = _refresh_due(detail)
+        if due:
+            # 3C-15 (level 1): a screen whose refresh is on will run by itself; say when, and what running it now costs.
+            err.args = (
+                f"{err} Auto-refresh is on: its first run is due about {due}. Running it now "
+                "(keel_screener_run) spends one backtest.",
+            )
     else:
         if _bare(err):
             err.args = (NO_RUN_WORDS,)
@@ -313,7 +401,7 @@ def _not_run(err, args, detail):
     return err
 
 
-def apply_refusal(err, args, *, screen=False, tool=None):
+def apply_refusal(err, args, *, screen=False, tool=None, ctx=None):
     """Set §D1.7's next step on a screener refusal; other errors pass through.
 
     ``screen`` marks a screen tool: its not-found refusals name the screen's
@@ -336,7 +424,11 @@ def apply_refusal(err, args, *, screen=False, tool=None):
     code = refusal_code(err)
     detail = err.detail if isinstance(getattr(err, "detail", None), dict) else {}
     if screen and code in NOT_RUN_CODES:
-        return _not_run(err, args, detail)
+        return _not_run(err, args, detail, ctx)
+    if screen and code == "COMPILE_FAILED":
+        # A screen tool registered without its name (`keel_screener_run`) is named by its source argument.
+        ran = "keel_screener_run" if ("source" in args or "source_file" in args) else None
+        return _compile_failed(err, args, detail, tool or ran)
     row = REFUSALS.get(code)
     if row is None:
         if screen and isinstance(err, NotFoundError):
@@ -360,7 +452,7 @@ def _with_refusals(handler, *, screen=False, tool=None):
         try:
             return handler(args, ctx)
         except KeelError as err:
-            apply_refusal(err, args, screen=screen, tool=tool)
+            apply_refusal(err, args, screen=screen, tool=tool, ctx=ctx)
             raise
 
     return guarded

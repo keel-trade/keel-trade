@@ -413,9 +413,9 @@
         },
         "key_v": "Lookback%20%C3%97%20hold",
         "links": {
-          "chart": "https://app.usekeel.io/share/Share000000000000000001?v={v}",
-          "select": "https://app.usekeel.io/share/Share000000000000000001?v={v}&sel={sel}",
-          "study": "https://app.usekeel.io/share/Share000000000000000001"
+          "chart": "https://usekeel.io/share/Share000000000000000001?v={v}",
+          "select": "https://usekeel.io/share/Share000000000000000001?v={v}&sel={sel}",
+          "study": "https://usekeel.io/share/Share000000000000000001"
         },
         "method_line": null,
         "more_charts_total": 0,
@@ -470,7 +470,8 @@
             }
           ]
         }
-      }
+      },
+      "level1": true
     },
     "ui": {
       "resourceUri": "ui://keel/cards/study.html"
@@ -478,7 +479,7 @@
   },
   "content": [
     {
-      "text": "card: where the host draws Keel cards, the user sees what follows as a card carrying its name, links and ids, so a reply can call it by name; the ids and links here serve tool calls and hosts without cards.\n\nShared study · Map a strategy's settings · Lookback × hold · as run Oct 29, 2026\nNearby settings as a share of yours: −0.78 (nearby −0.23 against yours 0.29)\nDays Mar 23, 2025 to Oct 29, 2026, split Apr 17, 2026 · 100 coins: the coins Momentum rotation trades · costs 9 bp a fill · data as of Oct 29, 2026\nIn short:\n- Nearby settings as a share of yours: −0.78 (nearby −0.23 against yours 0.29), no interval; Mar 23, 2025 to Oct 28, 2026\n- Rank among nearby settings: 3 of 9, no interval; Mar 23, 2025 to Oct 28, 2026\n- Rank agreement before and after the split: 0.041, no interval (No range shown: these numbers use the same days); Mar 23, 2025 to Oct 28, 2026\nBest settings (of 384): hold 30 · lookback 7: Sharpe 1.38; hold 6 · lookback 18: Sharpe 1.38; hold 5 · lookback 90: Sharpe 1.38; hold 14 · lookback 8: Sharpe 1.37; hold 7 · lookback 12: Sharpe 1.37\nCharts (4): Lookback × hold · Before vs after the split · Every setting · Across holds. keel_research_get(share_id=\"Share000000000000000001\", view=0) reads the numbers behind any of them.\nRun on yours: keel_research_plan(share_id=\"Share000000000000000001\", subjects=[\"Strategy(\\\"str_…@3\\\")\"]) runs it on your own strategy\nMake it yours, a copy with nothing run: keel_app_link(id=\"Share000000000000000001\") (the CLI: keel research copy Share000000000000000001)\nView in Keel: https://app.usekeel.io/share/Share000000000000000001",
+      "text": "Shared study · Map a strategy's settings · Lookback × hold · as run Oct 29, 2026\nNearby settings as a share of yours: −0.78 (nearby −0.23 against yours 0.29)\nDays Mar 23, 2025 to Oct 28, 2026, split Apr 17, 2026; the end, Oct 29, 2026, is not included · 100 coins: the coins Momentum rotation trades · costs 9 bp a fill (fee 4.5 bp, slippage 4.5 bp) · data as of Oct 28, 2026\nIn short:\n- Nearby settings as a share of yours: −0.78 (nearby −0.23 against yours 0.29), no interval; Mar 23, 2025 to Oct 28, 2026\n- Rank among nearby settings: 3 of 9, no interval; Mar 23, 2025 to Oct 28, 2026\n- Rank agreement before and after the split: 0.041, no interval (No range shown: these numbers use the same days); Mar 23, 2025 to Oct 28, 2026\nBest settings (of 384): hold 30 · lookback 7: Sharpe 1.38; hold 6 · lookback 18: Sharpe 1.38; hold 5 · lookback 90: Sharpe 1.38; hold 14 · lookback 8: Sharpe 1.37; hold 7 · lookback 12: Sharpe 1.37\nCharts (4): Lookback × hold · Before vs after the split · Every setting · Across holds. keel_research_get(share_id=\"Share000000000000000001\", view=0) reads the numbers behind any of them.\nMeasured with nearby settings and before and after the split.\nRun on yours: keel_research_plan(share_id=\"Share000000000000000001\", subjects=[\"Strategy(\\\"str_…@3\\\")\"]) runs it on your own strategy\nMake it yours, a copy with nothing run: keel_app_link(id=\"Share000000000000000001\") (the CLI: keel research copy Share000000000000000001)\nView in Keel: https://usekeel.io/share/Share000000000000000001",
       "type": "text"
     }
   ],
@@ -648,7 +649,7 @@
       },
       "costs_words": "9 bp a fill (fee 4.5 bp, slippage 4.5 bp)",
       "data": "snap_6c1f0e8a2b9d4f37",
-      "data_words": "Data as of Oct 29, 2026",
+      "data_words": "Data as of Oct 28, 2026",
       "days": {
         "end": "2026-10-29",
         "start": "2025-03-23"
@@ -659,9 +660,9 @@
       "split": "2026-04-17",
       "split_words": "Split on Apr 17, 2026: 390 days before, 195 after"
     },
-    "hero_url": "https://app.usekeel.io/share/Share000000000000000001",
+    "hero_url": "https://usekeel.io/share/Share000000000000000001",
     "links": {
-      "app": "https://app.usekeel.io/share/Share000000000000000001"
+      "app": "https://usekeel.io/share/Share000000000000000001"
     },
     "locked": [],
     "not_measured": [],
@@ -692,7 +693,7 @@
     "subjects": {
       "total": 1
     },
-    "url_line": "View in Keel: https://app.usekeel.io/share/Share000000000000000001",
+    "url_line": "View in Keel: https://usekeel.io/share/Share000000000000000001",
     "view": {
       "at": "2026-11-17T00:00:09.000Z",
       "kind": "study",
@@ -702,8 +703,28 @@
       "size": "view"
     },
     "views": {
+      "rows": [
+        {
+          "index": 0,
+          "title": "Lookback × hold"
+        },
+        {
+          "index": 1,
+          "title": "Before vs after the split"
+        },
+        {
+          "index": 2,
+          "title": "Every setting"
+        },
+        {
+          "index": 3,
+          "title": "Across holds"
+        }
+      ],
       "total": 4
     },
-    "words": {}
+    "words": {
+      "method": "Measured with nearby settings and before and after the split."
+    }
   }
 }

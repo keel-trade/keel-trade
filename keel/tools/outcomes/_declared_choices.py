@@ -60,6 +60,10 @@ ID_PARAMS: dict[str, str | None] = {
     "execution_run_id": None,
 }
 _ID_SHAPE = re.compile(r"[A-Za-z0-9_-]+")
+#: Round L2 (lane C3's line, J09): an id with a version pinned on it, ``str_…@4``.
+_PINNED_ID = re.compile(r"([A-Za-z0-9_-]+)@([0-9]+)")
+#: A Keel library item's reference (``keel/carry_7d@1``), the form a study pins a library subject by.
+_KEEL_REF = re.compile(r"keel/[A-Za-z0-9_.-]+(?:@[0-9]+)?")
 #: A known prefix → (what the id is, the listed tool that reads it).
 _KNOWN_PREFIXES: dict[str, tuple[str, str]] = {
     "str_": ("a strategy id", "keel_strategy_get"),
@@ -108,6 +112,12 @@ def _allowed(tool: Any, name: str) -> list | None:
         for v in (_props(schema).get(name) or {}).get("enum") or []:
             if v not in values:
                 values.append(v)
+    if values:
+        # A level 1 enum value (lane D6: keel_paper_control's `replace`) is accepted exactly while the served
+        # schema publishes it (`_level1_enums`), so the refusal and the published list agree.
+        from ._level1_enums import served_level1_values
+
+        values.extend(v for v in served_level1_values(tool.name, name)[0] if v not in values)
     return values or None
 
 
@@ -119,7 +129,14 @@ def _published(tool: Any, name: str) -> list:
     return list(spec.get("enum") or []) or (_allowed(tool, name) or [])
 
 
-def _refusal(tool: Any, name: str, message: str, suggestion: str, value: Any) -> Exception:
+def _refusal(
+    tool: Any,
+    name: str,
+    message: str,
+    suggestion: str,
+    value: Any,
+    example: dict | None = None,
+) -> Exception:
     from keel import errors
 
     cls_name, code = OWNED_CODES.get((tool.name, name), ("UsageError", "usage_error"))
@@ -128,8 +145,60 @@ def _refusal(tool: Any, name: str, message: str, suggestion: str, value: Any) ->
     # every other one 2 (a usage error).
     exit_code = None if cls is errors.ValidationError else 2
     return cls(
-        message, error_code=code, exit_code=exit_code, suggestion=suggestion, input={name: value}
+        message,
+        error_code=code,
+        exit_code=exit_code,
+        suggestion=suggestion,
+        input=example if example is not None else {name: value},
     )
+
+
+def _pinned_id_refusal(tool: Any, name: str, text: str, value: Any) -> Exception | None:
+    """Round L2 (lane C3's line, the MCP twin of L2-80's ``strategy get str_…@4``; J09): ``str_…@4`` given as an
+    id to a tool that takes ``version`` beside it is refused in words that name the form that works, and its
+    ``example`` is that form, never the bad one sent. Level 1 on only; off, today's refusal."""
+    from ._toolsets import level1_on
+
+    pinned = _PINNED_ID.fullmatch(text)
+    if pinned is None or "version" not in _props(tool.input_schema) or not level1_on():
+        return None
+    ident, digits = pinned.groups()
+    kind = _props(tool.input_schema)["version"].get("type")
+    version: Any = int(digits) if kind == "integer" or kind == ["integer"] else digits
+    return _refusal(
+        tool,
+        name,
+        f"`{name}` takes the id alone; {text!r} is version {digits} of {ident}.",
+        f"Pass `{name}={ident!r}` and `version={version!r}` to `{tool.name}`.",
+        value,
+        example={name: ident, "version": version},
+    )
+
+
+def _keel_ref_refusal(tool: Any, name: str, text: str, value: Any) -> Exception | None:
+    """R12-API's SDK half of L2-31 (F127, Q-10078; Q-10234): a ``keel/<name>@<n>`` library ref given as an id is
+    refused in words that name the read answering it: keel-api's get card of a ``keel/`` ref is the block it is (its
+    ``str_…`` id, version, scope and outputs, and ``more`` naming the read of its source). Before, the refusal said
+    only that ids are letters, digits, ``_`` and ``-``. The read is ``keel_get`` where this surface lists it, else
+    ``keel_find(question="get")`` (the hosted connector's one read)."""
+    if not _KEEL_REF.fullmatch(text):
+        return None
+    from keel.errors import tool_on_surface
+
+    if tool_on_surface("keel_get"):
+        read, args = "keel_get", {"refs": [text]}
+    else:
+        read, args = "keel_find", {"question": "get", "refs": [text]}
+    refusal = _refusal(
+        tool,
+        name,
+        f"`{name}` takes an id; {text!r} is a Keel library item. Its get card is the block it is: its `str_…` id, "
+        "outputs and the read of its source.",
+        f"Read it with `{read}` ({args}).",
+        value,
+    )
+    refusal.recovery_tool, refusal.recovery_tool_args = read, args
+    return refusal
 
 
 def _is_iso_date(value: Any) -> bool:
@@ -189,6 +258,11 @@ def _id_violation(tool: Any, name: str, value: Any) -> Exception | None:
         if name == "deployment_id" and text == "all":
             continue
         if not _ID_SHAPE.fullmatch(text):
+            pinned = _pinned_id_refusal(tool, name, text, value) or _keel_ref_refusal(
+                tool, name, text, value
+            )
+            if pinned is not None:
+                return pinned
             return _refusal(
                 tool,
                 name,

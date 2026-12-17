@@ -11,24 +11,32 @@ import json
 
 from keel.api_path import seg
 
+from ._base import level1_given
 from ._output_schemas import RESEARCH_INPUT_SCHEMAS
 from ._research_commands import (
+    STUDY_ROLES_INPUT,
+    asked_fields,
     call,
+    inline_subject,
     invalid,
+    lead_line,
+    line_before_link,
     read_base,
     read_source,
     register_research,
+    roles_applied,
     study_result,
 )
-from ._research_view import plan_text
+from ._research_view import plan_next, plan_ready, plan_text
 
 
 REQUIRED_ACTION = "backtest.research.read"
 LISTED_DESCRIPTION = (
-    "Use when the user asks to check, study, compare or map a strategy or signal they "
-    "already have; not for building or editing a strategy (keel_strategy_compose). "
-    "Returns what would run, what is reused and the research time it spends; nothing "
-    'runs. keel_help(topic="research") has the forms.'
+    "Plans a study of a strategy or signal the user already has; spends nothing and returns "
+    "what would run, what is reused and a run's research time. Use when asked to "
+    "check, study, compare or map it; not for building or editing "
+    "(keel_strategy_compose). "
+    'keel_help(topic="research") has the forms.'
 )
 DESCRIPTION = LISTED_DESCRIPTION + " `source_file` reads a study document from a local file."
 
@@ -36,6 +44,8 @@ _SCHEMA = RESEARCH_INPUT_SCHEMAS["keel_research_plan"]
 PROPERTIES = {
     **_SCHEMA["properties"],
     "source_file": {"type": "string", "description": "A local study/1 document path."},
+    # Level 1 (T11, lane R2): each subject's study role; published and sent only when /v1/me lists study_configs.
+    "study_roles": STUDY_ROLES_INPUT,
 }
 
 #: The plan form's fields (07 §4.1), as keel-api's PlanRequest takes them.
@@ -85,9 +95,41 @@ def plan_body(args: dict) -> dict:
                 body[key] = json.loads(value)
             except json.JSONDecodeError:
                 pass
+    # Q-8741: coins as a list of names is those coins chosen by hand (keel-api writes the call and says so). The
+    # CLI's --coins is text, so a JSON list written as text is sent as that list; any other text goes as typed.
+    coins = body.get("coins")
+    if isinstance(coins, str) and coins.lstrip().startswith("["):
+        try:
+            listed = json.loads(coins)
+        except json.JSONDecodeError:
+            listed = None
+        if isinstance(listed, list) and listed and all(isinstance(n, str) for n in listed):
+            body["coins"] = listed
     source = read_source(args)
     if source is not None:
         body["source"] = source
+    return with_level1(body, args)
+
+
+#: The level 1 input every plan form takes (lane D1's ``x-level1`` marker), as :func:`_base.level1_given` reads it.
+ROLE_SCHEMA = {"type": "object", "properties": {"study_roles": STUDY_ROLES_INPUT}}
+
+
+def with_level1(body: dict, args: dict) -> dict:
+    """Level 1 on a plan form (tool spec §3.1, T11): a subject (or an added ref) written as a variation in the
+    reference grammar, ``str_…@3{step[2].period=7}``, is sent as the study call that names it
+    (:func:`_research_commands.inline_subject`), so a row's ``reference`` from a set's table is a subject as it is;
+    and ``study_roles`` rides the form when given (the guard has already refused it on a service that does not list
+    ``study_configs``). With level 1 off the body is today's, byte for byte."""
+    from ._toolsets import level1_on
+
+    if not level1_on():
+        return body
+    for key in ("subjects", "add"):
+        written = body.get(key)
+        if isinstance(written, list):
+            body[key] = [inline_subject(v) if isinstance(v, str) else v for v in written]
+    body.update(level1_given(ROLE_SCHEMA, args))
     return body
 
 
@@ -129,20 +171,108 @@ def draft_body(ctx, study_id: str, version: int) -> dict:
     return {"study_id": study_id, "source": source, "base": base}
 
 
-def _handler(args, ctx):
+def plan_envelope(args, ctx, *, tool: str = "keel_research_plan") -> dict:
+    """The served plan of ``args``' form (07 §4.1). One owner for this tool and for ``keel_research_run``'s direct
+    form sent without ``max_runs``, which answers with the plan instead of refusing (Q-8430).
+
+    Level 1 (lanes R2, C3): the plans route is also asked for the set's table (``config_set``) and what was tried
+    (``tried``), each only when ``/v1/me`` lists its capability; ``study_roles`` sent is checked against the table's
+    roles (:func:`_research_commands.roles_applied`), the echo of what the plan applied. ``tool`` names the call in
+    that check's refusal."""
     body = plan_body(args)
-    if set(body) == DRAFT_FIELDS:
+    if set(body) - {"study_roles"} == DRAFT_FIELDS:
+        roles = body.get("study_roles")
         body = draft_body(ctx, body["study_id"], int(body["version"]))
+        if roles is not None:
+            body["study_roles"] = roles
     paged = any(args.get(key) is not None for key in ("cursor", "limit"))
     if not paged and body.get("study_id") and body.get("add") and set(body) <= ADD_FIELDS:
-        env = add_call(ctx, body["study_id"], body["add"], body.get("to"))
-        return study_result(env, plan_text(env), size="receipt", mode="plan")
+        return add_call(ctx, body["study_id"], body["add"], body.get("to"))
     for key in ("cursor", "limit"):
         if args.get(key) is not None:
             body[key] = args[key]
+    asked = asked_fields("config_set", "tried")
+    if asked:
+        body["include"] = asked
     env = call(ctx, "post", "/v1/research/plans", body=body)
+    roles_applied(tool, body.get("study_roles"), env)
+    return env
+
+
+#: Research spec 14 SC-11 (Q-8792): the one line before the document a plan was built from.
+BUILT_SOURCE_LINE = "The study document Keel built for this plan ({n:,} characters); an edit is sent back as source:"
+
+
+def built_source_block(env: dict) -> str | None:
+    """The plan answer's served ``source`` (the study/1 document keel-api built or planned), fenced, after one plain
+    line; None when the answer serves none. Text only: ``_channels`` drops ``source`` from structuredContent and
+    the card (D-353, up to 131,072 bytes)."""
+    source = env.get("source")
+    if not isinstance(source, str) or not source.strip():
+        return None
+    return f"{BUILT_SOURCE_LINE.format(n=len(source))}\n```\n{source.rstrip()}\n```"
+
+
+#: keel-api's sentence about what a study allowance does not count (``research.words._FREE_ACTIONS``, the one owner;
+#: ``tests/test_card_hosts_l3e.py`` pins this copy to it). Served at the end of the plan's ``words.card_allowance``.
+FREE_ACTIONS_WORDS = "Planning, reading, saving and runs that reuse every result do not count."
+
+
+def split_free_actions(env: dict) -> dict:
+    """Card audit F3 (Q-9792): ``words.card_allowance`` without its closing :data:`FREE_ACTIONS_WORDS`, served
+    beside it as ``words.card_free_actions``; any other allowance is returned unchanged."""
+    words = env.get("words") if isinstance(env.get("words"), dict) else {}
+    allowance = words.get("card_allowance")
+    if not isinstance(allowance, str) or not allowance.endswith(" " + FREE_ACTIONS_WORDS):
+        return env
+    head = allowance[: -len(FREE_ACTIONS_WORDS) - 1].rstrip()
+    return {
+        **env,
+        "words": {**words, "card_allowance": head, "card_free_actions": FREE_ACTIONS_WORDS},
+    }
+
+
+def plan_result(env: dict, *, lead: str | None = None, show_source: bool = False):
+    """A plan's answer, with ``ready`` and ``next``. Q-8430: the call that runs the plan also rides ``structuredContent`` as ``next``. ChatGPT
+    drops the text block whenever a card renders, so a ChatGPT agent never read "keel_research_run(plan_id=…) runs
+    this plan" (prod 2026-11-23..26: 0 of 25 ChatGPT research calls planned). The text still says it once: the MCP
+    adapter leaves out a ``next`` line the markdown already carries."""
+    # Research spec 14 SC-3 (Q-8790): every plan answer says ``ready``, true when the next call is the run. ``next``
+    # is that run call, or the in-plan call of a finding (spec 14 §3.6): the same string the text writes.
+    env = {**env, "ready": plan_ready(env)}
+    nxt = plan_next(env)
+    if nxt:
+        env = {**env, "next": nxt}
+    text = lead_line(plan_text(env), lead)
+    if show_source:
+        # Research spec 14 SC-11: an agent that changes what a study measures starts from Keel's document, not from
+        # the help page's examples (production: 7 of 14 document plans refused, against 21 of 92 study-type plans)
+        text = line_before_link(text, built_source_block(env))
+        # Round L2 (W11, the DSL lane's line): ``source`` is the text block's alone (the study kind drops it from the
+        # structured answer, D-353), and Claude Code's model reads the structured answer, so with level 1 the
+        # document asked for rides there as ``document`` (never counted against the study's bound).
+        from ._toolsets import level1_on
+
+        if level1_on() and isinstance(env.get("source"), str) and env["source"].strip():
+            env = {**env, "document": env["source"]}
+    # Level 3 (spec 03 §7.8 item 5, F-C9; level 1 only): the card's form of what this plan runs without, the text's own
+    # no-plan-name sentence (``runs_without_line``), served so the card composes no words (D-381: no plan named).
+    from ._research_view import runs_without_line
+    from ._toolsets import level1_on as _level1_on
+
+    without = runs_without_line(env) if _level1_on() else None
+    if without:
+        env = {**env, "words": {**(env.get("words") or {}), "card_runs_without": without}}
+    # Card audit F3 (Q-9792; level 1 only): the count line keeps the count and the reset; what does not count moves to
+    # the card's Show steps (``card_free_actions``), so a phone's row says the count and the runs-without in full.
+    if _level1_on():
+        env = split_free_actions(env)
     # D-328 D1 (13 §2.1): a plan is one row on the card, so it answers at receipt size.
-    return study_result(env, plan_text(env), size="receipt", mode="plan")
+    return study_result(env, text, size="receipt", mode="plan")
+
+
+def _handler(args, ctx):
+    return plan_result(plan_envelope(args, ctx), show_source=args.get("show_source") is True)
 
 
 TOOL = register_research(
@@ -154,7 +284,15 @@ TOOL = register_research(
     REQUIRED_ACTION,
     _handler,
     read=True,
-    title="Plan Study",
+    title="Plan a Study (Spends Nothing)",
     listed_description=LISTED_DESCRIPTION,
     listed_omit=("source_file",),
 )
+
+
+# 3D-31 (round 3d integrator): a pasted share link is cut to its id before the declared length (23) is checked, as on
+# ``keel_research_get``. The handler only: no schema or description changes.
+from .research_get import _share_link_first  # noqa: E402
+
+
+object.__setattr__(TOOL, "handler", _share_link_first(TOOL.handler))

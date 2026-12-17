@@ -225,8 +225,9 @@ exited at that bar's close") plus `symbol`, `delisted_at`, `verified` and
 still listed then, and drops one already dead.
 
 Open interest values are BASE-COIN units, not dollars — ranking assets
-cross-sectionally on raw OI is invalid; use per-asset changes (Difference,
-SignalROC) or per-asset normalization first.
+cross-sectionally on raw OI is invalid. Before a cross-coin rank use a percentage
+change (`SignalROC`) or a per-asset normalization (`RollingZScoreTransform`);
+a `Difference` keeps base-coin units, so it serves a per-coin rule only.
 
 Predicted funding is NOT settled funding. `PredictedFundingLoader` serves the
 venue's forecast for the next settlement — the last forecast published inside

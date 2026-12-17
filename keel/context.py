@@ -4,7 +4,10 @@ Spec §9 (lines 1104-1230). The agent reads context on session start
 without asking; survives across sessions, devices, and clients.
 
 Layers:
-  - **global**: `~/.keel/context.md` — per-user, all projects
+  - **global** (this machine's notes): `context.md` in the Keel config
+    directory — `$KEEL_CONFIG_DIR/context.md`, else `~/.keel/context.md`
+    (L2-45: the notes belong to the config dir, as the login does, so two
+    accounts with two config dirs on one machine never read each other's)
   - **project**: `<cwd>/keel.md` (preferred) or the `## Keel` block in
     `<cwd>/CLAUDE.md` — per-repo
   - **strategy**: server-side, fetched lazily via the
@@ -21,6 +24,7 @@ Strategy memory has its own resource `keel://context/strategy/{id}`.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,7 +45,15 @@ class ContextEntry:
 
 
 def home_context_path() -> Path:
-    return Path.home() / ".keel" / "context.md"
+    """The user layer, this machine's notes: ``context.md`` in the Keel config directory, ``KEEL_CONFIG_DIR`` read
+    now (not at import), else ``~/.keel`` as before.
+
+    L2-45 (T3): the path was always ``~/.keel/context.md``, so every account on a machine read and wrote one file
+    (W03 Haiku's notes were read by W08 Opus on another account). There is deliberately no fallback read of
+    ``~/.keel/context.md`` when the variable names another directory: that fallback is the leak."""
+    configured = os.environ.get("KEEL_CONFIG_DIR")
+    base = Path(configured).expanduser() if configured else Path.home() / ".keel"
+    return base / "context.md"
 
 
 def project_context_path(cwd: Path | None = None) -> Path:
@@ -161,7 +173,7 @@ _DEFAULT_INIT_TEMPLATE = """\
 
 
 def init_user_context(user: str = "you", overwrite: bool = False) -> Path:
-    """Write the default 6-section template to `~/.keel/context.md`."""
+    """Write the default 6-section template to this machine's notes (:func:`home_context_path`)."""
     path = home_context_path()
     if path.exists() and not overwrite:
         raise FileExistsError(

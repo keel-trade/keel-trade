@@ -20,17 +20,25 @@ from pydantic import ValidationError
 from keel.api_path import seg
 from keel.errors import (
     BACKTEST_ALLOWANCE_CLAUSE,
+    MORE_CLAUSE_TIERS,
     EntitlementError,
     KeelError,
+    NotFoundError,
+    assert_plan_copy,
     block_tier,
     floor_notice,
     more_plan_names,
+    notice_more_clause,
     project_first_week,
     render_quota_notice,
 )
 from keel.hosting import record_outcome
 from keel.limit_copy import TIER_NO_NEAR_UNITS
-from pipeline_engine.backtest_config import BacktestConfig, adapt_legacy_initial_capital
+from pipeline_engine.backtest_config import (
+    KEEL_FEE,
+    BacktestConfig,
+    adapt_legacy_initial_capital,
+)
 
 from . import register
 from ._backtest_view import (
@@ -51,19 +59,106 @@ from ._base import (
     listed_schema,
     present_choice,
     present_param_schema,
+    require_applied,
 )
-from ._ownership import fetch_ownership_projection, ownership_envelope_fields
+from ._ownership import run_readiness_fields
 from ._surface_hints import tool_ref
 from .open_in_app import app_url_for
 
 
-# Terminal API statuses (lowercased — the API returns lowercase).
-_TERMINAL_STATUSES = {"succeeded", "completed", "failed", "cancelled"}
+#: Q-8761 part 1 (agent-tool audit F6; research spec 14 §3.7): the two facts a backtest answer states when keel-api
+#: serves ``sweep`` (this submit is at least the 5th user run of the strategy by the org in 30 minutes). Each is what
+#: a study does, with the plan call of the run's own strategy version (a plan call spends nothing). No plan is named
+#: on either: a backtest answer is not a limit (spec 14 SC-6).
+SWEEP_MAP_WORDS = "A settings map runs variations like these as one study"
+SWEEP_CHECK_WORDS = "A Check tests this strategy against costs and delay as one study"
+#: L1-02 (R8-W.md:176, Q-9806's other half): what a plan call spends, said on the offer as every `more` entry says it
+#: (`_backtest_view.PLAN_SPENDS_WORDS`), in words the plan-copy guard admits (it refuses "only" as pitch language).
+SWEEP_SPENDS_WORDS = (
+    "Planning spends nothing; a run of the plan is what counts toward the studies allowance."
+)
+
+
+def sweep_note(block: Any, strategy_id: Any, sequence: Any) -> str | None:
+    """``sweep_note`` for an accepted run (Q-8761 part 1), from keel-api's served ``sweep`` block
+    (``{runs, minutes, settings_map}``, ``routers/backtests._sweep_heads_up``)::
+
+        A settings map runs variations like these as one study: keel_research_plan(template="map", subjects=[…]).
+        A Check tests this strategy against costs and delay as one study: keel_research_plan(template="check",
+        subjects=[…]). Settings maps are not on this account's plan.
+
+    The first when the account's plan includes Settings maps (``settings_map: true``), the second when it does not.
+    The subject is the run's own version (``Strategy("str_…@3")``, :func:`strategy_get.study_ref`). ``None``, and so
+    no field and no line, when keel-api served no block (the count is keel-api's, the SDK keeps no state across
+    calls), when Research is not served for this request (the study tools are not on the caller's list), or when the
+    run names no version a study can read."""
+    if not isinstance(block, dict) or not isinstance(block.get("settings_map"), bool):
+        return None
+    from ._toolsets import research_served
+
+    if not research_served():
+        return None
+    from ._research_view import next_call
+    from .research_get import MAPS_NOT_ON_PLAN
+    from .strategy_get import study_ref
+
+    subject = study_ref(strategy_id, sequence)
+    if subject is None:
+        return None
+    spends = SWEEP_SPENDS_WORDS
+    if block["settings_map"]:
+        made = next_call("keel_research_plan", {"template": "map", "subjects": [subject]})
+        return f"{SWEEP_MAP_WORDS}: {made}. {spends}"
+    made = next_call("keel_research_plan", {"template": "check", "subjects": [subject]})
+    return f"{SWEEP_CHECK_WORDS}: {made}. {spends} {MAPS_NOT_ON_PLAN}"
+
+
+def _served_sweep_note(
+    client: Any, submission: Any, backtest_id: Any, strategy_id: Any, read: Any = None
+) -> str | None:
+    """:func:`sweep_note` for one accepted submit, on every answer that reports the run as accepted: not waited
+    for, still running when the wait ended, or completed (Q-8999 item 1; a failed or cancelled run says nothing).
+
+    The line names the run's own version, and keel-api's submit answer carries ``sweep`` but not the version's
+    ``sequence_number`` (only the run read does, ``routers/backtests._model_to_response``). So the number is taken
+    from ``read`` (the run read a waited call already made), else from the submit answer when a keel-api serves it
+    there, else from ONE run read made only when a ``sweep`` block was served and Research is served for the
+    request: the fifth run of one strategy in 30 minutes, not every submit. That read failing leaves the answer
+    without the line; it is a fact about the account's runs, never a reason to fail a run that was accepted."""
+    block = submission.get("sweep") if isinstance(submission, dict) else None
+    if not isinstance(block, dict) or not isinstance(block.get("settings_map"), bool):
+        return None
+    sequence = read.get("sequence_number") if isinstance(read, dict) else None
+    if sequence is None:
+        sequence = submission.get("sequence_number")
+    if sequence is None and read is None:
+        from ._toolsets import research_served
+
+        if not research_served():
+            return None
+        try:
+            fetched = client.get(f"/v1/backtests/{seg(backtest_id)}")
+        except KeelError:
+            return None
+        sequence = fetched.get("sequence_number") if isinstance(fetched, dict) else None
+    return sweep_note(block, strategy_id, sequence)
+
+
+# Terminal API statuses (lowercased — the API returns lowercase). "timeout" is the worker's hard-timeout TIMEOUT
+# (Q-2424): a run that stopped there is over, never "still running".
+_TERMINAL_STATUSES = {"succeeded", "completed", "failed", "cancelled", "timeout"}
+
+#: Q-2424: what a run that stopped at the worker's time limit says (it has no results). A fact; what a shorter run
+#: takes is the reader's call (QD-103).
+TIMEOUT_INFO = (
+    "Backtest terminated with status=timeout: it ran past the time one backtest may take, and it has no results. "
+    "A shorter window or fewer coins takes less time."
+)
 _SUCCESS_STATUSES = {"succeeded", "completed"}
 # A run that ENDED badly within the call (Q-2293). The audit records the run's
 # verdict as `outcome.is_error` even though the CALL succeeded and returns a
 # normal envelope: "failed" is the worker's FAILED, "timeout" its hard-timeout
-# TIMEOUT (served lowercased; note it is not in _TERMINAL_STATUSES, Q-2424).
+# TIMEOUT (served lowercased; terminal since Q-2424).
 # "cancelled" is deliberately absent -- a cancel is the user's act, not a
 # failure -- and so is every non-terminal status: a run still queued or
 # running when the poll budget ends is not an error.
@@ -92,6 +187,21 @@ _POLL_MAX_INTERACTIVE_S = 300.0
 def _poll_budget_s(ctx: ToolContext) -> float:
     """Wall-clock polling budget for this surface."""
     return _POLL_MAX_INTERACTIVE_S if ctx.is_tty else _POLL_MAX_S
+
+
+def run_wait_s(ctx: ToolContext) -> float:
+    """The wait a backtest run spends inside its call (round L2, the coordinator's ruling beside L2-81): the hosted
+    connector's 50 s (``research_run.HOSTED_WAIT_S``: ChatGPT ends any tool call after one minute, and an answer a
+    host cuts after the run was started and charged is lost), else :func:`_poll_budget_s` (the local server's and the
+    CLI's JSON 90 s, a terminal's 300 s), unchanged. Every account: the wait is not an answer shape, and a cut answer
+    after a charged start is the defect."""
+    from keel.hosting import is_hosted
+
+    from .research_run import HOSTED_WAIT_S
+
+    if not ctx.is_tty and is_hosted():
+        return min(HOSTED_WAIT_S, _poll_budget_s(ctx))
+    return _poll_budget_s(ctx)
 
 
 #: This tool's `present` default, as its parameter description states it.
@@ -192,6 +302,14 @@ def _attach_view(
     return view
 
 
+#: `config`'s description, one template for both profiles: the full profile's default-fee clause names the builder
+#: fee; the listed connector's names :data:`pipeline_engine.backtest_config.KEEL_FEE` (Q-10985, lane FIXCI3: D-12 keeps
+#: "builder fee" off the listed surface, the SDK's G4 scan). Hosted text, so neither grows past Q-10940's 124 characters.
+_CONFIG_DESCRIPTION = "This run's starting capital, fee and slippage. Omitted, saved costs and cash apply, else the defaults ({})."
+CONFIG_DESCRIPTION = _CONFIG_DESCRIPTION.format("no Keel builder fee")
+LISTED_CONFIG_DESCRIPTION = _CONFIG_DESCRIPTION.format(f"without {KEEL_FEE}")
+
+
 def _sdk_backtest_config_schema() -> dict[str, Any]:
     """Canonical schema plus the one exact deprecated SDK alias.
 
@@ -200,10 +318,11 @@ def _sdk_backtest_config_schema() -> dict[str, Any]:
     omits the parameter (`_base.LISTED_SCHEMA_OMISSIONS`).
     """
     schema = BacktestConfig.model_json_schema()
-    schema["description"] = (
-        "Optional cost-model settings for this run: starting capital, fee rate and "
-        "slippage rate. Omitted, the platform defaults apply."
-    )
+    # Omitted, keel-api applies the account's saved costs and cash first (`saved_defaults`, RW-41), so
+    # "the platform defaults apply" was false for an account with a saved preference (Q-10940, L4-10).
+    # Q-10985 (lane FEEWORDS2): and the defaults carry no Keel builder fee, which paper and live add; one
+    # character shorter than before (hosted text, no growth).
+    schema["description"] = CONFIG_DESCRIPTION
     schema["properties"]["initial_capital"] = {
         **schema["properties"]["init_cash"],
         "description": "Deprecated alias for init_cash; do not provide both.",
@@ -332,12 +451,17 @@ QUOTA_BLOCK_KEYS: tuple[str, ...] = (
 
 
 def project_quota_block(block: dict[str, Any]) -> dict[str, Any]:
-    """One served quota block projected to :data:`QUOTA_BLOCK_KEYS`."""
+    """One served quota block projected to :data:`QUOTA_BLOCK_KEYS`. ``more_plans`` rides only at the tiers whose
+    notice names them (:data:`keel.errors.MORE_CLAUSE_TIERS`: 75%, 90%, a small meter's last unit, none left): a
+    block at the 50% notice is a ready answer, a bare count, in its data as in its words (mcp-conversion D-15, "Not
+    on a ready answer"; Q-9811: a backtest at 10 of 20 carried ``more_plans`` beside a notice that names none)."""
     derived = ("first_week", "more_plans")
     out = {k: block[k] for k in QUOTA_BLOCK_KEYS if k in block and k not in derived}
     first_week = project_first_week(block.get("first_week"))
     if first_week:
         out["first_week"] = first_week
+    if block_tier(block) not in MORE_CLAUSE_TIERS:
+        return out
     if isinstance(block.get("higher_plans"), list) or isinstance(block.get("more_plans"), list):
         names = more_plan_names(block)
         if names:
@@ -388,8 +512,20 @@ def _quota_envelope_fields(blocks: Any) -> dict[str, Any]:
     # words (R16): the allowance never makes a response carry a quota line,
     # and it is never a `next` step. The most urgent block that HAS a line
     # speaks (a spent silent unit rides `quota` with none).
-    sentence = next((t for t in (render_quota_notice(b) for b in ranked) if t), None)
-    if sentence:
+    spoken = next(((b, t) for b in ranked for t in (render_quota_notice(b),) if t), None)
+    if spoken:
+        block, sentence = spoken
+        # Q-10612: the date the first-week part ends, after the count and before the more clause.
+        from ._status_view import first_week_end_sentence
+
+        end = first_week_end_sentence(block)
+        if end:
+            more = notice_more_clause(block)
+            if more and sentence.endswith(" " + more):
+                sentence = f"{sentence[: -len(more) - 1]} {end} {more}"
+            else:
+                sentence = f"{sentence} {end}"
+            sentence = assert_plan_copy(sentence)
         fields["quota_notice"] = sentence
     return fields
 
@@ -507,13 +643,364 @@ def _retry_args(args: dict) -> dict[str, Any]:
     return {k: v for k, v in args.items() if k in declared and v is not None}
 
 
+# ── Level 1 run inputs (tool spec T8, T10; lanes B-5 and A5) ──────────────────────────────────────────────────────
+
+#: The capability of "on the conditions of", "with its coins" and "the same, to today" (handoffs/B-5.md §5).
+RUN_CONDITIONS_CAPABILITY = "conditions_of"
+#: The capability of a run of a variation (handoffs/A5.md §1).
+VARIATIONS_CAPABILITY = "variations"
+#: Lane A5's route: a run of a named version with a list of settings applied, without saving a version.
+VARIATIONS_PATH = "/v1/backtests/variations"
+#: The four groups "on the conditions of" copies (handoffs/B-5.md §3), in the service's order.
+CONDITION_GROUPS = ("period", "pick_day", "frictions", "cash")
+_CONDITION_INPUTS = ("conditions_of", "groups", "with_coins", "continue_of")
+_VARIATION_INPUTS = ("set", "pick_day")
+
+
+def _copies_period(args: dict) -> bool:
+    """The run's period comes from another result: "the same, to today", or "on the conditions of" with the
+    period among its groups (all four when `groups` is not given)."""
+    if args.get("continue_of"):
+        return True
+    if not args.get("conditions_of"):
+        return False
+    groups = args.get("groups")
+    return groups is None or "period" in groups
+
+
+def _run_inputs(args: dict) -> tuple[dict[str, Any], dict[str, Any]]:
+    """``(the condition inputs to send to POST /v1/backtests, the variation inputs for lane A5's route)``.
+
+    By the time the handler runs, lane D1's guard has refused any of these the service does not list, so what is
+    here is sent. A variation runs on another result's footing too (round 3b item 20, RW-23): with `set` or
+    `pick_day`, `conditions_of` / `continue_of` (and `groups`) ride lane A5's route, which copies the period, the
+    costs and the cash and keeps the variation's own pick day. `with_coins` makes the run a variation itself, so
+    beside `set` / `pick_day` it is refused here, before anything is sent or charged."""
+    from ._base import level1_given
+
+    given = level1_given(INPUT_SCHEMA, args)
+    conditions = {k: given[k] for k in _CONDITION_INPUTS if k in given}
+    varied = {k: given[k] for k in _VARIATION_INPUTS if k in given}
+    if varied and "with_coins" in conditions:
+        raise KeelError(
+            "A run of a variation (`set`, `pick_day`) and `with_coins` are two calls: `with_coins` makes the "
+            "run a variation of its own; nothing was sent.",
+            error_code="usage_error",
+            exit_code=2,
+            suggestion=(
+                "One call: the variation with `set` (its coins as `universe.*` settings) on "
+                "`conditions_of`, or `conditions_of` with `with_coins` and no `set` or `pick_day`."
+            ),
+        )
+    if varied.get("set") is not None and not isinstance(varied["set"], dict):
+        raise KeelError(
+            '`set` is an object of settings and values, e.g. {"step[2].period": 14}.',
+            error_code="usage_error",
+            exit_code=2,
+        )
+    if "groups" in conditions:
+        conditions["groups"] = list(conditions["groups"])
+    return conditions, varied
+
+
+def _variation_body(body: dict[str, Any], varied: dict[str, Any]) -> dict[str, Any]:
+    """Lane A5's request from today's submit body: the base is the pinned version or commit, else HEAD.
+
+    A continuation (``continue_of``) with no version named sends no base: the route then varies the source's own
+    version, as ``continue_of`` promises (handoffs/R3b-E.md). ``conditions_of``, ``continue_of`` and ``groups``
+    ride as sent."""
+    out: dict[str, Any] = {"strategy_id": body["strategy_id"]}
+    pinned = body.get("version") or body.get("commit_id")
+    if pinned or not body.get("continue_of"):
+        out["base"] = str(pinned or "HEAD")
+    out["set"] = dict(varied.get("set") or {})
+    if varied.get("pick_day"):
+        out["pick_day"] = varied["pick_day"]
+    for key in ("conditions_of", "continue_of", "groups"):
+        if body.get(key) is not None:
+            out[key] = body[key]
+    for key in ("start_date", "end_date", "backtest_config"):
+        if body.get(key) is not None:
+            out[key] = body[key]
+    return out
+
+
+def _variation_echo(submission: Any, varied: dict[str, Any]) -> dict[str, Any]:
+    """What lane A5's answer says it applied, as ``{input: value}`` for ``require_applied``.
+
+    ``set`` is confirmed when every setting named is in ``variation.applied`` or named by one of
+    ``variation.settings``; ``pick_day`` when ``variation.pick_day`` holds the day applied."""
+    variation = submission.get("variation") if isinstance(submission, dict) else None
+    if not isinstance(variation, dict):
+        return {}
+    echo: dict[str, Any] = {}
+    if "set" in varied:
+        applied = variation.get("applied") if isinstance(variation.get("applied"), dict) else {}
+        named = {
+            str(row.get("named"))
+            for row in variation.get("settings") or []
+            if isinstance(row, dict) and row.get("named") is not None
+        }
+        if all(key in applied or key in named for key in varied["set"]):
+            echo["set"] = applied
+    pick = variation.get("pick_day")
+    if "pick_day" in varied and isinstance(pick, dict) and pick.get("applied"):
+        echo["pick_day"] = pick["applied"]
+    return echo
+
+
+def _applied_words(applied: Any) -> str | None:
+    """One line from ``applied``: each copied group and what became of it (the service's own statuses)."""
+    if not isinstance(applied, dict):
+        return None
+    for key, verb in (("continue_of", "Continued"), ("conditions_of", "On the conditions of")):
+        block = applied.get(key)
+        if not isinstance(block, dict):
+            continue
+        groups = block.get("groups") if isinstance(block.get("groups"), dict) else {}
+        parts = []
+        said: list[str] = []
+        for name in CONDITION_GROUPS:
+            group = groups.get(name)
+            if not isinstance(group, dict):
+                continue
+            status = str(group.get("status") or "").replace("_", " ")
+            if name == "period" and group.get("start_date"):
+                status += f" ({group.get('start_date')} to {group.get('end_date')})"
+                if group.get("moved"):
+                    status += ", moved by the window's clamps"
+            if group.get("defaulted"):
+                status += f", defaulted: {', '.join(str(d) for d in group['defaulted'])}"
+            parts.append(f"{name.replace('_', ' ')} {status}")
+            if name == "pick_day" and isinstance(group.get("words"), str) and group["words"]:
+                # 3D-16 (level 1, the variation route): the day this run's coins were picked and the source's
+                said.append(group["words"])
+        head = f"{verb} {block.get('source')}"
+        if key == "continue_of":
+            head += f" to {block.get('end_date')}"
+            span = block.get("span") if isinstance(block.get("span"), dict) else {}
+            if span.get("carried") is False and span.get("why"):
+                head += f"; the traded start may move: {span['why']}"
+        return " ".join([head + (": " + "; ".join(parts) if parts else "") + ".", *said])
+    return None
+
+
+def _pick_day_call(applied: Any) -> dict[str, Any] | None:
+    """3D-16 (level 1, the variation route): when this run's pick day differs from its source's, the service's
+    ``by`` (this request again on the source's day, filled in) as the answer's next call. None otherwise."""
+    if not isinstance(applied, dict):
+        return None
+    for key in ("continue_of", "conditions_of"):
+        block = applied.get(key)
+        groups = block.get("groups") if isinstance(block, dict) else None
+        group = groups.get("pick_day") if isinstance(groups, dict) else None
+        by = group.get("by") if isinstance(group, dict) else None
+        if isinstance(by, dict) and by.get("tool") and isinstance(by.get("input"), dict):
+            return {
+                "tool": by["tool"],
+                "args": dict(by["input"]),
+                "reason": f"the same run on {block.get('source')}'s pick day, so the two compare",
+            }
+    return None
+
+
+def reused_fields(submission: Any) -> dict[str, Any]:
+    """D-04 (Q-2439, keel-api ``038de74dfb``): an identical re-run is answered from the stored run (``200``) with
+    ``reused: {ref, at, words}`` and a ``RUN_REUSED`` warning in the same words: "Same as btr_…, finished … UTC: …
+    No backtest was used." Relayed with its sentence as ``line`` (keel-api's words, never re-worded), for every account:
+    the service serves it to every account, and the run it names is the answer, so the count did not move. Nothing
+    when the service sent none (a new run, or an older keel-api)."""
+    reused = submission.get("reused") if isinstance(submission, dict) else None
+    if not isinstance(reused, dict) or not reused.get("ref"):
+        return {}
+    words = reused.get("words")
+    line = (
+        words
+        if isinstance(words, str) and words.strip()
+        else f"Same as {reused['ref']}; no backtest was used."
+    )
+    return {"reused": {**reused, "line": line}}
+
+
+def repeat_fields(submission: Any) -> dict[str, Any]:
+    """3C-8 (level 1): ``repeat_of`` as the service sent it (``{ref, at}``: the account already holds a finished
+    result of this version on these conditions, grade "same"), with the sentence the answer prints. The run still
+    ran and spent one backtest. Nothing when level 1 is off or the service sent none.
+
+    L2-28 (T12, audit A-10): keel-api grades the match (lane B1's L2-13, ``repeat_of.grade``): ``same_asked`` when
+    the window asked and the costs match but the days covered do not (W35: a run that added the Dec 14 bar read
+    "repeats it"), so the line says what matched and never "repeats". ``same``, or no grade (an older keel-api),
+    keeps today's line (handoffs/RL2-B1.md §4)."""
+    from ._toolsets import level1_on
+
+    repeat = submission.get("repeat_of") if isinstance(submission, dict) else None
+    if not isinstance(repeat, dict) or not repeat.get("ref") or not level1_on():
+        return {}
+    ref = str(repeat["ref"])
+    # 3D-9: a variation's run repeats a run of the same variation, not of a saved version
+    what = "variation" if isinstance(submission.get("variation"), dict) else "version"
+    if (repeat.get("grade") or "same") == "same_asked":
+        at = _minute_utc(repeat.get("at"))
+        when = f" ({at})" if at else ""
+        line = f"Same {what}, window asked and costs as {ref}{when}; this run spent one backtest."
+    else:
+        line = (
+            f"This {what} already has a result on these conditions ({ref}). This run spent one backtest and "
+            "repeats it."
+        )
+    return {"repeat_of": {**repeat, "line": line}}
+
+
+def _minute_utc(instant: Any) -> str | None:
+    """An ISO instant as ``YYYY-MM-DD HH:MM UTC``; the value as served when it does not parse; ``None`` for none."""
+    if not isinstance(instant, str) or not instant.strip():
+        return None
+    try:
+        stamp = datetime.fromisoformat(instant.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return instant.strip()
+    if stamp.tzinfo is not None:
+        stamp = stamp.astimezone(UTC)
+    return stamp.strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _applied_fields(submission: Any, *, conditions: bool, varied: bool) -> dict[str, Any]:
+    """The answer's echo of the run inputs, in the answer the model reads: nothing when none was sent."""
+    if not isinstance(submission, dict):
+        return {}
+    out: dict[str, Any] = {}
+    served = submission.get("applied") if isinstance(submission.get("applied"), dict) else None
+    # The saved costs and cash a run neither gave nor copied (round 3b item 17, handoffs/R3b-E.md): keel-api
+    # serves `applied.defaults` only with level 1 on, so off nothing here is read.
+    defaults = served.get("defaults") if served is not None else None
+    if served is not None and (conditions or isinstance(defaults, dict)):
+        out["applied"] = served
+        line = _applied_words(served) if conditions else None
+        if line:
+            out["applied_line"] = line
+        call = _pick_day_call(served) if conditions else None
+        if call is not None:
+            out["next_call"] = call
+    if varied and isinstance(submission.get("variation"), dict):
+        variation = submission["variation"]
+        out["variation"] = variation
+        if variation.get("description"):
+            # A variation on another result's footing (round 3b item 20) says both: what varied, then what was
+            # copied.
+            said = f"A variation of {(variation.get('base') or {}).get('ref')}: {variation['description']}."
+            out["applied_line"] = (
+                f"{said} {out['applied_line']}" if out.get("applied_line") else said
+            )
+    if isinstance(defaults, dict) and isinstance(defaults.get("words"), str) and defaults["words"]:
+        out["applied_line"] = (
+            f"{out['applied_line']} {defaults['words']}"
+            if out.get("applied_line")
+            else defaults["words"]
+        )
+    return out
+
+
+def _level1_run_reads(client: Any, backtest_id: str, detail: dict) -> list[Any]:
+    """The two reads a finished run's own answer adds at level 1 (round 3b item 25, RW-45): its record (the
+    conditions in Keel's words, the pick day, the first trading day) and what was tried. Made beside the finished
+    run's other reads, so the answer waits for none of them in sequence. None while ``series`` is not listed."""
+    from ._backtest_view import SERIES_CAPABILITY, level1_on_for, run_read, tried_block
+
+    if not level1_on_for(SERIES_CAPABILITY):
+        return []
+    strategy_id, version = detail.get("strategy_id"), detail.get("sequence_number")
+    ref = f"{strategy_id}@{version}" if strategy_id and version is not None else strategy_id
+    return [
+        lambda: run_read(client, backtest_id, "record"),
+        lambda: tried_block(client, ref),
+    ]
+
+
+def _settings_reads(client: Any, detail: dict, varied: Any) -> list[Any]:
+    """L2-90 (audit A-19), lane C1's call of lane C3's helper: a finished run of a version carries that version's
+    settings, each address with its value and what it is (``_settings_view.settings_block``), so the next run's
+    ``set`` needs no read of the 35 to 47 KB strategy (W17). One read, beside the finished run's others, only with
+    level 1 on and Research served (the address list is a Research read).
+
+    F119 (open list L3-08): a variation's run carries its BASE version's settings (its run row names the base's
+    version, and every address a ``set`` takes is the base's), said as the base's, with what this run applied over
+    them in ``variation.applied``."""
+    from ._toolsets import level1_on, research_served
+
+    if not level1_on() or not research_served():
+        return []
+    from ._settings_view import settings_block
+    from .strategy_get import study_ref
+
+    subject = study_ref(detail.get("strategy_id"), detail.get("sequence_number"))
+    if subject is None:
+        return []
+    if not (varied or detail.get("variation")):
+        return [lambda: settings_block(client, subject)]
+    version = detail.get("sequence_number")
+
+    def base_settings():
+        block = settings_block(client, subject)
+        if block is not None:
+            block = {
+                **block,
+                "of": f"v{version}, this variation's base; the values this run applied over them are in "
+                "variation.applied",
+            }
+        return block
+
+    return [base_settings]
+
+
+def _attach_level1_run_facts(extra: dict[str, Any], record: Any, tried: Any) -> None:
+    """The run's conditions and coverage and the tried sentence, as summarize serves them; a read that failed is
+    named in ``level1_not_read``, never guessed."""
+    from ._backtest_view import conditions_block
+
+    conditions = conditions_block(record)
+    if conditions is not None:
+        extra["conditions"] = conditions
+    else:
+        extra["level1_not_read"] = ["conditions"]
+    if tried is not None:
+        extra["tried"] = tried
+
+
+def _view_variation(submission: Any, varied: dict[str, Any]) -> dict[str, Any]:
+    """``{"variation": …}`` for the view's detail when this run is a variation (round 3b item 3, RW-2): the run's
+    own variation fields, so its headline and config line name it as that variation, never as the base version.
+    Empty for every other run (off, the detail is today's)."""
+    variation = submission.get("variation") if isinstance(submission, dict) else None
+    if not varied or not isinstance(variation, dict):
+        return {}
+    ref = variation.get("ref")
+    if not isinstance(ref, str) or not ref:
+        # An answer that names only its base: the reference is that base with the settings applied.
+        base = variation.get("base") if isinstance(variation.get("base"), dict) else {}
+        ref = base.get("ref")
+    if not isinstance(ref, str) or not ref:
+        return {}
+    return {"variation": {"ref": ref, "description": variation.get("description")}}
+
+
+def _answered(extra: dict[str, Any]) -> dict[str, Any]:
+    """The run's answer as served: L2-26 (audit A-5) leaves out what restates another key or names an internal hash
+    while level 1 is on (:func:`_backtest_view.without_restatements`); off, ``extra`` itself. Read from the module at
+    call time, on every exit of the tool."""
+    from . import _backtest_view
+
+    return _backtest_view.without_restatements(extra)
+
+
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     strategy_id = args.get("strategy_id")
     # `start_date` stays None when the caller omitted it: the platform's
     # timeframe-aware floor decides (Q-1701). `end_date` still defaults to
     # today because "now" is not a platform fact the API computes.
     start_date = args.get("start_date")
-    end_date = args.get("end_date") or _default_end_date()
+    # A run "on the conditions of" another result copies its period, and "the same, to today" sets its own end:
+    # today's default end is then not sent, or the service would refuse the pair (RUN_INPUT_CONFLICT).
+    end_date = args.get("end_date") or (None if _copies_period(args) else _default_end_date())
 
     if not strategy_id:
         raise KeelError(
@@ -564,8 +1051,9 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     #
     #   * If explicit `commit_id` set → user pinned a version, skip check.
     #   * Hosted server → no caller filesystem, guard no-ops (spec 01 R2).
+    run_inputs, varied = _run_inputs(args)
     divergence_warning: str | None = None
-    if not _is_pinned(args):
+    if not _is_pinned(args) and not args.get("continue_of"):
         from ._sync_guard import write_through_guard
 
         push_result = write_through_guard(
@@ -592,10 +1080,9 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                 "new commit."
             )
 
-    body: dict[str, Any] = {
-        "strategy_id": strategy_id,
-        "end_date": end_date,
-    }
+    body: dict[str, Any] = {"strategy_id": strategy_id}
+    if end_date:
+        body["end_date"] = end_date
     if start_date:
         body["start_date"] = start_date
     if args.get("commit_id"):
@@ -608,9 +1095,25 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     if canonical_config is not None:
         body["backtest_config"] = canonical_config
 
+    body.update(run_inputs)
+    path = "/v1/backtests"
+    if varied:
+        # A run of a variation (lane A5): the named version with `set` applied for this run only, and its coins
+        # picked as of `pick_day`, on its own route. Today's submit fields ride along; `version`/`commit_id` name
+        # the base.
+        path = VARIATIONS_PATH
+        body = _variation_body(body, varied)
+
     client = ctx.get_client()
     try:
-        submission = client.post("/v1/backtests", json=body)
+        # One Idempotency-Key per call (L2-27, Q-6799): `POST /v1/backtests` answers a resend under it with the run
+        # it made, so an uncoded failure is resent once and a run is never made or charged twice. The variation
+        # route takes no key yet, so a failure there is never resent.
+        from ._idempotent import post_keyed
+
+        submission = post_keyed(
+            client, path, json=body, kind="backtest", resend=path != VARIATIONS_PATH
+        )
     except EntitlementError as e:
         # Quota wall (spec 03 R1): plan-limit 403s become the shared
         # handoff envelope — exact numbers from the API, the caller's own
@@ -674,7 +1177,34 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             )
         elif detail.get("code") == "VERSION_AND_COMMIT_ID":
             e.suggestion = "One of `version` or `commit_id`, not both."
+        elif detail.get("code") in (
+            "RUN_INPUT_USE_VARIATIONS",
+            "PICK_DAY_TOO_EARLY",
+            "VARIATION_RUN_UNCHANGED",
+            "VARIATION_RUN_COINS_MISSING",
+        ) and isinstance(detail.get("by"), dict):
+            # The run is a variation: the next call is the same tool with `set` / `pick_day`, filled in by
+            # keel-api (handoffs/R3-A.md §1). The groups that work stay a second way for a pick day. A pick day
+            # before the rule's earliest names the same call at that day (handoffs/R3b-E.md, RW-38). L2-29 (T9):
+            # a variation that changes nothing names the run of the version itself, and one whose coins drop a coin
+            # a step names its fix (lane B1's L2-12 and L2-14, handoffs/RL2-B1.md §4).
+            e.recovery_tool = detail["by"].get("tool") or "keel_backtest_run"
+            e.recovery_tool_args = dict(detail["by"].get("input") or {})
+        elif varied and isinstance(e, NotFoundError) and not detail.get("code"):
+            # An uncoded 404 on the variation route is a service without it (an older keel-api).
+            raise KeelError(
+                "This Keel service cannot run a variation yet (`set`, `pick_day`); nothing was run.",
+                error_code="usage_error",
+                exit_code=2,
+                suggestion="Re-call keel_backtest_run without `set` and `pick_day`.",
+            ) from e
         raise
+
+    # The echo (lane D1's rule): every run input sent must be one the service says it applied.
+    if run_inputs:
+        require_applied("keel_backtest_run", run_inputs, submission.get("applied"))
+    if varied:
+        require_applied("keel_backtest_run", varied, _variation_echo(submission, varied))
 
     backtest_id = submission.get("id") or submission.get("backtest_id")
     # The window the platform moved, if it did (Q-1842) — relayed, never inferred.
@@ -688,10 +1218,14 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
 
     hero_url = app_url_for("backtest", backtest_id, ctx)
     resource_uri = f"keel://backtest/{backtest_id}/results"
+    applied_fields = _applied_fields(submission, conditions=bool(run_inputs), varied=bool(varied))
+    # 3C-8 (level 1): a run that repeats a stored result of this version still runs (QD-86); the answer says so.
+    applied_fields.update(repeat_fields(submission))
+    # D-04 (Q-2439): an identical re-run answered from the stored run says so, for every account.
+    applied_fields.update(reused_fields(submission))
+    # 3C-27: a readiness read that fails says so, and that the run is complete, rather than dropping the fields.
     ownership_fields = (
-        ownership_envelope_fields(fetch_ownership_projection(ctx, strategy_id))
-        if not args.get("skip_readiness", False)
-        else {}
+        run_readiness_fields(ctx, strategy_id) if not args.get("skip_readiness", False) else {}
     )
 
     # Quota visibility (spec 04 R5 + mcp-conversion M1.1/M1.2). Two keys
@@ -745,9 +1279,14 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             # null, when nothing was pushed — the listed schema omits it.
             extra["auto_pushed_commit_id"] = args.get("commit_id")
         extra.update(ownership_fields)
+        extra.update(applied_fields)
         if remaining_quota:
             extra["remaining"] = remaining_quota
         extra.update(quota_fields)
+        # Q-8999 item 1: a sweep is mostly unwaited submits, so the study line rides this answer too.
+        study_line = _served_sweep_note(client, submission, backtest_id, strategy_id)
+        if study_line:
+            extra["sweep_note"] = study_line
         # A queued run still renders: one line that names the strategy,
         # the window and the fact that it was not finished when checked.
         _attach_view(
@@ -767,6 +1306,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                     if isinstance(submission.get("backtest_config"), dict)
                     else body.get("backtest_config")
                 ),
+                **_view_variation(submission, varied),
             },
             size=_view_size(args),
             hero_url=hero_url,
@@ -778,10 +1318,10 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             hero_url=hero_url,
             share_url=None,
             resource_uri=resource_uri,
-            extra=extra,
+            extra=_answered(extra),
         )
 
-    budget_s = _poll_budget_s(ctx)
+    budget_s = run_wait_s(ctx)
     final = _poll_until_terminal(client, backtest_id, budget_s=budget_s, progress=ctx.is_tty)
     final_status = (final.get("status") or "").lower()
     # The run's verdict, onto the request outcome slot ONLY (Q-1617 / Q-2293):
@@ -804,6 +1344,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         # is clamped to its grid era. `None` is honest when neither is known.
         "start_date": final.get("start_date") or start_date,
         "end_date": final.get("end_date") or end_date,
+        **_view_variation(submission, varied),
     }
     size = _view_size(args)
 
@@ -813,6 +1354,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         "strategy_id": strategy_id,
     }
     extra.update(ownership_fields)
+    extra.update(applied_fields)
     if remaining_quota:
         extra["remaining"] = remaining_quota
     extra.update(quota_fields)
@@ -827,6 +1369,9 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             f"Backtest still running after {int(budget_s)}s. "
             "Poll status_url or call `keel_backtest_summarize` once complete."
         )
+        study_line = _served_sweep_note(client, submission, backtest_id, strategy_id, final)
+        if study_line:
+            extra["sweep_note"] = study_line
         # No curve on a run that has not finished: there is nothing to
         # draw, and the fetch would cost a round trip per timeout.
         _attach_view(extra, view_detail, size=size, hero_url=hero_url, ctx=ctx, adjusted=adjusted)
@@ -835,7 +1380,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             hero_url=hero_url,
             share_url=None,
             resource_uri=resource_uri,
-            extra=extra,
+            extra=_answered(extra),
         )
 
     if final_status not in _SUCCESS_STATUSES:
@@ -843,23 +1388,47 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         # error message but return rather than raising so the agent sees
         # the structured envelope.
         extra["error_message"] = final.get("error_message")
-        extra["info"] = f"Backtest terminated with status={final_status}."
+        extra["info"] = (
+            TIMEOUT_INFO
+            if final_status == "timeout"
+            else f"Backtest terminated with status={final_status}."
+        )
         _attach_view(extra, view_detail, size=size, hero_url=hero_url, ctx=ctx, adjusted=adjusted)
         return OutcomeResult(
             run_id=backtest_id,
             hero_url=hero_url,
             share_url=None,
             resource_uri=resource_uri,
-            extra=extra,
+            extra=_answered(extra),
         )
 
     # Success — populate summary_metrics + tearsheet URL.
     extra["tearsheet_url"] = hero_url
+    # Q-8761 part 1: the fifth run of one strategy in 30 minutes is what one study runs; keel-api counts, this says.
+    study_line = _served_sweep_note(client, submission, backtest_id, strategy_id, final)
+    if study_line:
+        extra["sweep_note"] = study_line
     # The full worker metrics dict, verbatim (the docstring's promised
     # escape hatch): the canonical list above is ordering/labeling only,
     # so new stored keys are never silently dropped from the envelope.
     if final.get("metrics"):
-        extra["metrics_raw"] = final["metrics"]
+        from ._backtest_view import fee_share_block, unrepeated_metrics, without_store_path
+
+        # Level 1 (round 3b item 34, L2-26): no server store path or build id in the answer; and (L1-05, Q-10362) no
+        # member `summary_metrics` already says, so a stored metric is sent once.
+        extra["metrics_raw"] = unrepeated_metrics(
+            without_store_path(final["metrics"]), _extract_summary_metrics(final["metrics"])
+        )
+        # L2-25: what the fee share is a share of, beside the stored fields (level 1 only).
+        fee_share = fee_share_block(final["metrics"])
+        if fee_share is not None:
+            extra["fee_share"] = fee_share
+        # Round L2, L2-24 (T5): which way the stored carry figure went, in words (level 1 only).
+        from ._backtest_view import funding_words
+
+        carry_words = funding_words(final["metrics"])
+        if carry_words is not None:
+            extra["funding_words"] = carry_words
         # What the run has to SAY beside its numbers (Q-1716): the
         # non-result label and the per-asset hygiene notes. The card
         # reads `env.notes` on every backtest-shaped result, and only
@@ -896,18 +1465,25 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     prefetched: dict[str, Any] = {}
     line = None
     if is_success(view_detail):
-        (curve, reference), prefetched["config"], line = parallel_map(
-            lambda read: read(),
-            [
-                lambda: fetch_curve_and_reference(client, backtest_id),
-                lambda: run_config(client, view_detail),
-                # The one conditional `next` line (spec 02 §2.4 #1(a)): the
-                # compare hint when this run joins a set from the last hour.
-                lambda: backtest_next(client, view_detail, None, strategy_id=strategy_id),
-            ],
+        reads = [
+            lambda: fetch_curve_and_reference(client, backtest_id),
+            lambda: run_config(client, view_detail),
+            # The one conditional `next` line (spec 02 §2.4 #1(a)): the
+            # compare hint when this run joins a set from the last hour.
+            lambda: backtest_next(client, view_detail, None, strategy_id=strategy_id),
+        ]
+        level1_reads = _level1_run_reads(client, backtest_id, view_detail)
+        settings_reads = _settings_reads(client, view_detail, varied)
+        (curve, reference), prefetched["config"], line, *level1_answers = parallel_map(
+            lambda read: read(), [*reads, *level1_reads, *settings_reads]
         )
+        settings = level1_answers.pop() if settings_reads else None
         if curve:
             extra["curve"] = curve
+        if level1_reads:
+            _attach_level1_run_facts(extra, *level1_answers)
+        if settings is not None:
+            extra["settings"] = settings
 
     _attach_view(
         extra,
@@ -919,6 +1495,10 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         reference=reference,
         prefetched=prefetched,
     )
+    # Q-9169 (L3-33): a run that trades builder-dex markets says their fee is per market.
+    from ._backtest_view import note_builder_dex_fees
+
+    note_builder_dex_fees(extra)
 
     # When the compare hint fires, the headroom data rides too (spec 03
     # §2.3, R-7): the 201's ladder when the server sent one, else ONE
@@ -927,6 +1507,32 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         extra["next"] = line
         if "quota" not in extra:
             extra.update(_quota_envelope_fields(_headroom_blocks(client)))
+    # L2-21 (A-9; level 1): a finished run's P&L by source (the funding split), its volatility, the measure behind
+    # each number and its periods are one summarize away (3D-32, a1 w16-01). That read only adds, so it is offered in
+    # `more`: 3D-32 named it as the next call, and Opus follows a next call (audit F-1; a grid of 24 runs would read
+    # 24 summaries). A next call another rule set (3D-16's pick day) stays. Off: today's answer.
+    # L2-23 (T16): the tried count and the cost block hold a question a Check answers; its plan call rides `more` too.
+    if is_success(view_detail):
+        from ._backtest_view import SUMMARIZE_ADDS, add_more, check_more, more_entry
+
+        add_more(
+            extra,
+            more_entry("keel_backtest_summarize", {"backtest_id": backtest_id}, SUMMARIZE_ADDS),
+            check_more(
+                strategy_id,
+                view_detail.get("sequence_number"),
+                tried=extra.get("tried"),
+                # F119: the served variation (its `applied`), else the inputs that made it.
+                varied=(
+                    submission.get("variation")
+                    if isinstance(submission, dict)
+                    and isinstance(submission.get("variation"), dict)
+                    else None
+                )
+                or varied
+                or view_detail.get("variation"),
+            ),
+        )
 
     return OutcomeResult(
         run_id=backtest_id,
@@ -934,7 +1540,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         share_url=None,
         summary_metrics=_extract_summary_metrics(final.get("metrics")),
         resource_uri=resource_uri,
-        extra=extra,
+        extra=_answered(extra),
     )
 
 
@@ -1056,6 +1662,70 @@ INPUT_SCHEMA: dict[str, Any] = {
             ),
         },
         "present": present_param_schema(PRESENT_DEFAULT),
+        # Level 1 (tool spec T8, handoffs/B-5.md §3): published and sent only while the service lists the
+        # capability; the answer's `applied` is checked against what was sent. No word here is a listed-banned
+        # token: these descriptions are also the hosted connector's.
+        "conditions_of": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "description": (
+                "A completed backtest (btr_…) whose conditions this run copies: its period with its warm-up rule, "
+                "its pick day, its costs (fees, slippage, carry, delay) and its cash, each group as `groups` says. "
+                "The answer's `applied` says, group by group, what was copied, already the same, or defaulted. "
+                "Beside `set` or `pick_day` the variation runs on its period, costs and cash; its pick day "
+                "stays the variation's."
+            ),
+            "x-level1": RUN_CONDITIONS_CAPABILITY,
+        },
+        "groups": {
+            "type": "array",
+            "items": {"type": "string", "enum": list(CONDITION_GROUPS)},
+            "minItems": 1,
+            "uniqueItems": True,
+            "description": (
+                "With `conditions_of`: which groups to copy. Omitted: all four. A field this call also sets "
+                "(`start_date` with `period`, a cost in `config` with `frictions`) is refused, never picked."
+            ),
+            "x-level1": RUN_CONDITIONS_CAPABILITY,
+        },
+        "with_coins": {
+            "type": "boolean",
+            "description": (
+                "With `conditions_of`: that result's coin list becomes this run's coins, a variation of this "
+                "strategy. A service that cannot run it yet refuses with what it resolved."
+            ),
+            "x-level1": RUN_CONDITIONS_CAPABILITY,
+        },
+        "continue_of": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "description": (
+                "A completed backtest of this strategy (btr_…): the same run, to today. It copies every "
+                "condition, runs that run's version unless `version` names another, and keeps its first "
+                "position bar where the data allows; the answer says when it cannot."
+            ),
+            "x-level1": RUN_CONDITIONS_CAPABILITY,
+        },
+        # Level 1 (tool spec T9, T10, handoffs/A5.md): a run of a variation, on lane A5's route.
+        "set": {
+            "type": "object",
+            "description": (
+                "Settings for this run only, as {address: value} (`step[2].period`, `universe.top_n`, "
+                "`execution.rebalance`): the version that runs (`version`, else HEAD) with these applied, and "
+                "no version saved. The result is labelled as that version with those values."
+            ),
+            "x-level1": VARIATIONS_CAPABILITY,
+        },
+        "pick_day": {
+            "type": "string",
+            "description": (
+                "Pick the coin rule's coins as of this day (YYYY-MM-DD, as of 00:00 UTC) for this run only. "
+                "A day before the earliest the rule allows is refused, naming that day."
+            ),
+            "x-level1": VARIATIONS_CAPABILITY,
+        },
     },
 }
 
@@ -1075,6 +1745,8 @@ LISTED_INPUT_SCHEMA: dict[str, Any] = listed_schema(
         "version": (
             "Pins the version that runs: a sequence number, tag or commit id. Omitted: server HEAD."
         ),
+        # The default-fee clause by the listed name (Q-10985, lane FIXCI3).
+        "config": LISTED_CONFIG_DESCRIPTION,
         # No terminal on the hosted server: no progress line, no Ctrl-C.
         "wait": (
             "Block polling for completion, up to ~90s. On timeout the result still "
@@ -1084,9 +1756,22 @@ LISTED_INPUT_SCHEMA: dict[str, Any] = listed_schema(
 )
 
 
+#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
+#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_BACKTEST_RUN = (
+    "Submits a new backtest of a saved strategy's newest version unless `version` pins one (a finished run is"
+    " `keel_backtest_summarize`, a running one `keel_backtest_watch`). By default the window is the "
+    "platform default for the strategy's timeframe, to today UTC (`end_date` exclusive), with a "
+    "realistic cost model (starting capital, ~4.5 bps fees + ~4.5 bps slippage); the result names the"
+    " window, any start move, and the declarations and pipeline that ran. Returns `run_id`; with "
+    "`wait=true` also `summary_metrics` and a tearsheet link, or `status_url` on a timeout. Uses one "
+    "backtest (`keel_plan_usage`), none if an identical re-run returns the stored run."
+)
+
 BACKTEST_RUN = register(
     OutcomeTool(
         name="keel_backtest_run",
+        listed_level1_description=_LISTED_LEVEL1_BACKTEST_RUN,
         required_action="backtest.create",
         rate_tier="backtest",
         cli_path=("backtest", "run"),
@@ -1097,9 +1782,10 @@ BACKTEST_RUN = register(
         # context-architecture-design §1.1(1) (apply platform defaults
         # without asking unless the user asks or you have a stated reason).
         description=(
-            "Submit a NEW backtest run of a strategy — a finished run's result is "
-            "`keel_backtest_summarize`, a running one's wait `keel_backtest_watch`. Runs "
-            "server HEAD unless `version` pins one (a sequence number, tag or commit id). "
+            "Submit a NEW backtest run of a saved strategy's newest version unless "
+            "`version` pins one — a finished run's result is `keel_backtest_summarize`, "
+            "a running one's wait `keel_backtest_watch`. `version` is a sequence number, "
+            "tag or commit id. "
             "Defaults: the window is the platform's default for the strategy's "
             "timeframe (see `start_date`), to today UTC "
             "(`end_date` exclusive) — and a realistic cost model (starting capital, ~4.5 "
@@ -1108,7 +1794,8 @@ BACKTEST_RUN = register(
             "Returns `run_id`; with "
             "`wait=true` (the default) also "
             "`summary_metrics` and the tearsheet link, or `status_url` on a polling "
-            "timeout. " + BACKTEST_ALLOWANCE_CLAUSE + "\n"
+            "timeout. " + BACKTEST_ALLOWANCE_CLAUSE + " None is used if an identical re-run "
+            "returns the stored run.\n"
             "\n" + WARMUP_TEXT + "\n"
             "\n"
             "Write-through on the local server and the CLI (server HEAD is the source of "
@@ -1122,9 +1809,9 @@ BACKTEST_RUN = register(
         # text minus one surface fact — the hosted server is file-free, so the write-through paragraph (a
         # full-profile fact) is not a fact about the tool that reader holds.
         listed_description=(
-            "Submit a NEW backtest run of a strategy — a finished run's result is "
-            "`keel_backtest_summarize`, a running one's wait `keel_backtest_watch`. Runs "
-            "server HEAD unless `version` pins one. "
+            "Submit a NEW backtest run of a saved strategy's newest version unless "
+            "`version` pins one — a finished run's result is `keel_backtest_summarize`, "
+            "a running one's wait `keel_backtest_watch`. "
             "Defaults: the window is the platform's default for the strategy's "
             "timeframe, to today UTC "
             "(`end_date` exclusive) — and a realistic cost model (starting capital, ~4.5 "

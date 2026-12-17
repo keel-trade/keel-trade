@@ -7,23 +7,46 @@ trading. The Python package provides one `keel` CLI and one stdio MCP command.
 Both surfaces bind to the same outcome-tool registry.
 
 This file is the package README and agent instruction entry point. Keep it
-short, current, and operational. Do not add command inventories unless they are
-checked against the outcome registry.
+short, current, and operational. A command inventory is added here only once it
+is checked against the outcome registry.
 
 ## Choosing a Surface
 
 The default surface is the hosted remote MCP. This package is the other way
 to connect — the `keel` CLI and the local stdio MCP server (also shipped as the
 Claude Desktop `.mcpb` bundle) — for terminals, scripts, CI, and file-based
-workspaces. The hosted endpoint has no live-write tools at all; this package
-loads them only on an explicit `KEEL_TOOLSETS` opt-in (see Live Trading
-Safety). Running a strategy with real capital happens in the Keel web app.
+workspaces. This package also carries the `live-write` tools, which load only
+on an explicit `KEEL_TOOLSETS` opt-in (Current MCP Tools, below).
 
 <!-- agent-surface:begin -->
 <!-- GENERATED from shared/agent-surface.json + LISTED_PROFILE_TOOLS — edit there, then run
      python packages/keel-trade/keel-sdk/scripts/check_surface_routing.py --write -->
-- **Hosted endpoint (default)** — `https://mcp.usekeel.io/mcp`: one endpoint, a 33-tool research/backtest/read surface, nothing to install. Add Keel from its official listing in Claude (https://claude.ai/directory/connectors/keel) or ChatGPT (https://chatgpt.com/plugins/plugin_asdk_app_6abdbe58e6a481919a03773b4c124fe0); in Cursor, Windsurf or any remote-MCP client, paste the URL and sign in or sign up when prompted; Claude Code: `claude mcp add --transport http keel https://mcp.usekeel.io/mcp`; Codex: `codex mcp add keel --url https://mcp.usekeel.io/mcp`. The agent builds, tests and reads. When you want to run a strategy on your account, it hands it to the Keel app and you take it from there. Per-client steps: https://usekeel.io/agents
+- **Hosted endpoint (default)** — `https://mcp.usekeel.io/mcp`: one endpoint, a 35-tool research/backtest/read surface with simulated paper runs, nothing to install. Add Keel from its official listing in Claude (https://claude.ai/directory/connectors/keel) or ChatGPT (https://chatgpt.com/plugins/plugin_asdk_app_6abdbe58e6a481919a03773b4c124fe0); in Cursor, VS Code, goose, Zed or any remote-MCP client that supports Client ID Metadata Documents, paste the URL and sign in or sign up when prompted; Claude Code: `claude mcp add --transport http --scope user keel https://mcp.usekeel.io/mcp`; Codex: `codex mcp add keel --url https://mcp.usekeel.io/mcp`. Devin Desktop, OpenClaw, Gemini CLI, Cline and LibreChat run the local server with an API key instead (below). The agent builds, tests and reads. When you want to run a strategy on your account, it hands it to the Keel app and you take it from there. Per-client steps: https://usekeel.io/agents
 <!-- agent-surface:end -->
+
+<!-- agent-hosts:begin -->
+<!-- GENERATED from shared/agent-surface.json + LISTED_PROFILE_TOOLS — edit there, then run
+     python packages/keel-trade/keel-sdk/scripts/check_surface_routing.py --write -->
+
+Other agent hosts. Each has a guide of its own on https://usekeel.io/agents (for example https://usekeel.io/agents/hermes).
+
+Hosted URL with a browser sign-in: these hosts publish a Client ID Metadata Document of the kind Keel's sign-in accepts. None has been walked end to end against Keel yet.
+
+- **VS Code**: Add the server to ~/.copilot/mcp-config.json (Chat: Open Customizations → MCP Servers → Add Server writes the same entry), or open the install link: `{"mcpServers": {"keel": {"type": "http", "url": "https://mcp.usekeel.io/mcp"}}}`. VS Code asks you to sign in on first use.
+- **Hermes Agent**: `hermes mcp add keel --url https://mcp.usekeel.io/mcp --auth oauth` then `hermes mcp login keel`. Hermes opens your browser for the sign-in.
+- **goose**: Add the extension to ~/.config/goose/config.yaml, or in goose Desktop add a custom extension with the URL: `{extensions: {keel: {name: Keel, type: streamable_http, uri: "https://mcp.usekeel.io/mcp", enabled: true, timeout: 300}}}`. goose opens your browser for the sign-in on first use.
+- **Zed**: Add the server to Zed's settings.json, or use Settings → AI → MCP Servers → Add Server with the URL: `{"context_servers": {"keel": {"url": "https://mcp.usekeel.io/mcp"}}}`. Zed asks you to sign in on first use.
+- **Antigravity**: `agy mcp add -t http keel https://mcp.usekeel.io/mcp`. In agy, run /mcp, choose keel, then Authenticate.
+
+Local server with an API key: these hosts cannot finish the hosted sign-in, or run where no browser opens, so they launch `keel mcp serve` on their own machine with `KEEL_API_KEY` in its environment. The package needs Python 3.11 or newer. No browser is needed, so a server or a chat gateway works.
+
+- **Devin Desktop** (local server, API key): `pipx install keel-trade`, create a key at https://app.usekeel.io/settings?tab=api-keys, then add Keel to ~/.config/devin/mcp_config.json: `{"mcpServers": {"keel": {"command": "keel", "args": ["mcp", "serve"], "env": {"KEEL_API_KEY": "<your-api-key>"}}}}`.
+- **OpenClaw** (local server, API key): `pipx install keel-trade`, create a key at https://app.usekeel.io/settings?tab=api-keys, then add Keel to ~/.openclaw/openclaw.json: `{"mcp": {"servers": {"keel": {"command": "keel", "args": ["mcp", "serve"], "env": {"KEEL_API_KEY": "<your-api-key>"}, "requestTimeoutMs": 120000}}}}`.
+- **Gemini CLI** (local server, API key): `pipx install keel-trade`, create a key at https://app.usekeel.io/settings?tab=api-keys, then `gemini mcp add -s user -e KEEL_API_KEY=<your-api-key> keel keel mcp serve`.
+- **Cline** (local server, API key): `pipx install keel-trade`, create a key at https://app.usekeel.io/settings?tab=api-keys, then add Keel to cline_mcp_settings.json: `{"mcpServers": {"keel": {"command": "keel", "args": ["mcp", "serve"], "env": {"KEEL_API_KEY": "<your-api-key>"}, "disabled": false}}}`.
+- **LibreChat** (local server, API key): `pipx install keel-trade`, create a key at https://app.usekeel.io/settings?tab=api-keys and set KEEL_API_KEY to it where the host reads its environment, then add Keel to librechat.yaml: `{mcpServers: {keel: {command: keel, args: [mcp, serve], env: {KEEL_API_KEY: "${KEEL_API_KEY}"}, timeout: 120000, serverInstructions: true}}}`.
+
+<!-- agent-hosts:end -->
 
 <!-- surface-routing:begin -->
 <!-- GENERATED from shared/surface-routing.json — edit there, then run
@@ -33,7 +56,7 @@ Safety). Running a strategy with real capital happens in the Keel web app.
 | Using Claude/ChatGPT on web or phone | Official listing in Claude or ChatGPT (one click), or paste the hosted URL | CLI + local MCP |
 | Working in Claude Code / Cursor / terminal | Hosted endpoint — one command, or paste the URL | CLI + local MCP |
 | Running a strategy from the Keel app | Keel web app (connect an account, review sizing, start it there) | reads on every surface |
-| Trying a strategy forward without a connected exchange account | Paper run (simulated) — Keel web app, or `keel paper` on the CLI | in-app chat, local MCP |
+| Trying a strategy forward without a connected exchange account | Paper run (simulated) — Keel web app, or `keel paper` on the CLI | hosted endpoint, in-app chat, local MCP |
 | Building your own agent/scripts | SDK + API key | CLI |
 | Just browsing/running strategies | Web app + library | hosted endpoint |
 <!-- surface-routing:end -->
@@ -42,7 +65,7 @@ Safety). Running a strategy with real capital happens in the Keel web app.
 
 ```bash
 pipx install keel-trade
-claude mcp add keel -- keel mcp serve
+claude mcp add --scope user keel -- keel mcp serve
 ```
 
 `uv tool install keel-trade` also works. Agent hosts launch the MCP command as
@@ -59,18 +82,25 @@ When an agent starts with Keel:
 1. Call `keel_account_status`.
 2. If `authenticated` is false, call `keel_auth_login`.
 3. Read `workflow_routes` from `keel_account_status` before choosing lower-level tools.
-4. For strategy creation or substantial edits, load the `strategy-creation`
-   prompt before composing source.
-5. Search components with `keel_components_search`.
-6. Fetch exact component schemas with `keel_components_get_many`.
-7. Compose or validate DSL with `keel_strategy_compose`.
-8. Run evidence with `keel_backtest_run`.
-9. If the run is still active, watch it with `keel_backtest_watch`.
-10. Summarize evidence with `keel_backtest_summarize`.
-11. Share only when the user explicitly asks, via `keel_share_create`.
+4. With no strategy idea given, the fastest first result is a Keel Library
+   entry: `keel_library_list` (its `sort` and `limit` give a short list),
+   `keel_library_fork` with the chosen slug, then `keel_backtest_run` on the
+   new strategy, a finished backtest in three calls. Keel's first prompt
+   ("Use Keel to pick a strategy from its library, backtest it on the top 10
+   Hyperliquid perps, and walk me through the result.") asks for exactly this.
+5. For a strategy idea the person describes, or substantial edits, load the
+   `strategy-creation` prompt before composing source.
+6. Search components with `keel_components_search`.
+7. Fetch exact component schemas with `keel_components_get_many`.
+8. Compose or validate DSL with `keel_strategy_compose`.
+9. Run evidence with `keel_backtest_run`.
+10. If the run is still active, watch it with `keel_backtest_watch`.
+11. Summarize evidence with `keel_backtest_summarize`.
+12. `keel_share_create` publishes a strategy or a backtest at a public
+    usekeel.io/share page, with or without its source.
 
-Do not invent Keel commands. If unsure, call `keel_help`, inspect `tools/list`,
-or run `keel --help`.
+Every Keel command is in `keel --help`, every tool in `tools/list`, and
+`keel_help` answers how each works.
 
 ## Authentication
 
@@ -109,6 +139,22 @@ keel auth login --scope live
 
 Use prompts for workflow, resources for context, tools for actions, and URLs for
 human handoff.
+
+From the Keel Library (a first result with no idea of your own):
+
+```text
+keel_library_list(sort="sharpe", limit=5)
+keel_library_fork(slug="funding-carry")
+keel_backtest_run(strategy_id="str_...")
+```
+
+```bash
+keel library list --sort sharpe --limit 5 --format json
+keel library fork funding-carry --format json
+keel backtest run str_abc123 --format json
+```
+
+From a strategy idea:
 
 ```text
 strategy-creation prompt
@@ -243,6 +289,11 @@ Research and backtest:
 - `keel_screener_run` (run a screen now)
 - `keel_screener_view_set` (change a screen's saved view: show, colour, conditions)
 
+Paper, simulated (no real orders, no real capital; on the hosted endpoint too):
+
+- `keel_paper_deploy`
+- `keel_paper_control`
+
 Sharing:
 
 - `keel_share_create`
@@ -264,12 +315,11 @@ Live write, loaded only when `KEEL_TOOLSETS` includes `live-write`:
 - `keel_live_control`
 - `keel_live_update`
 
-Default MCP toolsets are `always,read-only,backtest,share,live-read`. Opt into
-live write tools only when the user is explicitly working on live deployment or
-control:
+Default MCP toolsets are `always,read-only,backtest,share,live-read,paper`.
+This value adds the live write tools to them:
 
 ```bash
-export KEEL_TOOLSETS=read-only,backtest,share,live-read,live-write
+export KEEL_TOOLSETS=always,read-only,backtest,share,live-read,paper,live-write
 ```
 
 `KEEL_TOOLSETS=live` remains a deprecated compatibility alias for
@@ -280,18 +330,14 @@ export KEEL_TOOLSETS=read-only,backtest,share,live-read,live-write
 These prompts are bundled as MCP prompts under the `keel-skill` tag and are also
 used as workflow guidance in other Keel agent contexts:
 
-- `strategy-creation`
-- `strategy-fork-and-iterate`
-- `backtest-and-analyze`
-- `overfit-check`
-- `deploy-and-monitor`
-- `portfolio-review`
-- `component-discovery`
-- `recover-from-error`
+- `strategy-creation`: before a first `keel_strategy_compose` call in a session.
+- `screen-creation`: before writing a screen, a ranking of coins now.
+- `backtest-and-analyze`: before interpreting backtest results.
+- `deploy-and-monitor`: when a backtested strategy is to run on the person's
+  account, and for its first monitoring reads.
 
-Use `strategy-creation` before a first `keel_strategy_compose` call in a session.
-Use `backtest-and-analyze` before interpreting backtest results. Use
-`recover-from-error` when a tool repeatedly fails.
+Also bundled: `strategy-fork-and-iterate`, `overfit-check`, `portfolio-review`,
+`component-discovery` and `recover-from-error`.
 
 ## MCP Resources
 
@@ -312,48 +358,27 @@ calls:
 Local server only (stdio MCP / `.mcpb`; not on the hosted endpoint, where the
 server's filesystem is not yours):
 
-- `keel://context/user` — `~/.keel/context.md`
+- `keel://context/user` — `context.md` in the Keel config dir (`$KEEL_CONFIG_DIR`, else `~/.keel`)
 - `keel://context/project` — `keel.md` or the `## Keel` block of `CLAUDE.md`
   in the server's working directory
 
-## Live Trading Safety
+## Monitoring and Arming
 
-Live trading is opt-in and should be treated as a release gate, not a normal
-research action. Going live is a human action in the Keel web app.
+`keel_live_monitor` returns a `freshness` block: `view="positions"` is an
+on-demand Hyperliquid snapshot, while the portfolio and history views come from
+Keel's recorded history and can lag the dashboard stream.
 
-Required posture:
-
-1. Do not deploy unless the user explicitly asks.
-2. Load `deploy-and-monitor`.
-3. Call `keel_live_deploy(strategy_id=...)`. It places no orders and picks no
-   account: it returns `code=handoff_required` with an `action_url` into the
-   web deploy flow, where the human selects or connects the account, reviews
-   the server-computed sizing, accepts the risk, and goes live. Relay the
-   `action_url` in prose; do not try to deploy in the terminal.
-4. To check on the handoff, call it again with `intent_token` (the handoff's
-   `resume.token`) and `preview=true`: a pure status poll returning
-   `pending`, `completed` (with the `deployment_id`) or `expired`.
-5. Monitor immediately with `keel_live_monitor`.
-
-`keel_live_monitor` returns a `freshness` block. Read it before summarizing
-live data: `view="positions"` is an on-demand Hyperliquid snapshot, while
-portfolio/history views come from Keel backend records and can lag the live
-dashboard stream.
-
-CLI arming is local-machine authorization:
+Acting on a running strategy's real positions (`keel_live_control`: pause,
+resume, stop, trigger) is the person's call, and this machine must be armed for
+it:
 
 ```bash
 keel arm live set --account acct_...
 ```
 
-Local arming is not a sizing or risk cap. It means this machine is allowed to
-perform live actions for that account until expiry.
-
-`keel_live_control` (pause, resume, stop, trigger) requires local arming. The
-`preview=true` -> `confirmation_token` -> `preview=false` sequence belongs only
-to the `direct=true` operator escape hatch, which is inert unless the operator
-sets `KEEL_ALLOW_DIRECT_DEPLOY` and is refused on any hosted surface; that path
-also needs live OAuth scope and local arming. It is not the way to go live.
+Arming is a local authorization for one account until it expires, not a sizing
+or risk cap. The `live-write` tools carry their other arguments, states and
+prerequisites in their own descriptions.
 
 ## CLI Contract
 
@@ -371,9 +396,11 @@ Agent mode is enabled by `KEEL_AGENT_MODE=true`, common agent environment
 variables, or non-TTY stdout. `KEEL_AGENT_MODE=false` forces human defaults and
 is the script/CI opt-out.
 
-Destructive CLI commands require `--yes` in agent mode. Agents should add it
-only after the user has confirmed the action. If omitted, the CLI returns a
-structured `cli_confirmation_required` error explaining what to ask the user.
+Destructive CLI commands, and `keel share create` (its page is public), take
+`--yes` in agent mode; without it the CLI returns a structured
+`cli_confirmation_required` error naming the tool and the same command with
+`--yes`. Of them, `keel live control` acts on a running strategy's real
+positions, the person's call (Monitoring and Arming, above).
 
 ## Current CLI Shape
 
@@ -422,14 +449,11 @@ keel arm status
 keel arm disarm
 ```
 
-## What Not To Do
+## Current Shapes
 
-- Do not use the removed meta-tool pattern from older docs. Current MCP tools
-  are direct `keel_*` tools.
-- Do not use old commands that are absent from `keel --help` and the current CLI
-  shape above.
-- Do not claim backtest results without a `keel_backtest_run` result or
-  `keel_backtest_summarize` evidence.
-- Do not create public share links unless the user asks.
-- Do not live deploy, pause, resume, stop, or trigger without explicit user
-  confirmation.
+- Current MCP tools are direct `keel_*` tools; the meta-tool pattern of older
+  docs was removed.
+- The current commands are the ones `keel --help` lists, in the CLI shape above;
+  an older command it does not list is gone.
+- A backtest result is what a `keel_backtest_run` result or
+  `keel_backtest_summarize` evidence says.

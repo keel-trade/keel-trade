@@ -115,6 +115,18 @@ const PROBE = () => {
     linkVisible: vis(row),
     linkLabel: link ? link.textContent : null,
     planLinks: document.querySelectorAll(".plan-limit a").length,
+    // Q-10722: the equity chart's axis labels, each with where it sits (the
+    // time axis's share the chart's bottom line).
+    axis: Array.from(document.querySelectorAll(".spark .axis text")).map(
+      (t) => ({
+        x: Number(t.getAttribute("x")),
+        y: Number(t.getAttribute("y")),
+        t: t.textContent,
+      }),
+    ),
+    tileValues: Array.from(document.querySelectorAll(".stat")).map((n) =>
+      (n.textContent || "").trim(),
+    ),
   };
 };
 

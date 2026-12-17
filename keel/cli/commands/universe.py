@@ -1,14 +1,52 @@
-"""Universe management commands — 5 local + 3 remote tools."""
+"""Universe management commands — 5 local + 4 remote tools."""
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
 import click
 
+from keel.tools.outcomes._cli_adapter import HandWrittenCardGroup
+
 from keel.cli.main import _get_format
+from keel.errors import KeelError
 from keel.output import emit, emit_error
+from pipeline_engine.dsl.spec import ASSET_CLASSES, UNIVERSE_TAGS
+from pipeline_engine.universe_picks_switch import universe_picks_enabled
+
+
+#: The five pick options parse either way (keel-api refuses them while KEEL_UNIVERSE_PICKS is off),
+#: but they are listed in help, and so in the generated tool reference, only while the switch is on:
+#: with it off the CLI's surface is main's (golive review B, finding 8c).
+_PICKS_HIDDEN = not universe_picks_enabled()
+
+
+#: The class vocabulary (hip3-markets S01 §5.2), read from the vendored DSL so
+#: the choice cannot drift from the validator's (S06 SG5).
+_ASSET_CLASS_CHOICE = click.Choice(list(ASSET_CLASSES))
+#: The tag vocabulary (universe-picks design §5), the same way.
+_TAG_CHOICE = click.Choice(list(UNIVERSE_TAGS))
+
+
+#: A saved strategy's id (3C-42): `keel universe get str_…` looked for a file of that name and said only "File not
+#: found", naming no read for a saved strategy's markets (W08-opus).
+_STRATEGY_ID = re.compile(r"str_[A-Za-z0-9]+")
+
+
+def _saved_strategy_refusal(strategy_id: str) -> KeelError:
+    """The answer to a strategy id where a file is read: these commands read and edit a local file; a saved
+    strategy's markets are its source's ``Universe(...)``, which ``keel strategy get`` reads."""
+    err = KeelError(
+        f"keel universe reads and edits a local strategy file; {strategy_id} is a saved strategy, not a file: "
+        f"keel strategy get {strategy_id} reads its markets (its Universe declaration).",
+        error_code="usage_error",
+        exit_code=2,
+        suggestion=f"Run keel strategy get {strategy_id}.",
+    )
+    err.next_call = {"tool": "keel_strategy_get", "args": {"strategy_id": strategy_id}}
+    return err
 
 
 def _read_source(file_arg: str) -> str:
@@ -16,6 +54,8 @@ def _read_source(file_arg: str) -> str:
     if file_arg != "-":
         p = Path(file_arg)
         if not p.exists():
+            if _STRATEGY_ID.fullmatch(file_arg):
+                raise _saved_strategy_refusal(file_arg)
             raise click.BadParameter(f"File not found: {file_arg}")
         return p.read_text()
 
@@ -31,6 +71,16 @@ def _read_source(file_arg: str) -> str:
         return read_local_source(ws.strategy_id)
 
     raise click.UsageError("No file, stdin, or workspace strategy found.")
+
+
+def _pick_count_line(row: dict) -> str:
+    """One pick's count as a line: "stocks: 10 of 84 with 180d listed (107 listed)"."""
+    classes = " + ".join(str(c) for c in row.get("classes") or [])
+    taken, pool, after = row.get("taken"), row.get("pool"), row.get("after_history_floor")
+    floor = row.get("min_history")
+    if floor and after is not None and after != pool:
+        return f"{classes}: {taken} of {after} with {floor} listed ({pool} listed)"
+    return f"{classes}: {taken} of {pool}"
 
 
 def _write_back_if_workspace(file_arg: str, new_source: str) -> bool:
@@ -56,7 +106,7 @@ def _write_back_if_workspace(file_arg: str, new_source: str) -> bool:
     return False
 
 
-@click.group()
+@click.group(cls=HandWrittenCardGroup)
 def universe() -> None:
     """Manage strategy universe (asset selection)."""
 
@@ -86,6 +136,60 @@ def universe() -> None:
     ),
 )
 @click.option(
+    "--asset-classes",
+    "asset_classes",
+    multiple=True,
+    type=_ASSET_CLASS_CHOICE,
+    help=(
+        "Asset classes the top_volume ranking draws from: "
+        + ", ".join(ASSET_CLASSES)
+        + ". Repeat for a mix; pass crypto alone to clear; omitted, an existing universe "
+        "keeps its classes and a new one is crypto."
+    ),
+)
+@click.option(
+    "--picks",
+    "picks",
+    default=None,
+    help=(
+        "Two or more picks as JSON, each with its classes and one size, for a count per class: "
+        '\'[{"classes": ["crypto"], "top_n": 50}, {"classes": ["stocks"], "top_n": 10}]\'. '
+        "Not beside --asset-classes, --top-n, --top-fraction, --all or --min-history."
+    ),
+    hidden=_PICKS_HIDDEN,
+)
+@click.option(
+    "--all",
+    "all_",
+    is_flag=True,
+    default=False,
+    help="Every market of --asset-classes (all stocks). A word, never a large --top-n.",
+    hidden=_PICKS_HIDDEN,
+)
+@click.option(
+    "--top-fraction",
+    "top_fraction",
+    type=float,
+    default=None,
+    help="The share of --asset-classes to keep by volume: 0.5 is the top half.",
+    hidden=_PICKS_HIDDEN,
+)
+@click.option(
+    "--min-history",
+    "min_history",
+    default=None,
+    help='Keep only markets listed at least this long, as days ("180d").',
+    hidden=_PICKS_HIDDEN,
+)
+@click.option(
+    "--exclude-tags",
+    "exclude_tags",
+    multiple=True,
+    type=_TAG_CHOICE,
+    help="Kinds of market to leave out: " + ", ".join(UNIVERSE_TAGS) + ". Repeat for several.",
+    hidden=_PICKS_HIDDEN,
+)
+@click.option(
     "--no-resolve",
     "no_resolve",
     is_flag=True,
@@ -108,15 +212,36 @@ def set_universe(
     inclusions: tuple[str, ...],
     lookback: str | None,
     volume_quartiles: tuple[str, ...],
+    asset_classes: tuple[str, ...],
+    picks: str | None,
+    all_: bool,
+    top_fraction: float | None,
+    min_history: str | None,
+    exclude_tags: tuple[str, ...],
     no_resolve: bool,
 ) -> None:
     """Set or replace universe criteria on a strategy, and resolve it."""
+    import json
+
     from keel.errors import KeelError
     from keel.tools.local import universe_set
 
     try:
         source = _read_source(file)
         kwargs: dict = {"source": source, "mode": mode, "market": market}
+        if picks is not None:
+            try:
+                kwargs["picks"] = json.loads(picks)
+            except ValueError as exc:
+                raise click.BadParameter(f"--picks must be a JSON list: {exc}") from exc
+        if all_:
+            kwargs["all"] = True
+        if top_fraction is not None:
+            kwargs["top_fraction"] = top_fraction
+        if min_history:
+            kwargs["min_history"] = min_history
+        if exclude_tags:
+            kwargs["exclude_tags"] = list(exclude_tags)
         if symbols:
             kwargs["symbols"] = list(symbols)
         if categories:
@@ -131,6 +256,8 @@ def set_universe(
             kwargs["lookback"] = lookback
         if volume_quartiles:
             kwargs["volume_quartiles"] = list(volume_quartiles)
+        if asset_classes:
+            kwargs["asset_classes"] = list(asset_classes)
         if no_resolve:
             kwargs["resolve"] = False
         result = universe_set(**kwargs)
@@ -423,12 +550,20 @@ def resolve(
             err=True,
         )
 
+    # universe-picks design §4.5: the label, the class split and the per-pick
+    # counts the server reported, so the CLI says what the app and the chat say.
+    counts = {
+        key: result[key]
+        for key in ("label", "class_counts", "pick_counts")
+        if result.get(key) is not None
+    }
     if wrote_back:
         payload = {
             "resolved_count": result["count"],
             "resolved_at": result["resolved_at"],
             "wrote_back": True,
             "reformatted": reformatted,
+            **counts,
         }
         if result.get("warnings"):
             payload["warnings"] = result["warnings"]
@@ -436,7 +571,15 @@ def resolve(
             payload["top_n_written_down"] = written_down
         emit(payload, _get_format(ctx))
     else:
-        # Piped input → print updated source to stdout
+        # Piped input → print updated source to stdout; the counts go to
+        # stderr so the source stays pipeable.
+        if counts.get("label"):
+            click.echo(f"universe: {counts['label']}", err=True)
+        if counts.get("class_counts"):
+            split = ", ".join(f"{cls} {n}" for cls, n in counts["class_counts"].items())
+            click.echo(f"classes: {split}", err=True)
+        for row in counts.get("pick_counts") or []:
+            click.echo(f"pick: {_pick_count_line(row)}", err=True)
         click.echo(new_source)
 
 
@@ -455,9 +598,32 @@ def categories(ctx: click.Context) -> None:
 
 
 @universe.command()
-@click.option("--market", default="perp", help="Market (perp only — Keel trades Hyperliquid perps)")
+@click.option(
+    "--market",
+    default="perp",
+    help="Market: perp, Hyperliquid perpetuals (the only value).",
+)
+@click.option(
+    "--asset-classes",
+    "asset_classes",
+    multiple=True,
+    type=_ASSET_CLASS_CHOICE,
+    help="Classes to list; repeat for several. Omitted: crypto.",
+)
+@click.option(
+    "--include-unclassified",
+    "include_unclassified",
+    is_flag=True,
+    default=False,
+    help="Also list markets that have no class (selectable by name only).",
+)
 @click.pass_context
-def instruments(ctx: click.Context, market: str) -> None:
+def instruments(
+    ctx: click.Context,
+    market: str,
+    asset_classes: tuple[str, ...],
+    include_unclassified: bool,
+) -> None:
     """List available instruments (remote)."""
     from keel.errors import KeelError
     from keel.tools.local import require_supported_market
@@ -466,7 +632,28 @@ def instruments(ctx: click.Context, market: str) -> None:
         # Q-2416: the same sentence and exit 7 the validator gives, and no
         # HTTP call for a market Keel does not trade.
         require_supported_market(market)
-        result = _client().get("/v1/universe/instruments", market=market)
+        # hip3-markets S01 §5.10's query parameters, sent only when given, so
+        # a plain listing is the request it always was.
+        params: dict = {"market": market}
+        if asset_classes:
+            params["asset_classes"] = ",".join(asset_classes)
+        if include_unclassified:
+            params["include_unclassified"] = "true"
+        result = _client().get("/v1/universe/instruments", **params)
+        emit(result, _get_format(ctx))
+    except KeelError as e:
+        emit_error(e, _get_format(ctx))
+        ctx.exit(e.exit_code)
+
+
+@universe.command()
+@click.pass_context
+def classes(ctx: click.Context) -> None:
+    """List the asset classes and how many live markets each has (remote)."""
+    from keel.errors import KeelError
+
+    try:
+        result = _client().get("/v1/universe/classes")
         emit(result, _get_format(ctx))
     except KeelError as e:
         emit_error(e, _get_format(ctx))

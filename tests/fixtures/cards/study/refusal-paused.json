@@ -1,27 +1,36 @@
 {
   "_meta": {
-    "keel/card": {},
+    "keel/card": {
+      "level1": true
+    },
     "ui": {
       "resourceUri": "ui://keel/cards/study.html"
     }
   },
   "content": [
     {
-      "text": "Research isn't available yet.\nView in Keel: https://staging-app.tailf4d598.ts.net/research/stu_000014\n\n{\"code\": \"RESEARCH_PAUSED\", \"message\": \"Research isn't available yet.\", \"what_was_expected\": \"Nothing in this call can change it: Research isn't available on Keel yet.\", \"example\": {}, \"suggested_next_action\": {\"tool\": null, \"args\": {}}, \"detail\": {\"code\": \"RESEARCH_PAUSED\", \"links\": {\"app\": \"https://staging-app.tailf4d598.ts.net/research/stu_000014\"}}, \"exit_code\": 3, \"retryable\": false}",
+      "text": "Research isn't available yet.\nView in Keel: https://app.usekeel.io/research/stu_000014\n\n{\"code\": \"RESEARCH_PAUSED\", \"message\": \"Research isn't available yet.\", \"what_was_expected\": \"Nothing in this call can change it: Research isn't available on Keel yet.\", \"example\": {}, \"suggested_next_action\": {\"tool\": null, \"args\": {}}, \"detail\": {\"code\": \"RESEARCH_PAUSED\", \"links\": {\"app\": \"https://app.usekeel.io/research/stu_000014\"}}, \"exit_code\": 3, \"retryable\": false, \"cause\": \"not_supported_yet\", \"refused\": {\"tool\": \"keel_research_get\"}, \"allowed\": null, \"next_call\": null}",
       "type": "text"
     }
   ],
   "structuredContent": {
+    "allowed": null,
+    "cause": "not_supported_yet",
     "code": "RESEARCH_PAUSED",
     "detail": {
+      "card_words": "This isn't available on this account or service yet.",
       "code": "RESEARCH_PAUSED",
       "links": {
-        "app": "https://staging-app.tailf4d598.ts.net/research/stu_000014"
+        "app": "https://app.usekeel.io/research/stu_000014"
       }
     },
     "example": {},
     "exit_code": 3,
     "message": "Research isn't available yet.",
+    "next_call": null,
+    "refused": {
+      "tool": "keel_research_get"
+    },
     "retryable": false,
     "suggested_next_action": {
       "args": {},

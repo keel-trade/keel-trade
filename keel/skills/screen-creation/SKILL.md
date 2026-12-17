@@ -36,9 +36,40 @@ references:
   - step: 3
     topic: "rule:<CODE>"
     why: "the lesson behind any validation issue code the dry run returns"
+level1:
+  description: >
+    Build a Keel screen: a table of coins ranked now on a measure (funding,
+    returns, open interest, an indicator), the values it stores and the view
+    that shows them. Use when someone asks which coins are highest or lowest on
+    something right now ("which coins are paying the most funding, and is that
+    unusual for them?", "top movers this week", "who is paying for the losing
+    side"), wants a list of coins to look at again tomorrow, or asks to filter,
+    sort, label or retitle a screen. Not for a strategy that trades
+    (strategy-creation) or for what a saved strategy holds today.
+  references:
+    - step: 0
+      topic: screener
+      why: "what a screen is, roles and units, refreshing a saved screen, the plan limits"
+    - step: 0
+      topic: screen_recipes
+      why: "request to outputs, pipeline and view, for every shipped template and preset"
+    - step: 0
+      topic: view_language
+      why: "Columns, Page, Lines / River / Scatter / Table, Rule, TopN and controls"
+    - step: 0
+      topic: composition_patterns
+      why: "a percentage change before a rank, a flat N-day mean, other compositions"
+    - step: 0
+      topic: data_loading
+      why: "loader and clock shapes: carry, own-clock smoothing, two clocks"
+    - step: 0
+      topic: "rule:<CODE>"
+      why: "the lesson behind a validation issue code the dry run returns"
 ---
 
 # Method
+
+<!-- level1: off -->
 
 A screen is a pipeline file with `Outputs(slots=[...])` in place of
 `Execution(...)`. It computes one to three outputs per coin; the view decides
@@ -70,8 +101,8 @@ search each concept with `keel_components_search`, then one
 - `Outputs(slots=["a", "b"])`: one to three names; each written by
   `Store("a")` at the end of its branch. No sizer, no weights.
 - Store raw, readable values by default: `ROC(period=7)` is a % change,
-  funding through `Scale(by=8760, unit="rate_per_year")` is % a year. Add a
-  cross-sectional step only when the user asks to rank or compare across
+  funding through `Scale(by=8760, unit="rate_per_year")` is % a year. A
+  cross-sectional step answers a question that ranks or compares across
   coins. `CrossSectionalZScore` is a rank-normal score
   (z = Φ⁻¹(rank/(N+1)), about ±1.85 at 30 coins), so its `Column` label
   names the value then the scale, e.g.
@@ -112,8 +143,9 @@ version.
 
 # Decision points
 
-- Ask one question only when the request names no measure at all; a missing
-  clock or universe takes the default, stated in the reply.
+- A request that names no measure at all leaves the measure open, and only the
+  person has it; a missing clock or universe takes the default, stated in the
+  reply.
 - Every new screen gives viewers controls: the window, and, when the view
   filters, a threshold control on that value (how many lines are highlighted
   is the viewer's own Show choice in the toolbar, never a `highlight_top_n`
@@ -129,11 +161,12 @@ version.
   Save or run with it, without asking first, and say in one line what was
   kept (the result's `plan_narrowed` words) and which plans screen every
   coin (the names the refusal gives). When the user named the coins, name
-  the ones left out and offer to swap any back in.
-- Don't split the screen into several runs to get past the limit, and don't
-  run the coins left out as further screens. Say the limit once.
-- At the saved-screen limit, offer running it without saving, or replacing
-  one of theirs; never delete one unasked.
+  the ones left out; any of them swaps back in for one kept.
+- A screen split into several runs to get past the limit, or the coins left
+  out run as further screens, goes around the plan; the limit is one line of
+  the answer.
+- At the saved-screen limit, it still runs without saving; saving it means
+  replacing one of theirs, a delete.
 - A screen run uses a backtest from the plan's allowance. The backtest wall
   says so, with what keeps working (saved screens keep refreshing without
   using any); nothing else repeats it.
@@ -158,3 +191,72 @@ version.
 3. "Who's paying for the losing side right now?"
 4. "Change it to hourly."
 5. "Only show the ones above 5%."
+   <!-- /level1 -->
+   <!-- level1: on -->
+
+## Gotchas
+
+- **Outputs, then the view.** A screen stores one to three values per coin,
+  each ending in `Store("name")`, with no sizer and no weights. A threshold,
+  filter, sort, colour, title or top-N over a stored value is the view, never a
+  second output: "coins with negative X" is one output, X, and
+  `Rule(Raw("x") < 0.0)`.
+- **Clock and coins.** The person's clock, else `1h` for flow data (funding,
+  open interest) and `1d` for price signals. A new screen covers
+  `Universe(mode="top_volume", top_n=30, market="perp")`; coins they named are
+  `mode="manual"`. Say the defaults taken.
+- **Readable values.** `ROC(period=7)` is a % change. Funding is a rate per
+  hour, so `Scale(by=8760, unit="rate_per_year")` makes it a rate a year. A rank
+  across coins replaces each coin's value with its place among the others;
+  `CrossSectionalZScore` is a rank-normal score
+  whose label names the value then the scale,
+  `Column("Funding · rank across coins (σ scale)", unit="score")`. Rank a change
+  or a ratio, never raw open interest or volume.
+- **"Unusual for them"** sets each coin against its own past (now against its
+  N-day mean), not against the other coins: `screen_recipes` has "Funding right
+  now vs its 7-day average".
+- **A signal** is the same file with every output's role declared,
+  `Outputs(slots=["carry"], roles={"carry": "signal"})`, and no view saved;
+  `keel_screener_run` shows its values now.
+- **A recipe is a start.** Its top-and-bottom filter shows the extremes and
+  hides the rest; keep it only when the extremes are what was asked.
+- **Run before the view.** A saved screen has no values until
+  `keel_screener_run` runs it. A re-sort, or a rank by another output, is
+  `keel_screener_view` with `run_id`, `ranked_by` and `order`, which runs
+  nothing. A run with no dates covers 120 days plus warm-up; read its data
+  notes.
+- **Label it.** A kept screen gets `Page(title=..., about=...)` and one
+  `Column("Label", unit=...)` per output through `keel_screener_view_set`,
+  starting from `keel_screener_view(include_view_source=true)`; an unlabelled
+  output shows its slot name. Viewers get a threshold control on the value a
+  filter reads:
+  `Rule(Raw("x") < Control("below", 0.0, range=(-1, 0.5), label="Below"))`.
+
+<!-- profile: listed -->
+
+A saved screen is a snapshot until its refresh is switched on in the Keel app;
+never say it updates by itself.
+
+<!-- /profile -->
+<!-- profile: full -->
+
+A saved screen is a snapshot until `keel_screener_refresh(strategy_id=...)` turns
+its refresh on; a refresh spends no backtest. Never say it updates by itself.
+
+<!-- /profile -->
+
+## The steps
+
+Build it as a strategy is built: find the parts, read every contract in one
+`keel_components_get_many`, dry-run with `keel_strategy_compose`, fix, then
+save it, or run it unsaved with `keel_screener_run(source=...)`.
+`Outputs(slots=[...])` stands in place of `Execution(...)`. Quote the result's
+unit sentences.
+
+## Output
+
+The card where the host draws it; one sentence on what it ranks, over which
+coins, on which clock; the top values with their units and the as-of bar.
+Never "top picks", "buy" or a forecast.
+
+<!-- /level1 -->

@@ -614,13 +614,101 @@ def test_a_coded_refusal_is_never_resent() -> None:
     assert len(client.calls) == 1
 
 
-def test_a_direct_run_states_max_runs() -> None:
-    client = FakeClient()
-    with pytest.raises(KeelError):
-        OUTCOMES["keel_research_run"].handler(
-            {"template": "check", "subjects": ["x"]}, _ctx(client)
+#: A runnable plan as keel-api serves it (the plan handler's arm above).
+_RUNNABLE_PLAN = {
+    "plan_id": "pln_a",
+    "words": {"work": "3 runs · under a minute"},
+    "run_allowed": True,
+    "study": {"title": "t", "kind_label": {"name": "Check a strategy"}},
+    "writes": "a new study",
+    "links": {"app": "https://app.usekeel.io/research/new"},
+}
+_FORM = {"template": "check", "subjects": ['Strategy("str_a@3")']}
+_RUN_LINE = 'keel_research_run(plan_id="pln_a") runs this plan.'
+
+
+def test_a_direct_run_without_max_runs_answers_with_its_plan() -> None:
+    """Q-8430: a study sent to the run tool with no max_runs is planned, not run and not refused. Until 2026-11-26 it
+    was refused (usage_error, retryable false), the first research answer in every ChatGPT session, and one agent
+    stopped there. The plan runs nothing and spends nothing; its answer leads with that and carries the run call in
+    the text once and in ``next`` (the field ChatGPT reads when a card renders).
+
+    SEED (reversed by reversing the edit): restore the refusal in research_run._handler's no-max_runs arm -> this arm
+    reds on the plans call. Control: the same form WITH max_runs is submitted to /runs as a direct run, unchanged."""
+    from keel.tools.outcomes import research_run
+
+    client = FakeClient({("post", "/v1/research/plans"): _RUNNABLE_PLAN})
+    result = OUTCOMES["keel_research_run"].handler(dict(_FORM), _ctx(client))
+    assert [c[:2] for c in client.calls] == [
+        ("post", "/v1/research/plans")
+    ]  # planned; nothing submitted
+    assert client.calls[0][2]["json"] == _FORM
+    view = result.extra["view"]
+    assert (view["mode"], view["size"]) == ("plan", "receipt")
+    assert view["markdown"].startswith(research_run.PLANNED_NOT_RUN + "\n")
+    assert result.extra["next"] == _RUN_LINE and view["markdown"].count(_RUN_LINE) == 1
+    # control: with max_runs the same form runs, as before
+    runs = FakeClient({("post", "/v1/research/runs"): _study("running")})
+    OUTCOMES["keel_research_run"].handler({**_FORM, "max_runs": 5, "wait": False}, _ctx(runs))
+    assert [c[:2] for c in runs.calls] == [("post", "/v1/research/runs")]
+    assert runs.calls[0][2]["json"] == {"plan": _FORM, "max_runs": 5}
+
+
+def test_a_plan_that_cannot_run_names_no_run_call() -> None:
+    """Q-8430: ``next`` is the run call only for a plan that can run. A walled plan (a Signal study on Free) answers
+    with its served wall and no run call, from either tool. Control: the runnable plan's arm above carries one."""
+    walled = {
+        **_RUNNABLE_PLAN,
+        "run_allowed": False,
+        "words": {
+            "work": "3 runs",
+            "limit": "Signal studies are included on Starter, Trader and Pro.",
+        },
+    }
+    for tool in ("keel_research_plan", "keel_research_run"):
+        client = FakeClient({("post", "/v1/research/plans"): walled})
+        result = OUTCOMES[tool].handler(
+            {"template": "signal", "subjects": ['Output("str_a@3", output="x")']}, _ctx(client)
         )
+        assert "next" not in result.extra, tool
+        text = result.extra["view"]["markdown"]
+        assert "keel_research_run(" not in text and "Signal studies are included" in text, tool
+
+
+def test_a_plan_answer_carries_its_run_call_in_next() -> None:
+    """Q-8430: keel_research_plan's own answer carries the run call in ``next`` too, the same string as its text line.
+    SEED (reversed): drop the ``next`` assignment in research_plan.plan_result -> this arm reds."""
+    client = FakeClient({("post", "/v1/research/plans"): _RUNNABLE_PLAN})
+    result = OUTCOMES["keel_research_plan"].handler(dict(_FORM), _ctx(client))
+    assert result.extra["next"] == _RUN_LINE
+    assert result.extra["view"]["markdown"].count(_RUN_LINE) == 1
+
+
+def test_a_run_naming_no_study_names_the_plan_call_that_starts_one() -> None:
+    """Q-8430: a run call with neither plan_id nor a study was refused with ``{"tool": null}``. It now names the plan
+    call that starts one (the empty study list's own form). Nothing is sent."""
+    client = FakeClient()
+    with pytest.raises(KeelError) as refused:
+        OUTCOMES["keel_research_run"].handler({}, _ctx(client))
     assert not client.calls
+    action = refused.value.to_envelope()["suggested_next_action"]
+    assert action["tool"] == "keel_research_plan"
+    assert action["args"] == {"template": "check", "subjects": ['Strategy("str_…@3")']}
+    assert "str_…@3" in action["reason"]
+
+
+def test_a_plan_id_sent_with_more_names_the_plan_id_alone() -> None:
+    """Q-8430: plan_id with max_runs (or a form) is refused, as before, but the refusal now names the call that works:
+    the same plan_id alone. Nothing is sent."""
+    for extra in ({"max_runs": 3}, {"template": "check"}):
+        client = FakeClient()
+        with pytest.raises(KeelError) as refused:
+            OUTCOMES["keel_research_run"].handler({"plan_id": "pln_a", **extra}, _ctx(client))
+        assert not client.calls, extra
+        action = refused.value.to_envelope()["suggested_next_action"]
+        assert (action["tool"], action["args"]) == ("keel_research_run", {"plan_id": "pln_a"}), (
+            extra
+        )
 
 
 def test_get_reads_one_chart_after_the_study() -> None:

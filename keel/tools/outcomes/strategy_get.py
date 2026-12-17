@@ -9,7 +9,9 @@ Do NOT use to mutate the strategy — call `keel_strategy_compose`.
 
 from __future__ import annotations
 
+import re
 from typing import Any
+from urllib.parse import quote
 
 from keel.api_path import seg
 from keel.errors import KeelError, NotFoundError
@@ -36,6 +38,26 @@ def read_source(client: Any, strategy_id: str, version: str = "HEAD") -> str | N
         return None
     text = payload.get("source")
     return text if isinstance(text, str) and text.strip() else None
+
+
+#: A strategy id a study reference can name: keel-api's ``str_`` ids, the class its subject reader takes
+#: (``research.subject_refs.BARE_REF``), so every reference served here is one a plan reads.
+_STUDY_ID = re.compile(r"str_[0-9A-Za-z_]+")
+
+
+def study_ref(strategy_id: Any, version: Any, kind: Any = None) -> str | None:
+    """Q-8741: the subject call a study names this version by, ``Strategy("str_…@7")``, served so an agent copies it
+    into ``keel_research_plan(subjects=[…])`` instead of composing it from the id and the version. The app composes
+    the same text from the same two facts (keel-app's ``strategyCall``). A strategy's only: a screen or a signal is
+    studied by one of its outputs (``Output(…, output=…)``), so ``kind`` other than ``strategy`` has none; nor has a
+    version that is not a whole number from 1, or an id a study cannot name."""
+    if kind not in (None, "strategy"):
+        return None
+    if not isinstance(strategy_id, str) or not _STUDY_ID.fullmatch(strategy_id):
+        return None
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+        return None
+    return f'Strategy("{strategy_id}@{version}")'
 
 
 def _is_head(version: Any) -> bool:
@@ -191,16 +213,68 @@ def _list_runs(client: Any, strategy_id: str) -> list[dict] | None:
     return [r for r in rows if isinstance(r, dict)]
 
 
-def _representative_evidence(rows: list[dict] | None, view_meta: dict) -> dict | None:
+def variation_check(client: Any, known: dict[str, str]) -> Any:
+    """`is_variation(row)` for `choose_evidence` (L1-17): is this listed run a variation?
+
+    keel-api's listing marks no variation run (a `set` or pick-day run records
+    its base version's commit, with the varied text's `source_hash`). A run
+    whose commit is one of `known` (commit id → that version's own source hash,
+    from the reads already made) and whose hash is that version's is a run of
+    the version as saved, with no read. Any other run is asked about once with
+    `GET /v1/backtests/{id}?include=variation` (level 1): True when it serves a
+    variation, False when it serves null, None when the read fails or serves no
+    `variation` key (level 1 off): the run is then taken as before L1-17."""
+
+    def is_variation(row: dict) -> bool | None:
+        commit = row.get("commit_id")
+        if isinstance(commit, str) and commit in known and row.get("source_hash") == known[commit]:
+            return False
+        run_id = row.get("id")
+        if not isinstance(run_id, str) or not run_id:
+            return None
+        try:
+            payload = client.get(f"/v1/backtests/{seg(run_id)}", include="variation")
+        except Exception:  # noqa: BLE001 — a render nicety never fails a tool call
+            return None
+        if not isinstance(payload, dict) or "variation" not in payload:
+            return None
+        return payload["variation"] is not None
+
+    return is_variation
+
+
+def known_hashes(*rows: Any) -> dict[str, str]:
+    """commit id → source hash from the strategy row (`head_commit_id`, `head_source_hash`) and a version read
+    (`commit_id`, `source_hash`), for `variation_check`."""
+    out: dict[str, str] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        for commit_key, hash_key in (
+            ("head_commit_id", "head_source_hash"),
+            ("commit_id", "source_hash"),
+        ):
+            commit, digest = row.get(commit_key), row.get(hash_key)
+            if isinstance(commit, str) and commit and isinstance(digest, str) and digest:
+                out[commit] = digest
+    return out
+
+
+def _representative_evidence(
+    rows: list[dict] | None, view_meta: dict, is_variation: Any = None
+) -> dict | None:
     """The run the view quotes (Q-1879): the requested version's newest
     full-window run, else the newest full-window run of any version, else a
-    sub-window run marked as one. None ⇒ `build_view` keeps the metadata's
-    latest-run answer (the listing failed or held nothing completed)."""
+    sub-window run marked as one; never a variation run (L1-17). None ⇒
+    `build_view` keeps the metadata's latest-run answer (the listing failed,
+    held nothing completed, or a variation check could not tell)."""
     from ._strategy_view import choose_evidence
 
     if rows is None:
         return None
-    evidence, decided = choose_evidence(rows, version=view_meta.get("current_sequence"))
+    evidence, decided = choose_evidence(
+        rows, version=view_meta.get("current_sequence"), is_variation=is_variation
+    )
     return evidence if decided else None
 
 
@@ -308,7 +382,11 @@ def view_for_strategy(
         source=source,
         # The same evidence choice `keel_strategy_get` makes (Q-1879), so a
         # save's card and the next read's card quote the same run.
-        evidence=_representative_evidence(_list_runs(client, strategy_id), meta),
+        evidence=_representative_evidence(
+            _list_runs(client, strategy_id),
+            meta,
+            variation_check(client, known_hashes(meta)),
+        ),
     )
 
 
@@ -321,6 +399,163 @@ def _listed_versions(payload: Any) -> dict[str, Any]:
     from .strategy_log import version_entry
 
     return {"data": [version_entry(v, listed=True) for v in _normalize_paginated_versions(payload)]}
+
+
+def graph_card(client: Any, ref: str) -> dict[str, Any]:
+    """Lane C4's card for one reference (``POST /v1/get``, capability ``find``). A miss is a card with
+    ``found: false``; a failed read raises, for the caller to say."""
+    answer = client.post("/v1/get", json={"refs": [ref]})
+    cards = answer.get("cards") if isinstance(answer, dict) else None
+    if not isinstance(cards, list) or len(cards) != 1 or not isinstance(cards[0], dict):
+        raise KeelError(
+            "Keel answered the read without its card.", error_code="unexpected_response"
+        )
+    return cards[0]
+
+
+def standing_fields(client: Any, strategy_id: str, version: str) -> dict[str, Any]:
+    """Where the strategy stands (level 1, T3/T4): its stage, its books, its family and its parts.
+
+    Read from lane C4's card of the version (``str_…@<version>``) only when level 1 is on and the service
+    lists ``find``; ``{}`` otherwise, so today's answer is unchanged and nothing new is requested. Advisory:
+    a read that fails is said under ``standing_error`` and the rest of the answer stands."""
+    from ._toolsets import level1_on
+
+    if not (level1_on() and level1_on("find")):
+        return {}
+    ref = f"{strategy_id}@{quote(version, safe='~')}"
+    try:
+        card = graph_card(client, ref)
+    except KeelError as e:
+        return {"standing_error": f"Where {ref} stands was not read ({e})."}
+    if card.get("found") is False:
+        return {"standing_error": str(card.get("detail") or f"{ref} was not found.")}
+    return {
+        # live, on_paper, set_aside, retired, tested or never_run (handoffs/C4.md §2).
+        "stage": card.get("stage"),
+        # The strategy's running books, as references; `had_book` says whether it ever had one.
+        "books": list(card.get("books") or []),
+        "had_book": bool(card.get("had_book")),
+        "family": {
+            "ref": card.get("family"),
+            "forked_from": card.get("forked_from"),
+            "library": card.get("library"),
+        },
+        "parts": {
+            "clock": card.get("clock"),
+            "coin_rule": card.get("coin_rule"),
+            "components": list(card.get("components") or []),
+            "shape": card.get("shape"),
+            # The version's identity (`computation`, `form`, `shape`), or null when not stored.
+            "identity": card.get("identity"),
+        },
+        "ref": card.get("ref"),
+    }
+
+
+#: Q-10630: a paper book's deployment status in words (the deployments list's active set).
+_PAPER_STATE_WORDS = {"LIVE": "running", "DEPLOYING": "starting", "PAUSED": "paused"}
+#: The most paper books one read lists (the route's cap; Pro runs 20).
+_PAPER_BOOKS_READ = 100
+
+
+def paper_books(client: Any, strategy_id: str | None) -> tuple[list[dict[str, Any]], str | None]:
+    """Q-10630 (L4-09 Sonnet's fail): the strategy's running paper books, ``[{book, version, state, since}]``.
+
+    keel-api's strategy row counts real-capital deployments only (S01 §3.7): a strategy whose only books are paper
+    reads ``status: DRAFT``, ``deployed_*: null`` and ``is_live: false``, and an agent told the person the book "isn't
+    running as a paper strategy". One read of the org's running paper books, kept to this strategy's. ``([], None)``
+    where paper is not served here; a failed read is said, never raised (the strategy read stands without it).
+
+    ``strategy_id`` None (Q-10636, the strategy search): every running paper book, each with its ``strategy_id``."""
+    from . import _toolsets
+    from ._pagination import extract_paginated
+
+    if not _toolsets.PAPER_SDK_RELEASED or (
+        _toolsets.is_listed_profile() and not _toolsets.listed_paper_enabled()
+    ):
+        return [], None
+    try:
+        answer = client.get("/v1/deployments", capital_class="practice", limit=_PAPER_BOOKS_READ)
+    except Exception as e:  # noqa: BLE001 — an advisory read never fails the answer it rides
+        return [], f"This strategy's paper books were not read ({e})."
+    items, _cursor = extract_paginated(answer)
+    books: list[dict[str, Any]] = []
+    for row in items:
+        if not isinstance(row, dict) or (
+            strategy_id is not None and row.get("strategy_id") != strategy_id
+        ):
+            continue
+        status = str(row.get("status") or "").upper()
+        books.append(
+            {
+                **({} if strategy_id is not None else {"strategy_id": row.get("strategy_id")}),
+                "book": row.get("deployment_id"),
+                "version": row.get("deployed_version_string"),
+                "state": _PAPER_STATE_WORDS.get(status, status.lower() or None),
+                "since": row.get("deployed_at"),
+            }
+        )
+    return books, None
+
+
+def paper_line(books: list[dict[str, Any]], newest: Any) -> str | None:
+    """One line for the strategy's paper books, or None with none. Names each book's version, and the newest version
+    when a book runs an older one (a book keeps its version until it is updated)."""
+    if not books:
+        return None
+    from ._strategy_view import _short_date
+
+    def one(book: dict[str, Any]) -> str:
+        bits = [str(book.get("version") or "a version"), str(book.get("state") or "running")]
+        since = _short_date(book.get("since"))
+        if since:
+            bits.append(f"since {since}")
+        return f"{book.get('book')} ({', '.join(bits)})"
+
+    head = "On paper (simulated): " + (
+        f"book {one(books[0])}"
+        if len(books) == 1
+        else f"{len(books)} books, " + "; ".join(one(b) for b in books)
+    )
+    older = sorted(
+        {str(b.get("version")) for b in books if b.get("version") and newest is not None}
+        - {f"v{newest}"}
+    )
+    if older:
+        head += f". The newest version is v{newest}; a book keeps its version until it is updated"
+    return head + "."
+
+
+#: What the answer's `paper.words` adds to the line: which fields count real capital only, and the book's own read.
+PAPER_FIELDS_WORDS = (
+    "`metadata.status`, `deployed_*` and `is_live` describe real-capital deployments only; "
+    "keel_live_monitor with a book's deployment_id reads that book."
+)
+
+
+def _library_read(client: Any, strategy_id: str, version: str) -> OutcomeResult | None:
+    """L2-86 (A-25), level 1 on: a ``str_…`` id this account's strategy read does not find, read as the block the
+    blocks read serves (a Keel library signal: ``signals search`` returns it by this id, and it lives in Keel's own
+    account). The answer is that block read, as ``keel_blocks_get`` answers it, with one line saying what it is. None
+    when level 1 is off or the blocks read finds nothing either (the refusal is then today's)."""
+    from ._toolsets import level1_on
+
+    if not level1_on():
+        return None
+    from .get_by_ref import library_block
+
+    ref = strategy_id if _is_head(version) else f"{strategy_id}@{version}"
+    block = library_block(client, ref)
+    if block is None:
+        return None
+    what = "a Keel library" if block.get("scope") == "library" else "a shared"
+    kind = block.get("kind") or "block"
+    words = (
+        f"{strategy_id} is {what} {kind}, not a strategy of this account: this is its block read "
+        f'(keel_blocks_get(block="{strategy_id}")), its source included when shown.'
+    )
+    return OutcomeResult(run_id=strategy_id, share_url=None, extra={**block, "words": words})
 
 
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
@@ -349,6 +584,9 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         # not parse comes back without `graph`, never as an error.
         meta = client.get(f"/v1/strategies/{seg(strategy_id)}", include="graph")
     except NotFoundError:
+        library = _library_read(client, strategy_id, version)
+        if library is not None:
+            return library
         raise NotFoundError(
             f"Strategy not found: {strategy_id}",
             suggestion=f"{tool_ref('keel_strategy_search')} lists the available strategies.",
@@ -361,6 +599,14 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # lock hash, deployment id or raw commit provenance. The view below is
     # built from the whole row either way; the CLI keeps the whole row.
     listed = is_listed_profile()
+    # Round 3b item 34 (L2-26): the latest run's metrics without the store path while level 1 is on (the same
+    # object, so today's bytes, while it is off).
+    if isinstance(meta, dict) and isinstance(meta.get("latest_backtest_metrics"), dict):
+        from ._backtest_view import without_store_path
+
+        trimmed = without_store_path(meta["latest_backtest_metrics"])
+        if trimmed is not meta["latest_backtest_metrics"]:
+            meta = {**meta, "latest_backtest_metrics": trimmed}
     body: dict[str, Any] = {"metadata": listed_strategy_metadata(meta) if listed else meta}
 
     if include_versions:
@@ -403,19 +649,38 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # simply carries no view rather than failing the read.
     from ._strategy_view import build_view
 
+    # Q-10630: the strategy's running paper books, which the row's `status` and `deployed_*` (real capital) do not say.
+    books, paper_error = paper_books(client, strategy_id)
+    newest = meta.get("current_sequence") if isinstance(meta, dict) else None
+    on_paper = paper_line(books, newest)
+    if on_paper is not None:
+        body["paper"] = {"books": books, "words": f"{on_paper} {PAPER_FIELDS_WORDS}"}
+    elif paper_error is not None:
+        body["paper"] = {"books": [], "error": paper_error}
+
     runs = _list_runs(client, strategy_id)
     # The strategy's newest runs, every status (Q-2269): the run ids
     # `keel_backtest_summarize`, `keel_backtest_compare` and
     # `keel_share_create` take, so "my latest backtest" resolves from here.
     body["recent_runs"] = recent_runs(runs)
     view = None
+    ref = None
     if version_payload is None and not _is_head(version):
         # The requested version was not read: no view, and HEAD apart.
         head = meta.get("current_sequence") if isinstance(meta, dict) else None
     else:
         # The Code tab renders the strategy's own source, so the view carries it.
         graph, view_meta, head = _version_view_inputs(meta, version, version_payload, source_text)
-        evidence = _representative_evidence(runs, view_meta)
+        # Q-8741: the version the card describes, as a study names it (a screen's graph declares outputs: none)
+        if not _is_screen(graph):
+            ref = study_ref(
+                strategy_id,
+                view_meta.get("current_sequence"),
+                meta.get("kind") if isinstance(meta, dict) else None,
+            )
+        evidence = _representative_evidence(
+            runs, view_meta, variation_check(client, known_hashes(meta, version_payload))
+        )
         view = build_view(
             graph,
             view_meta,
@@ -426,9 +691,31 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             # A screen names its outputs in their units and view labels, as
             # compose's save does (Q-3639); a strategy makes no extra read.
             units=screen_units(client, strategy_id) if _is_screen(graph) else None,
+            paper_line=on_paper,
         )
     if view is not None:
         body["view"] = view
+    if ref is not None:
+        body["study_ref"] = ref
+        # Level 1 (RW-44, L2-16; round 3b item 24): where this version's settings are read with their addresses,
+        # the names `settings` on keel_strategy_compose takes. On the answer, never in the hosted description (QD-85).
+        from ._handoff import answer_next_call
+
+        addresses = answer_next_call(
+            "keel_research_get",
+            {"subject": ref},
+            "Lists this version's settings with their addresses, the names `settings` on keel_strategy_compose "
+            "takes.",
+        )
+        if addresses is not None:
+            body["addresses"] = addresses
+            # L2-90 (A-19), level 1 on: the settings themselves, each address with its value and what it is, from
+            # the same address list (agents read the 35 to 47 KB strategy, a study or a diff to find them).
+            from ._settings_view import settings_block
+
+            settings = settings_block(client, ref)
+            if settings is not None:
+                body["settings"] = settings
     if head is not None:
         # HEAD's context, beside the requested version's view — never in it
         # (ChatGPT R4 #1).
@@ -436,6 +723,8 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             "version": head,
             "name": meta.get("name") if isinstance(meta, dict) else None,
         }
+
+    body.update(standing_fields(client, strategy_id, version))
 
     # Card + per-surface render hints (spec 06 R2/R3) — render-only.
     from ._render import card_render_block
@@ -456,6 +745,41 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     )
 
 
+DESCRIPTION = (
+    "Render a saved strategy as its structure card — a version's commit id alone "
+    "is `keel_strategy_history`, with no card. `version` (HEAD, tag, sequence number or "
+    "commit id) selects the version the card's structure, evidence and Code tab "
+    "describe and `include_source=true` returns (a non-HEAD read names HEAD apart, "
+    "as `head_summary`); `include_versions=true` lists recent versions; "
+    "`recent_runs` lists its newest runs (up to 5) by the `run_id` "
+    "`keel_backtest_summarize`, `keel_backtest_compare` and `keel_share_create` "
+    "take. Changing it is `keel_strategy_compose`."
+)
+
+#: L2-48 (T29): W15, W33, W34 and J14 Sonnet passed `recent_runs` as an argument: named beside the `include_*` inputs,
+#: it read as one. With level 1 on it is the answer's, reworded in place at the same length (QD-85: no hosted
+#: characters added): the CLI's and local server's copy, and the hosted copy for the new definitions.
+RECENT_RUNS_EDIT = (
+    "`recent_runs` lists its newest runs (up to 5) by the `run_id` `keel_backtest_summarize`, "
+    "`keel_backtest_compare` and `keel_share_create` take.",
+    "the answer's `recent_runs` has up to 5 last runs by the `run_id` `keel_backtest_summarize`, "
+    "`keel_backtest_compare`, `keel_share_create` take.",
+)
+if (
+    len(RECENT_RUNS_EDIT[0]) != len(RECENT_RUNS_EDIT[1])
+    or DESCRIPTION.count(RECENT_RUNS_EDIT[0]) != 1
+):
+    raise ValueError(
+        "L2-48: the recent_runs edit must apply once to the description, at the same length"
+    )
+
+#: What the CLI and the local server add while level 1 is on (`standing_fields`).
+LEVEL1_SENTENCE = (
+    " `stage` (never_run, tested, on_paper, live, set_aside, retired), its running `books`, its "
+    "`family` and its `parts` (clock, coin rule, components, shape) say where it stands."
+)
+
+
 STRATEGY_GET = register(
     OutcomeTool(
         name="keel_strategy_get",
@@ -466,16 +790,9 @@ STRATEGY_GET = register(
         # the current pipeline produce, is the change compatible with its
         # structure); system/chat/collaboration.md §4/§7 (plan the change from the real types/slots,
         # not memory); context-architecture-design Part F (search → get → fork).
-        description=(
-            "Render a saved strategy as its structure card — a version's commit id alone "
-            "is `keel_strategy_history`, with no card. `version` (HEAD, tag, sequence number or "
-            "commit id) selects the version the card's structure, evidence and Code tab "
-            "describe and `include_source=true` returns (a non-HEAD read names HEAD apart, "
-            "as `head_summary`); `include_versions=true` lists recent versions; "
-            "`recent_runs` lists its newest runs (up to 5) by the `run_id` "
-            "`keel_backtest_summarize`, `keel_backtest_compare` and `keel_share_create` "
-            "take. Changing it is `keel_strategy_compose`."
-        ),
+        description=DESCRIPTION,
+        level1_description=DESCRIPTION.replace(*RECENT_RUNS_EDIT) + LEVEL1_SENTENCE,
+        listed_level1_description=(RECENT_RUNS_EDIT,),
         input_schema={
             "type": "object",
             "required": ["strategy_id"],
@@ -511,7 +828,7 @@ STRATEGY_GET = register(
             },
         },
         annotations={
-            "title": "Get Strategy",
+            "title": "Show a Strategy",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,

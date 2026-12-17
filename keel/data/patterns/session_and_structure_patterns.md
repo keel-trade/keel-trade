@@ -32,7 +32,12 @@ are read as the close they name).
 
 The NY-open ORB composes as in `entry_exit_patterns.md`
 ("R-multiple ORB trade"). `CumulativeSum(reset="session",
-session_mask_slot="session")` resets a running sum at each session open.
+session_mask_slot="session")` resets a running sum at each session open, a
+bar where the mask steps from 0 to 1. `SessionMask(timezone="UTC",
+anchor="day", days="all")` is 1 on every bar, so a sum over it never resets;
+a per-day sum on 24/7 coins reads `SessionMask(timezone="UTC", open="00:00",
+close="23:59", days="all")`, whose bar closing at midnight is 0 and NaN in
+the sum.
 
 ## SMC structure family (interpretation as configuration)
 

@@ -148,28 +148,12 @@ def clock_direction_of(comp: dict[str, Any]) -> str:
 # the monorepo execute the same bytes.
 # ─────────────────────────────────────────────────────────────────────────
 def keyword_matches(components: list[dict[str, Any]], keyword: str) -> list[dict[str, Any]]:
-    """The components ``keyword`` names: its text inside the NAME, or a word
-    of the DESCRIPTION that starts with it — name matches first.
+    """The components ``keyword`` names: its text inside the name, inside the name with its capitals split into
+    words ("rolling mean" in ``RollingMean``, R32), or at a word start of the description; name matches first.
+    The one definition is :func:`keel.search.score.keyword_matches`."""
+    from keel.search.score import keyword_matches as _matches
 
-    A bare substring over descriptions matched inside words (Q-2273 L6):
-    ``ROC`` hit "process" and "procedure" in 49 components, so a
-    ``keyword`` + ``query`` search led with components that never mention
-    ROC and the keyword read as ignored. Case-insensitive.
-    """
-    import re
-
-    kw = keyword.strip().lower()
-    if not kw:
-        return list(components)
-    word_start = re.compile(r"(?<![a-z0-9])" + re.escape(kw))
-    name_matches = [c for c in components if kw in (c.get("name") or "").lower()]
-    named = {id(c) for c in name_matches}
-    desc_matches = [
-        c
-        for c in components
-        if id(c) not in named and word_start.search((c.get("description") or "").lower())
-    ]
-    return name_matches + desc_matches
+    return _matches(components, keyword)
 
 
 def search_components(

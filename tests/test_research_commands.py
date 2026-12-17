@@ -87,6 +87,48 @@ def test_listed_next_steps_are_served_tools(monkeypatch) -> None:
     assert substituted >= 5  # not vacuous: the research tools are not listed yet
 
 
+@pytest.mark.parametrize("profile", ["full", "listed"])
+def test_q8754_an_over_budget_refusal_runs_its_plan_by_id(monkeypatch, profile) -> None:
+    """Q-8754 (F5): keel-api's 409 RESEARCH_OVER_BUDGET body, through translate_http_error, names the call that
+    runs its plan by id (the plan_id form, alone: it takes no max_runs) and the runs it needs, on the full profile
+    and on the listed one while Research is served. Message, code and retryable stay as they were. SEED (reversed by
+    reversing the edit): put RESEARCH_OVER_BUDGET back in NO_NEXT -> both arms red."""
+    from keel.tools.outcomes._toolsets import research_served_context
+
+    monkeypatch.setenv("KEEL_SERVER_PROFILE", profile)
+    said = "This would run 17 evaluations, more than the 6 you allowed. Nothing ran."
+    body = {
+        "detail": {
+            "code": "RESEARCH_OVER_BUDGET",
+            "message": said,
+            "plan_id": "pln_a",
+            "max_runs_needed": 17,
+        }
+    }
+    args = {"template": "check", "subjects": ['Strategy("str_x@1")'], "max_runs": 6}
+    with research_served_context(True):
+        err = apply_research_refusal(
+            translate_http_error(409, json.dumps(body)), args, tool="keel_research_run"
+        )
+    env = err.to_envelope()
+    assert env["code"] == "RESEARCH_OVER_BUDGET" and env["message"] == said
+    assert env["retryable"] is False
+    assert env["suggested_next_action"]["tool"] == "keel_research_run"
+    assert env["suggested_next_action"]["args"] == {"plan_id": "pln_a"}
+    assert "17 evaluations" in env["what_was_expected"]
+    assert "sent by its id alone, with no max_runs, runs them" in env["what_was_expected"]
+
+
+def test_q8754_an_over_budget_refusal_without_the_count_still_names_the_call() -> None:
+    """Q-8754: a refusal without ``max_runs_needed`` (a keel-api from before it) keeps the call and says no number."""
+    err = apply_research_refusal(_err("RESEARCH_OVER_BUDGET", plan_id="pln_b"), {})
+    assert (err.recovery_tool, err.recovery_tool_args) == (
+        "keel_research_run",
+        {"plan_id": "pln_b"},
+    )
+    assert "more evaluations than max_runs allows" in err.suggestion
+
+
 @pytest.mark.parametrize("code", sorted(NO_NEXT))
 def test_no_next_is_explicit(code) -> None:
     err = _err(code)

@@ -120,13 +120,14 @@ def test_a_table_view_leads_with_the_top_five_the_first_emphasised(rendered):
         assert len(set(r["barFills"])) == 5 and r["barFills"][0] == ACCENT[r["theme"]], r[
             "barFills"
         ]
-        assert r["count"] == ["15 of 179 coins · 10 more in Expand"], r["count"]
+        # Q-10712: shown of the set (in the screen, of the coins screened), then the rest; they add up
+        assert r["count"] == ["5 of 15 in the screen (179 coins) · 10 more in Expand"], r["count"]
         assert r["tableRows"] == 0, "the table is Expand's"
     for r in _every(rendered, "above20"):
-        assert len(r["rows"]) == 5 and r["count"] == ["8 of 179 coins · 3 more in Expand"]
+        assert len(r["rows"]) == 5 and r["count"] == ["5 of 8 in the screen (179 coins) · 3 more in Expand"]
     for r in _every(rendered, "nofilter"):
         assert len(r["rows"]) == 5 and r["count"] == [
-            f"{UNIVERSE} coins · {UNIVERSE - 5} more in Expand"
+            f"5 of {UNIVERSE} coins · {UNIVERSE - 5} more in Expand"
         ]
     # one sign rule, never the rows shipped (Q-3640): the curated list's ranked column signs as the whole set does
     for name in ("movers", "movers_top", "movers_top_norange"):

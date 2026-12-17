@@ -16,6 +16,11 @@
 - A backtest's `fees=` / `slippage=` parameters override both defaults.
 - Backtest costs model the exchange (**venue**) fee and slippage only; no
   other fee is in any backtest cost path.
+- A backtest's default fee is Hyperliquid's taker fee, without Keel's
+  fee. Paper and live add Keel's fee for the person's plan; a run's cost
+  line says what its fee is made of.
+- Saved costs (a `costs` preference) apply to any run that sets none. A
+  study's `CostStress` step compares costs.
 
 ### A maker-fee backtest is a scenario, not the live default
 

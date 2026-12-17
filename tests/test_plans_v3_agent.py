@@ -54,8 +54,9 @@ def _coins_422(resolved: int = 180) -> str:
                     "apply": {"narrow_to_plan": True},
                     "words": f"Keeps the 30 most traded of the {resolved}.",
                 },
-                "suggestion": "Plan limit. Tell the user the coin limit and which plans include more; use the top "
-                "30 or a 30-coin pick. Don't split the screen into several runs to get past it.",
+                "suggestion": "Plan limit. The message carries the coin limit and which plans include more; the "
+                "top 30 or a 30-coin pick runs on this plan. A screen split into several runs to get past the limit "
+                "goes around the plan.",
             }
         }
     )
@@ -199,7 +200,7 @@ def test_the_floor_wall_names_its_side_and_carries_the_admitted_clock():
     assert live["message"].startswith("Live on Free runs daily; this strategy is 4h.")
     assert paper["detail"]["applies"] == "paper" and paper["detail"]["remedy"]["admitted"] == ["1d"]
     assert "higher_plans" not in json.dumps(paper), "names only"
-    assert "never suggest live trading" in paper["what_was_expected"]
+    assert "Live trading uses real money and is not part of the paper allowance" in paper["what_was_expected"]
 
 
 def test_the_coin_cap_is_the_servers_wall_with_its_remedy():
@@ -208,7 +209,7 @@ def test_the_coin_cap_is_the_servers_wall_with_its_remedy():
     assert env["message"].startswith("Free screens cover up to 30 coins; this one covers 180.")
     assert env["detail"]["remedy"]["apply"] == {"narrow_to_plan": True}
     assert env["detail"]["more_plans"] == cat.names(NAMES)
-    assert "Don't split the screen" in env["what_was_expected"]
+    assert "A screen split into several runs to get past the limit goes around the plan" in env["what_was_expected"]
 
 
 def _client_raising(err: KeelError, then: dict | None = None) -> MagicMock:
@@ -310,6 +311,7 @@ def test_every_paid_plan_reads_its_plan_grant():
 #: The SDK modules that render or decide plan-limit copy (G2, SDK half).
 _COPY_MODULES = (
     "keel/limit_copy.py",
+    "keel/plans_link.py",
     "keel/errors.py",
     "keel/tools/outcomes/plan_status.py",
     "keel/tools/outcomes/_plan_fit.py",

@@ -30,6 +30,7 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 
 
 # ── The released paper SDK (paper-trading-v2 S06 §3.11 item 1; PT2-28, PT2-91) ─
@@ -156,6 +157,18 @@ PARAM_ALIASES: dict[str, dict[str, str]] = {
     "keel_strategy_status": {"no_ownership_hint": "skip_readiness"},
     "keel_backtest_run": {"no_ownership_hint": "skip_readiness"},
     "keel_backtest_watch": {"no_ownership_hint": "skip_readiness"},
+}
+
+#: List parameters that also take ONE item sent bare, per tool (Q-8739): a
+#: string `subjects` reaches the tool as a one-item list. Nothing else is
+#: inferred: an empty string, or text that starts with `[` (a list written as
+#: text), is left as sent and refused as before. Applied by the MCP adapter
+#: before FastMCP validates the call, whose signature types these `list`; the
+#: published schema still says "array". Until Q-8739 a bare subject was
+#: refused before any Keel code ran ("subjects: Input should be a valid list").
+ONE_ITEM_LISTS: dict[str, frozenset[str]] = {
+    "keel_research_plan": frozenset({"subjects"}),
+    "keel_research_run": frozenset({"subjects"}),
 }
 
 #: LISTED-ONLY renamed parameters: an input the listed schema omits in favour
@@ -314,6 +327,18 @@ def server_profile() -> str:
 
 def is_listed_profile() -> bool:
     return server_profile() == "listed"
+
+
+def served_fee_words(words: str) -> str:
+    """Fee words built by ``pipeline_engine.backtest_config`` (a run's ``fee_makeup``, a paper book's fee line, a
+    study's footing sentence) as this profile serves them: the listed connector names Keel's builder fee by the
+    owner's neutral name (``listed_fee_words``), since D-12 keeps "builder fee" off the listed surface (Q-10985, lane
+    FIXCI3); every other profile serves them as written."""
+    if not is_listed_profile():
+        return words
+    from pipeline_engine.backtest_config import listed_fee_words
+
+    return listed_fee_words(words)
 
 
 LISTED_PAPER_ENV = "KEEL_LISTED_PAPER"
@@ -534,7 +559,7 @@ RESEARCH_TOOL_ROUTES: dict[str, tuple[str, str]] = {
 }
 
 #: The knowledge topics that teach Research (07 §4.10); ``step:<Name>`` too.
-RESEARCH_TOPICS: frozenset[str] = frozenset({"research", "research_steps"})
+RESEARCH_TOPICS: frozenset[str] = frozenset({"research", "research_steps", "research_recipes"})
 RESEARCH_STEP_TOPIC_PREFIX = "step:"
 
 #: The card kind the research tools draw (07 §3.3).
@@ -592,12 +617,436 @@ def research_topic_withheld(topic: str) -> bool:
     return is_research and not research_served()
 
 
+# ── xyz markets (hip3-markets S00 §2, §3.8): the caller's claims text, learned per request ──
+#
+# keel-api's ``/v1/me`` carries ``xyz_active: true`` only while xyz is active
+# for the caller's org (``xyz.rollout``; the key is absent otherwise). The
+# hosted server reads it with the token (``services/mcp-server``
+# ``auth.xyz_active_from_me``) and binds it here for the request with
+# :func:`xyz_active_context`, exactly as it binds Research. Every surface that
+# renders per request reads :func:`served_live_claims`: the instructions'
+# head, ``keel_help``'s sections and ``markets`` topic, the
+# ``keel://knowledge`` reads, keel_strategy_compose's description and
+# ``source`` text, and the card chip. Unbound, the hosted server's own build
+# and every listed-profile process read false, so each serves the
+# ``crypto_only`` text: HEAD's bytes (S00 §3.1). A LOCAL surface (the CLI, a
+# full-profile ``keel mcp serve``, the MCPB bundle) has one caller, so unbound
+# it reads that caller's ``/v1/me`` (``_xyz_local``, mirroring
+# ``_research_local``; no credential reads false and makes no request, Q-9551).
+
+_XYZ_ACTIVE: ContextVar[bool | None] = ContextVar("keel_xyz_active", default=None)
+
+
+def xyz_active() -> bool:
+    """Whether xyz is active for this request's org: what the caller's
+    ``/v1/me`` said, bound per request on the hosted server. Unbound: false on
+    the listed profile and on the hosted server (its build is the
+    ``crypto_only`` text), and on a local surface what this process's own
+    caller's ``/v1/me`` says (``_xyz_local``)."""
+    bound = _XYZ_ACTIVE.get()
+    if bound is not None:
+        return bound
+    if is_listed_profile():
+        return False
+    from keel.hosting import is_hosted
+
+    if is_hosted():
+        return False
+    from ._xyz_local import local_xyz_active
+
+    return local_xyz_active()
+
+
+@contextmanager
+def xyz_active_context(active: bool) -> Iterator[None]:
+    """Bind whether xyz is active for the enclosed work's org (one request)."""
+    if not isinstance(active, bool):
+        raise TypeError(f"xyz_active must be a bool, got {active!r}")
+    token = _XYZ_ACTIVE.set(active)
+    try:
+        yield
+    finally:
+        _XYZ_ACTIVE.reset(token)
+
+
+def claims_phase(active: bool | None = None) -> str:
+    """This request's claims text, ``live`` or ``crypto_only``
+    (``keel.data.claims.phase_for``); ``active`` overrides the binding."""
+    from keel.data.claims import phase_for
+
+    return phase_for(xyz_active() if active is None else active)
+
+
+def served_live_claims(active: bool | None = None) -> dict[str, str] | None:
+    """The live claims the corpus renders for this request (``assemble``'s
+    ``live_claims``), or ``None`` for the ``crypto_only`` text, HEAD's."""
+    if claims_phase(active) != "live":
+        return None
+    from keel.data.claims import live_claims
+
+    return live_claims()
+
+
+# ── Level 1 (quant-direction-and-plans build plan §3): one switch, learned per caller ──
+#
+# keel-api's ``/v1/me`` carries a top-level ``level1`` block, ``{state,
+# capabilities, hosted_definitions}`` (``level1.rollout``, per org; lane D0).
+# Everything level 1 adds to a client hangs on it:
+#
+# * a tool declared ``level1=Level1(...)`` exists only while the block is on
+#   (and lists the tool's capability);
+# * an input marked ``"x-level1": "<capability>"`` is published, and sent,
+#   only while the block lists that capability (``_base.level1_guard`` refuses
+#   it otherwise, before any request);
+# * the hosted connector's list, schemas and copy move only for a caller
+#   whose block says ``hosted_definitions: "new"``.
+#
+# A missing block is an older keel-api: off. The hosted server reads the
+# block with the caller's token (``services/mcp-server`` ``auth``) and binds
+# it per request with :func:`level1_context`. Unbound, the hosted server and
+# every listed-profile process read off, which is the reviewed surface, HEAD's
+# bytes. A LOCAL surface (the CLI, a full-profile ``keel mcp serve``, the
+# desktop bundle) has one caller, so unbound it reads that caller's
+# ``/v1/me`` (``_l1_local``, cached). Nothing here is read at all until some
+# registered tool declares level 1, so an SDK with nothing declared makes no
+# new request.
+
+#: Capability names a lane has handed to keel-api's list (lane D0) that keel-api
+#: does not serve yet. The SDK knows them so a tool may be written against
+#: them; until keel-api lists one, no caller's block carries it and everything
+#: gated on it is off. A name moves out of here when keel-api lists it
+#: (``tests/test_level1_switch.py`` says which), and this set is empty before
+#: the switch is turned on for anyone.
+LEVEL1_PENDING_CAPABILITIES: frozenset[str] = frozenset(
+    {
+        "run_conditions",  # no route gates on it (lane A5's runs use variations); kept for the switch's own tests
+    }
+)
+
+#: What level 1 adds, by name: keel-api's ``LEVEL1_CAPABILITIES``
+#: (``services/keel-api/src/utils/level1_flag.py``) plus the pending names
+#: above, held to exactly that by ``tests/test_level1_switch.py``. A
+#: declaration naming anything else raises, so a typo can never read as off.
+LEVEL1_CAPABILITIES: frozenset[str] = (
+    frozenset(
+        {
+            "variations",
+            "records",
+            "books_events",
+            "overview",
+            "find",
+            "series",
+            "measures",
+            "comparable",
+            "go_live_minimum",  # lane K: the go-live sizing with its minimum
+            "books_return",  # lane K: the all-books return
+            "similar",  # lanes A6 and B-5: include=similar on the create and PATCH saves
+            "tried",  # lane C3: the tried block on a plan, a study read and the brief
+            "study_configs",  # lane R2: a set of configs as one study; the cause on a data read
+            "conditions_of",  # lane B-5: a run on another result's conditions
+            "shares",  # lane S2: the account's share links, an expiry on study and paper links
+            "screens",  # lane S2: a screen's rows by page, the meter, a look saved from its run
+            "projects",  # lane C5: a project made with its question, its members, a project on an act
+            "restore",  # lane B-7: a restore of a result, and its read
+            "readiness_evidence",  # lane R3-C (Q-9640): include=evidence on the strategy-work read
+            "study_additions",  # lane R3-D (T12): adds and checkpoint on a plan, include=no_data
+            "study_next_calls",  # lane R3b-G2: include=reference on a data read, include=next_call on a study read
+            "skills_over_mcp",  # lane E2 (QD-95): skills over MCP; keel-api lists it since QD-109 (staging first)
+        }
+    )
+    | LEVEL1_PENDING_CAPABILITIES
+)
+
+#: The schema key that marks a top-level input as a level 1 input; its value
+#: is the capability the input needs. Never published: every schema a client
+#: reads has it stripped (``_base.level1_schema_view``).
+LEVEL1_INPUT_KEY = "x-level1"
+
+_HOSTED_DEFINITIONS = ("reviewed", "new")
+
+
+def known_level1_capability(capability: object, *, where: str) -> str:
+    """``capability`` when it is one the SDK knows; ``ValueError`` otherwise."""
+    if not isinstance(capability, str) or capability not in LEVEL1_CAPABILITIES:
+        raise ValueError(
+            f"{where}: {capability!r} is not a level 1 capability. Known: "
+            f"{', '.join(sorted(LEVEL1_CAPABILITIES))}. A new one is added to keel-api's "
+            "LEVEL1_CAPABILITIES (lane D0) and to _toolsets.LEVEL1_CAPABILITIES together."
+        )
+    return capability
+
+
+@dataclass(frozen=True)
+class Level1:
+    """A tool's declaration that it exists only while level 1 is on.
+
+    ``capability`` also requires the service to list that capability.
+    ``local_only`` is the marker for a tool that must never be on the hosted
+    connector: it is never registered on a hosted server or a listed profile,
+    whatever any list says (``is_tool_loaded``), and it is not ``hostable``.
+    """
+
+    capability: str | None = None
+    local_only: bool = False
+
+    def __post_init__(self) -> None:
+        if self.capability is not None:
+            known_level1_capability(self.capability, where="Level1(...)")
+        if not isinstance(self.local_only, bool):
+            raise TypeError(f"Level1.local_only must be a bool, got {self.local_only!r}")
+
+
+@dataclass(frozen=True)
+class Level1State:
+    """One caller's ``/v1/me`` ``level1`` block, as the SDK holds it."""
+
+    on: bool = False
+    capabilities: frozenset[str] = frozenset()
+    hosted_definitions: str = "reviewed"
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.on, bool):
+            raise TypeError(f"Level1State.on must be a bool, got {self.on!r}")
+        if self.hosted_definitions not in _HOSTED_DEFINITIONS:
+            raise ValueError(
+                f"Level1State.hosted_definitions={self.hosted_definitions!r} is not one of "
+                f"{', '.join(_HOSTED_DEFINITIONS)}."
+            )
+        if not self.on and (self.capabilities or self.hosted_definitions != "reviewed"):
+            # keel-api never serves either with the switch off; a state built
+            # that way is a bug, and it must not read as partly on.
+            raise ValueError("A level 1 state that is off has no capabilities and is 'reviewed'.")
+
+    def supports(self, capability: str | None = None) -> bool:
+        """Level 1 is on, and the service lists ``capability`` when one is named."""
+        return self.on and (capability is None or capability in self.capabilities)
+
+    @property
+    def hosted_new(self) -> bool:
+        """The hosted connector serves this caller the new definitions."""
+        return self.on and self.hosted_definitions == "new"
+
+
+#: Off: no block, an older keel-api, an account that is not on, a block this
+#: SDK cannot read. The default everywhere.
+LEVEL1_OFF = Level1State()
+
+
+def level1_from_me(me: object) -> Level1State:
+    """The level 1 state a ``/v1/me`` body serves. The ONE reader of the block
+    (the local read and the hosted server both come through here).
+
+    Read strictly and never raised from. Off unless the body is an object
+    whose ``level1`` is an object with ``state`` exactly ``"on"`` and
+    ``capabilities`` a list of strings. ``hosted_definitions`` is ``"new"``
+    only when it is exactly that. Capability names this SDK does not know are
+    kept: a newer service may list more than this SDK uses.
+    """
+    if not isinstance(me, dict):
+        return LEVEL1_OFF
+    block = me.get("level1")
+    if not isinstance(block, dict) or block.get("state") != "on":
+        return LEVEL1_OFF
+    capabilities = block.get("capabilities")
+    if not isinstance(capabilities, list) or not all(isinstance(c, str) for c in capabilities):
+        return LEVEL1_OFF
+    return Level1State(
+        on=True,
+        capabilities=frozenset(capabilities),
+        hosted_definitions="new" if block.get("hosted_definitions") == "new" else "reviewed",
+    )
+
+
+_LEVEL1: ContextVar[Level1State | None] = ContextVar("keel_level1", default=None)
+_LEVEL1_REGISTERING: ContextVar[bool] = ContextVar("keel_level1_registering", default=False)
+
+
+def level1_state() -> Level1State:
+    """This request's level 1 state: what the caller's ``/v1/me`` said, bound
+    per request on the hosted server. Unbound: off on the listed profile and
+    on the hosted server, and on a local surface what this process's own
+    caller's ``/v1/me`` says (``_l1_local``)."""
+    bound = _LEVEL1.get()
+    if bound is not None:
+        return bound
+    if is_listed_profile():
+        return LEVEL1_OFF
+    from keel.hosting import is_hosted
+
+    if is_hosted():
+        return LEVEL1_OFF
+    from ._l1_local import local_level1
+
+    return local_level1()
+
+
+def level1_on(capability: str | None = None) -> bool:
+    """Whether level 1 is on for this caller and, when ``capability`` is
+    named, whether the service lists it. An unknown name raises."""
+    if capability is not None:
+        known_level1_capability(capability, where="level1_on(...)")
+    return level1_state().supports(capability)
+
+
+def level1_hosted_new() -> bool:
+    """Whether this caller is served the hosted connector's NEW definitions."""
+    return level1_state().hosted_new
+
+
+@contextmanager
+def level1_context(state: Level1State) -> Iterator[None]:
+    """Bind the caller's level 1 state for the enclosed work (one request)."""
+    if not isinstance(state, Level1State):
+        raise TypeError(f"level1_context takes a Level1State, got {state!r}")
+    token = _LEVEL1.set(state)
+    try:
+        yield
+    finally:
+        _LEVEL1.reset(token)
+
+
+# ── Whether the calling client draws cards (round L2, I-13; A-15, A-16) ──────────────────────────────────────────────
+#
+# A client that draws Keel's cards declares the MCP Apps extension in its capabilities. A client that does not (Claude
+# Code, a terminal agent) never sees the card's data: in Claude Code the model reads the structured content (the
+# audit, 05 §2). So with level 1 on, such a client gets a data page's rows in the structured content (L2-31) and a
+# run answer without the blocks only a card draws (L2-93), each named in ``left_out``. Read once per tool call by the
+# MCP adapter, from the session's declared capabilities (the local server's ``initialize``; on the 2026-07-28 wire the
+# capabilities every request carries). Nothing declared (the CLI, a direct call, a request that names no
+# capabilities) reads ``None`` and changes nothing: only a client that declared its capabilities WITHOUT the extension
+# is a no-card client.
+
+#: The MCP Apps extension id (SEP-1865), what a card-drawing client declares (``mcp.server.apps.EXTENSION_ID``).
+UI_EXTENSION_ID = "io.modelcontextprotocol/ui"
+
+_CLIENT_DRAWS_CARDS: ContextVar[bool | None] = ContextVar("keel_client_draws_cards", default=None)
+
+
+def declared_card_capability(capabilities: object) -> bool | None:
+    """Whether ``capabilities`` (an MCP ``ClientCapabilities`` or its dict) declare the MCP Apps extension: True or
+    False when the client declared capabilities, None when it declared none. The extension is read from the
+    ``extensions`` field, or from the model's extras where an older client serialized it as an extra key."""
+    if capabilities is None:
+        return None
+    if isinstance(capabilities, dict):
+        extensions = capabilities.get("extensions")
+    else:
+        extensions = getattr(capabilities, "extensions", None)
+        if extensions is None:
+            extras = getattr(capabilities, "model_extra", None) or {}
+            extensions = extras.get("extensions") if isinstance(extras, dict) else None
+    return isinstance(extensions, dict) and UI_EXTENSION_ID in extensions
+
+
+@contextmanager
+def client_cards_context(draws: bool | None) -> Iterator[None]:
+    """Bind whether the calling client draws cards for the enclosed work (one tool call)."""
+    token = _CLIENT_DRAWS_CARDS.set(draws)
+    try:
+        yield
+    finally:
+        _CLIENT_DRAWS_CARDS.reset(token)
+
+
+def client_draws_cards() -> bool | None:
+    """The bound reading: True, False, or None when the client said nothing (or nothing is bound)."""
+    return _CLIENT_DRAWS_CARDS.get()
+
+
+def no_card_client() -> bool:
+    """Whether this call's answer is shaped for a client that draws no card: level 1 on for the caller AND the client
+    declared its capabilities without the MCP Apps extension. A card client, a client that said nothing, and every
+    caller level 1 is off for read False, so their answers are today's."""
+    return _CLIENT_DRAWS_CARDS.get() is False and level1_on()
+
+
+@contextmanager
+def level1_registration_context() -> Iterator[None]:
+    """The hosted server's BUILD only: register every tool in
+    :data:`LISTED_LEVEL1_TOOLS`, so a caller whose block allows one can call
+    it. It binds no state, so every definition the server builds is the
+    reviewed one; the per-caller listing (``services/mcp-server``
+    ``dispatch.on_list_tools``) then drops each level 1 tool for a caller
+    whose block does not allow it."""
+    token = _LEVEL1_REGISTERING.set(True)
+    try:
+        yield
+    finally:
+        _LEVEL1_REGISTERING.reset(token)
+
+
+#: Every level 1 tool's declaration, by name, written when its ``OutcomeTool``
+#: is built (``_base.OutcomeTool.__post_init__``). ``is_tool_loaded`` is called
+#: with a tool's name from six places; reading the declaration here means a
+#: level 1 tool is gated at all of them with no change to any.
+_LEVEL1_DECLARED: dict[str, Level1] = {}
+
+
+def declare_level1(name: str, declaration: Level1) -> None:
+    """Record ``name`` as a level 1 tool. Only ``OutcomeTool`` calls this."""
+    if not isinstance(declaration, Level1):
+        raise TypeError(f"OutcomeTool {name!r}: level1 must be a Level1, got {declaration!r}")
+    _LEVEL1_DECLARED[name] = declaration
+
+
+def level1_declaration(name: str) -> Level1 | None:
+    """``name``'s level 1 declaration, or None for a tool that has none."""
+    return _LEVEL1_DECLARED.get(name)
+
+
+def forget_level1_declaration(name: str) -> None:
+    """Test seam: drop a test's own tool from the declarations."""
+    _LEVEL1_DECLARED.pop(name, None)
+
+
+#: The level 1 tools the hosted connector may list: exact names, each a line
+#: handed to lane D1 (``handoffs/D1.md`` §7). Listed only for a caller whose
+#: block says ``hosted_definitions: "new"`` and lists the tool's capability.
+#: A level 1 tool that is not here is never on hosted: the default denies.
+#: QD-85 (handoffs/R3-F.md): the one append-only write and the one read.
+#: Capabilities ``records`` and ``find``; rate tiers mutation and read.
+LISTED_LEVEL1_TOOLS: frozenset[str] = frozenset({"keel_find", "keel_record"})
+
+
+def listed_level1_tools() -> frozenset[str]:
+    """Those of :data:`LISTED_LEVEL1_TOOLS` the listed surface carries now:
+    for a caller served the new definitions, the ones whose capability its
+    block lists; while the hosted server builds, all of them. A name with no
+    level 1 declaration, or one marked ``local_only``, is never added."""
+    if not LISTED_LEVEL1_TOOLS:
+        return frozenset()
+    registering = _LEVEL1_REGISTERING.get()
+    if not registering and listed_screens_enabled() and not listed_paper_enabled():
+        # QD-85 / F4: a screens list without paper has no room for the hosted level 1 tools (screens alone sits at
+        # its 15,000 ceiling); every other list carries them (tests/test_level1_hosted_budget.py).
+        return frozenset()
+    state = None if registering else level1_state()
+    served = set()
+    for name in LISTED_LEVEL1_TOOLS:
+        declared = _LEVEL1_DECLARED.get(name)
+        if declared is None or declared.local_only:
+            continue
+        if registering or (state.hosted_new and state.supports(declared.capability)):
+            served.add(name)
+    return frozenset(served)
+
+
+def level1_tool_served(name: str) -> bool:
+    """Whether a LOCAL surface (the CLI, a full-profile server) serves
+    ``name``: true for a tool with no level 1 declaration, else whether level 1
+    is on for this caller and lists the tool's capability."""
+    declared = _LEVEL1_DECLARED.get(name)
+    return declared is None or level1_state().supports(declared.capability)
+
+
 def listed_profile_tools() -> frozenset[str]:
     """The listed surface's tool set: :data:`LISTED_PROFILE_TOOLS` (29), plus
     :data:`LISTED_PAPER_TOOLS` while :func:`listed_paper_enabled` is true, plus
     :data:`LISTED_SCREEN_TOOLS` while :func:`listed_screens_enabled` is true,
-    plus :data:`LISTED_RESEARCH_TOOLS` while :func:`research_served` is true.
-    Read at call time; a server evaluates it at creation."""
+    plus :data:`LISTED_RESEARCH_TOOLS` while :func:`research_served` is true,
+    plus :func:`listed_level1_tools` (the caller's block says
+    ``hosted_definitions: "new"``). Read at call time; a server evaluates it at
+    creation."""
     tools = LISTED_PROFILE_TOOLS
     if listed_paper_enabled():
         tools = tools | LISTED_PAPER_TOOLS
@@ -608,6 +1057,10 @@ def listed_profile_tools() -> frozenset[str]:
         # Research (the caller's /v1/me carries me.research on the hosted
         # server; true by default for the full profile and the CLI).
         tools = tools | LISTED_RESEARCH_TOOLS
+    if _LEVEL1_DECLARED:
+        # A level 1 tool reaches the listed surface through LISTED_LEVEL1_TOOLS
+        # and the caller's block only, never through a set above.
+        tools = (tools - _LEVEL1_DECLARED.keys()) | listed_level1_tools()
     return tools
 
 
@@ -743,17 +1196,27 @@ def is_tool_loaded(
     ``cli_only`` tools are CLI commands with no MCP registration on any
     profile (``OutcomeTool.cli_only``): a UI-shaped or redundant command an
     agent reaches through another tool (screeners L13 §2b).
+
+    A level 1 tool (``OutcomeTool.level1``, looked up by ``name``) loads only
+    while level 1 is on for this caller and lists its capability; on the
+    listed profile only through :func:`listed_level1_tools`; and one marked
+    ``local_only`` never on a hosted server or a listed profile.
     """
     if cli_only:
         return False
-    if local_only:
+    level1 = _LEVEL1_DECLARED.get(name) if name else None
+    if local_only or (level1 is not None and level1.local_only):
         from keel.hosting import is_hosted
 
         if is_hosted():
             return False
     if is_listed_profile():
+        if level1 is not None and level1.local_only:
+            return False  # the level 1 local-only marker: never on a listed surface
         # The listed flag adds exactly LISTED_PAPER_TOOLS (S06 §3.4.2, S10 §3).
         return name in listed_profile_tools()
     if is_research_tool(name) and not research_served():
         return False  # research.enabled off for this caller (FINAL-LIST §D)
+    if level1 is not None and not level1_state().supports(level1.capability):
+        return False  # level 1 off for this caller, or its service lacks the capability
     return tool_toolset == "always" or tool_toolset in active

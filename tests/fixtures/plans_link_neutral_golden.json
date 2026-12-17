@@ -1,0 +1,221 @@
+{
+  "account_status": {
+    "content": [
+      "**Keel** \u00b7 signed in as Acme \u00b7 free plan\n46 of 50 backtest runs left this week; they reset Mon 28 Sep 00:00 UTC. Quota is per org and shared across the web app, the CLI and other chats.\nThis connector: research and backtests; it cannot place orders, move funds or connect wallets; strategies that are running are managed in the Keel web app.\nView in Keel: https://app.usekeel.io/strategies\n"
+    ],
+    "is_error": false,
+    "meta": {
+      "fastmcp": {
+        "wrap_result": true
+      }
+    },
+    "structured_content": {
+      "result": "{\"share_url\": null, \"hero_url\": \"https://app.usekeel.io/strategies\", \"url_line\": \"View in Keel: https://app.usekeel.io/strategies\", \"authenticated\": true, \"api_url\": \"https://api.usekeel.io\", \"credential_source\": \"env KEEL_API_KEY\", \"profile\": \"listed\", \"capabilities\": {\"research\": true, \"backtest\": true, \"monitor\": \"read-only\", \"live_actions\": \"web app\"}, \"identity\": {\"org_name\": \"Acme\", \"plan\": \"free\", \"tier\": \"base\"}, \"entitlements\": {\"summary\": [{\"unit\": \"backtest_runs\", \"granted\": 50, \"spent\": 4, \"available\": 46, \"consumed_by\": [\"MCP tool calls (keel_backtest_run)\", \"CLI (keel backtest run)\", \"web app backtest UI\"], \"period\": \"weekly\", \"resets_at\": \"2026-09-28T00:00:00Z\", \"reserved\": 0}]}, \"view\": {\"kind\": \"status\", \"size\": \"receipt\", \"object\": \"account\", \"at\": \"<at>\", \"seq\": 0, \"markdown\": \"**Keel** \\u00b7 signed in as Acme \\u00b7 free plan\\n46 of 50 backtest runs left this week; they reset Mon 28 Sep 00:00 UTC. Quota is per org and shared across the web app, the CLI and other chats.\\nThis connector: research and backtests; it cannot place orders, move funds or connect wallets; strategies that are running are managed in the Keel web app.\\nView in Keel: https://app.usekeel.io/strategies\\n\"}}"
+    }
+  },
+  "near_notice": {
+    "content": [
+      "Backtest queued: Demo, v1.\n\nquota: 10 of 20 backtests left; resets Sep 28."
+    ],
+    "is_error": false,
+    "meta": {
+      "ui": {
+        "resourceUri": "ui://keel/cards/backtest.html"
+      }
+    },
+    "structured_content": {
+      "quota": [
+        {
+          "limit": 20,
+          "remaining": 10,
+          "resets_at": "2026-09-28T00:00:00Z",
+          "unit": "backtest_runs",
+          "used": 10
+        }
+      ],
+      "quota_notice": "10 of 20 backtests left; resets Sep 28.",
+      "run_id": "btr_01k5g8w2y3z4a5b6c7d8e9f0g3",
+      "share_url": null,
+      "status": "queued",
+      "view": {
+        "kind": "backtest",
+        "markdown": "Backtest queued: Demo, v1.\n",
+        "size": "receipt"
+      }
+    }
+  },
+  "near_warn": {
+    "content": [
+      "Backtest queued: Demo, v1.\n\nquota: 4 of 20 backtests left; resets Sep 28. Trader and Pro include more."
+    ],
+    "is_error": false,
+    "meta": {
+      "ui": {
+        "resourceUri": "ui://keel/cards/backtest.html"
+      }
+    },
+    "structured_content": {
+      "quota": [
+        {
+          "limit": 20,
+          "more_plans": ["Trader", "Pro"],
+          "remaining": 4,
+          "resets_at": "2026-09-28T00:00:00Z",
+          "unit": "backtest_runs",
+          "used": 16
+        }
+      ],
+      "quota_notice": "4 of 20 backtests left; resets Sep 28. Trader and Pro include more.",
+      "run_id": "btr_01k5g8w2y3z4a5b6c7d8e9f0g3",
+      "share_url": null,
+      "status": "queued",
+      "view": {
+        "kind": "backtest",
+        "markdown": "Backtest queued: Demo, v1.\n",
+        "size": "receipt"
+      }
+    }
+  },
+  "plan_usage": {
+    "string": "{\"share_url\": null, \"plan\": \"free\", \"plan_name\": \"Free\", \"period\": \"weekly\", \"quota\": [{\"unit\": \"backtest_runs\", \"limit\": 50, \"used\": 4, \"remaining\": 46, \"resets_at\": \"2026-09-28T00:00:00Z\", \"more_plans\": [\"Trader\", \"Pro\"]}], \"talking_points\": [\"Plan: Free. Trader and Pro include more; plans are changed in the Keel web app.\", \"Backtests: 4 of 50 used on Free; resets Sep 28.\"]}"
+  },
+  "wall_backtest": {
+    "content": [
+      "Backtests: 50 of 50 used on Free; resets Sep 28. Screen runs use the same backtests. Your results, paper runs and saved screens keep working, and saved screens keep refreshing without using any. Trader and Pro include more. Plans are changed in the Keel web app.\n\nnext: The same call, unchanged; it succeeds after the reset: keel_backtest_run(strategy_id=\"str_x\", end_date=\"2026-09-23\")\n\n{\"code\": \"handoff_required\", \"message\": \"Backtests: 50 of 50 used on Free; resets Sep 28. Screen runs use the same backtests. Your results, paper runs and saved screens keep working, and saved screens keep refreshing without using any. Trader and Pro include more. Plans are changed in the Keel web app.\", \"what_was_expected\": \"Plan limit; the allowance resets Sep 28 and 0 of 50 are left until then; a call before the reset is refused the same way. The message carries the person's numbers and which plans include more.\", \"example\": {}, \"suggested_next_action\": {\"tool\": null, \"args\": {}}, \"retryable\": false, \"blocked_action\": \"backtest_run\", \"reason\": \"A plan limit on backtests stopped this call.\", \"required_actor\": \"human\", \"limit_details\": {\"unit\": \"backtest_runs\", \"unit_label\": \"backtests\", \"kind\": \"insufficient\", \"limit\": 50, \"used\": 50, \"remaining\": 0, \"current\": 50, \"period\": \"weekly\", \"reset_epoch\": 1790553600, \"plan\": \"free\", \"plan_name\": \"Free\", \"more_plans\": [\"Trader\", \"Pro\"]}, \"limit_view\": {\"headline\": \"Backtests: 50 of 50 used on this plan\", \"reset\": \"Resets Sep 28.\", \"note\": \"Screen runs use the same backtests. Your results, paper runs and saved screens keep working, and saved screens keep refreshing without using any.\"}, \"talking_points\": [\"Backtests: 50 of 50 used on Free; resets Sep 28.\", \"Screen runs use the same backtests. Your results, paper runs and saved screens keep working, and saved screens keep refreshing without using any.\", \"Trader and Pro include more. Plans are changed in the Keel web app.\"], \"resume\": {\"verify_call\": {\"tool\": \"keel_backtest_run\", \"args\": {\"strategy_id\": \"str_x\", \"end_date\": \"2026-09-23\"}, \"reason\": \"The same call, unchanged; it succeeds after the reset.\"}}}"
+    ],
+    "is_error": false,
+    "meta": {
+      "ui": {
+        "resourceUri": "ui://keel/cards/backtest.html"
+      }
+    },
+    "structured_content": {
+      "blocked_action": "backtest_run",
+      "code": "handoff_required",
+      "example": {},
+      "limit_details": {
+        "current": 50,
+        "kind": "insufficient",
+        "limit": 50,
+        "more_plans": ["Trader", "Pro"],
+        "period": "weekly",
+        "plan": "free",
+        "plan_name": "Free",
+        "remaining": 0,
+        "reset_epoch": 1790553600,
+        "unit": "backtest_runs",
+        "unit_label": "backtests",
+        "used": 50
+      },
+      "limit_view": {
+        "headline": "Backtests: 50 of 50 used on this plan",
+        "note": "Screen runs use the same backtests. Your results, paper runs and saved screens keep working, and saved screens keep refreshing without using any.",
+        "reset": "Resets Sep 28."
+      },
+      "message": "Backtests: 50 of 50 used on Free; resets Sep 28. Screen runs use the same backtests. Your results, paper runs and saved screens keep working, and saved screens keep refreshing without using any. Trader and Pro include more. Plans are changed in the Keel web app.",
+      "reason": "A plan limit on backtests stopped this call.",
+      "required_actor": "human",
+      "resume": {
+        "verify_call": {
+          "args": {
+            "end_date": "2026-09-23",
+            "strategy_id": "str_x"
+          },
+          "reason": "The same call, unchanged; it succeeds after the reset.",
+          "tool": "keel_backtest_run"
+        }
+      },
+      "retryable": false,
+      "suggested_next_action": {
+        "args": {},
+        "tool": null
+      },
+      "talking_points": [
+        "Backtests: 50 of 50 used on Free; resets Sep 28.",
+        "Screen runs use the same backtests. Your results, paper runs and saved screens keep working, and saved screens keep refreshing without using any.",
+        "Trader and Pro include more. Plans are changed in the Keel web app."
+      ],
+      "what_was_expected": "Plan limit; the allowance resets Sep 28 and 0 of 50 are left until then; a call before the reset is refused the same way. The message carries the person's numbers and which plans include more."
+    }
+  },
+  "wall_paper_cap": {
+    "string": "{\"code\": \"handoff_required\", \"message\": \"Paper strategies: 1 of 1 in use on Free; it doesn't reset. Trader and Pro include more. Plans are changed in the Keel web app.\", \"what_was_expected\": \"Plan limit; a call before a slot frees is refused the same way. The message carries the person's numbers and which plans include more.\", \"example\": {}, \"suggested_next_action\": {\"tool\": null, \"args\": {}}, \"retryable\": false, \"blocked_action\": \"paper_deploy\", \"reason\": \"A plan limit on paper strategies stopped this call.\", \"required_actor\": \"human\", \"limit_details\": {\"unit\": \"paper_strategies\", \"unit_label\": \"paper strategies\", \"kind\": \"cap_exceeded\", \"limit\": 1, \"used\": 1, \"remaining\": 0, \"current\": 1, \"plan\": \"free\", \"plan_name\": \"Free\", \"more_plans\": [\"Trader\", \"Pro\"]}, \"limit_view\": {\"headline\": \"Paper strategies: 1 of 1 in use on this plan\", \"reset\": \"It doesn't reset.\"}, \"talking_points\": [\"Paper strategies: 1 of 1 in use on Free; it doesn't reset.\", \"Trader and Pro include more. Plans are changed in the Keel web app.\"], \"resume\": {\"verify_call\": {\"tool\": \"keel_paper_deploy\", \"args\": {\"strategy_id\": \"str_x\"}, \"reason\": \"The same call, unchanged; it succeeds once a slot frees.\"}}}"
+  },
+  "wall_research": {
+    "content": [
+      "Studies can't run yet. You have used 5 of 5 studies; they reset on Mon 7 Dec.\nPlan limit; a call before the allowance resets is refused the same way. The message carries the person's numbers.\nView in Keel: https://app.usekeel.io/research/stu_aaaaaaaaaaaaaaaaaaaaaaaaaa\n\n{\"code\": \"insufficient_entitlements\", \"message\": \"Studies can't run yet. You have used 5 of 5 studies; they reset on Mon 7 Dec.\", \"what_was_expected\": \"Plan limit; a call before the allowance resets is refused the same way. The message carries the person's numbers.\", \"example\": {}, \"suggested_next_action\": {\"tool\": null, \"args\": {}}, \"detail\": {\"code\": \"quota_exhausted\", \"card_words\": \"Studies can't run yet. You have used 5 of 5 studies; they reset on Mon 7 Dec.\", \"unit\": \"research_studies\", \"used\": 5, \"limit\": 5, \"links\": {\"app\": \"https://app.usekeel.io/research/stu_aaaaaaaaaaaaaaaaaaaaaaaaaa\"}}, \"retryable\": false}"
+    ],
+    "is_error": false,
+    "meta": {
+      "ui": {
+        "resourceUri": "ui://keel/cards/study.html"
+      }
+    },
+    "structured_content": {
+      "code": "insufficient_entitlements",
+      "detail": {
+        "card_words": "Studies can't run yet. You have used 5 of 5 studies; they reset on Mon 7 Dec.",
+        "code": "quota_exhausted",
+        "limit": 5,
+        "links": {
+          "app": "https://app.usekeel.io/research/stu_aaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "unit": "research_studies",
+        "used": 5
+      },
+      "example": {},
+      "limit_view": {
+        "headline": "Studies: 5 of 5 used on this plan"
+      },
+      "message": "Studies can't run yet. You have used 5 of 5 studies; they reset on Mon 7 Dec.",
+      "retryable": false,
+      "suggested_next_action": {
+        "args": {},
+        "tool": null
+      },
+      "what_was_expected": "Plan limit; a call before the allowance resets is refused the same way. The message carries the person's numbers."
+    }
+  },
+  "wall_screener": {
+    "content": [
+      "Backtests: 50 of 50 used on Free; resets Sep 28. Screen runs use the same backtests. Your results, paper runs and saved screens keep working, and saved screens keep refreshing without using any. Trader and Pro include more. Plans are changed in the Keel web app.\n\n{\"code\": \"insufficient_entitlements\", \"message\": \"Backtests: 50 of 50 used on Free; resets Sep 28. Screen runs use the same backtests. Your results, paper runs and saved screens keep working, and saved screens keep refreshing without using any. Trader and Pro include more. Plans are changed in the Keel web app.\", \"what_was_expected\": \"Plan limit; the allowance resets Sep 28 and 0 of 50 are left until then; a call before the reset is refused the same way. The message carries the person's numbers and which plans include more.\", \"example\": {\"unit\": \"backtest_runs\", \"label\": \"backtests\", \"unit_label\": \"backtests\", \"kind\": \"insufficient\", \"code\": \"quota_exhausted\", \"limit\": 50, \"used\": 50, \"remaining\": 0, \"period\": \"weekly\", \"reset_epoch\": 1790553600, \"plan\": \"free\", \"plan_name\": \"Free\", \"more_plans\": [\"Trader\", \"Pro\"], \"current\": 50}, \"suggested_next_action\": {\"tool\": null, \"args\": {}}, \"retryable\": false}"
+    ],
+    "is_error": false,
+    "meta": {
+      "ui": {
+        "resourceUri": "ui://keel/cards/screener.html"
+      }
+    },
+    "structured_content": {
+      "code": "insufficient_entitlements",
+      "example": {
+        "code": "quota_exhausted",
+        "current": 50,
+        "kind": "insufficient",
+        "label": "backtests",
+        "limit": 50,
+        "more_plans": ["Trader", "Pro"],
+        "period": "weekly",
+        "plan": "free",
+        "plan_name": "Free",
+        "remaining": 0,
+        "reset_epoch": 1790553600,
+        "unit": "backtest_runs",
+        "unit_label": "backtests",
+        "used": 50
+      },
+      "limit_view": {
+        "headline": "Backtests: 50 of 50 used on this plan",
+        "note": "Screen runs use the same backtests. Your results, paper runs and saved screens keep working, and saved screens keep refreshing without using any.",
+        "reset": "Resets Sep 28."
+      },
+      "message": "Backtests: 50 of 50 used on Free; resets Sep 28. Screen runs use the same backtests. Your results, paper runs and saved screens keep working, and saved screens keep refreshing without using any. Trader and Pro include more. Plans are changed in the Keel web app.",
+      "retryable": false,
+      "suggested_next_action": {
+        "args": {},
+        "tool": null
+      },
+      "what_was_expected": "Plan limit; the allowance resets Sep 28 and 0 of 50 are left until then; a call before the reset is refused the same way. The message carries the person's numbers and which plans include more."
+    }
+  }
+}

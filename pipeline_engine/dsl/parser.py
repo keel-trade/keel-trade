@@ -17,6 +17,7 @@ import re
 from typing import Any
 
 from pipeline_engine.dsl.spec import (
+    ASSET_CLASSES,
     EXECUTION_PARAM_NAMES,
     MISSING,
     OUTPUT_ROLES,
@@ -198,7 +199,14 @@ def _loc(node: ast.AST, context: str = "") -> SourceLocation:
 #: became. Rendered by `_declaration_key_fix` when the unknown key hits it —
 #: a migration when we know one, the Available list otherwise.
 _DECLARATION_KEY_MIGRATION = {
-    "asset_class": 'Universe(market="perp") — the venue market, not an asset class',
+    # S01 §7: the class list renders from ASSET_CLASSES. The trailing pointer
+    # to market= keeps naming the venue market, which the pre-2026 key was
+    # often used for (and which the UNKNOWN_DECLARATION_KEY corpus pins).
+    "asset_class": (
+        "Universe(asset_classes=[...]) — a list of "
+        + ", ".join(ASSET_CLASSES)
+        + '; omit it for crypto. The venue market is Universe(market="perp")'
+    ),
     "max_assets": 'Universe(mode="top_volume", top_n=N)',
     "assets": "Universe(symbols=[...])",
     "tickers": "Universe(symbols=[...])",
@@ -241,16 +249,25 @@ def _closest_keys(key: str, valid: Any, limit: int = 2) -> list[str]:
     return out[:limit]
 
 
-def _check_declaration_keys(decl: str, label: str, node: ast.Call, valid: Any) -> None:
+def _check_declaration_keys(
+    decl: str, label: str, node: ast.Call, valid: Any, *, named: Any = None
+) -> None:
     """Every unknown key of ONE declaration, raised together (Q-1841).
 
     One unknown key keeps its message byte-for-byte; several are named in
     one error, each with its own fix, so `Universe(asset_class=…,
     max_assets=…)` is one round trip instead of two.
+
+    ``named`` is the key set the message and its near-miss fixes speak of,
+    when it is narrower than what the parser accepts (``valid``): the
+    Universe's pick fields are accepted but never offered while
+    ``KEEL_UNIVERSE_PICKS`` is off (Q-9335), so prod says main's words.
     """
     unknown = [kw.arg for kw in node.keywords if kw.arg is not None and kw.arg not in valid]
     if not unknown:
         return
+    if named is not None:
+        valid = named
     available = f"Available: {sorted(valid)}"
     if len(unknown) == 1:
         message = f"Unknown {label} '{unknown[0]}'. {available}"
@@ -1005,6 +1022,19 @@ def _parse_variable_assignment(node: ast.Assign, factory_names: set[str]) -> Var
 
 _VALID_GLOBALS_KEYS = {"target_timeframe", "bar_offset"}
 
+
+def _universe_keys_named() -> set[str] | None:
+    """The Universe keys a parse message offers: every accepted key while
+    ``KEEL_UNIVERSE_PICKS`` is on (None), main's set while it is off (the five
+    pick fields stay accepted so the API can refuse them with its one
+    sentence, but no message teaches them; Q-9335)."""
+    from pipeline_engine.universe_picks_switch import PICK_MODEL_FIELD_NAMES, universe_picks_enabled
+
+    if universe_picks_enabled():
+        return None
+    return _VALID_UNIVERSE_KEYS - set(PICK_MODEL_FIELD_NAMES)
+
+
 _VALID_UNIVERSE_KEYS = {
     "mode",
     "market",
@@ -1019,6 +1049,16 @@ _VALID_UNIVERSE_KEYS = {
     # Deprecated alias of min_trailing_dollar_volume (DV6b): accepted, kept
     # as written; the validator warns (DEPRECATED_UNIVERSE_FIELD).
     "min_trailing_notional_proxy",
+    # Asset classes for top_volume (S01 §5.7); passed as parsed, a variable
+    # reference stays a reference and the validator reports it.
+    "asset_classes",
+    # Universe picks (UNIVERSE-DESIGN §3.2): passed as parsed; the validator
+    # reports every shape and exclusion rule (spec.universe_picks).
+    "picks",
+    "all",
+    "top_fraction",
+    "min_history",
+    "exclude_tags",
     "resolved",
     "resolved_at",
     "groups",
@@ -1182,7 +1222,9 @@ def _parse_universe_call(node: ast.Call, factory_names: set[str]) -> UniverseSpe
             node,
         )
 
-    _check_declaration_keys("Universe", "Universe parameter", node, _VALID_UNIVERSE_KEYS)
+    _check_declaration_keys(
+        "Universe", "Universe parameter", node, _VALID_UNIVERSE_KEYS, named=_universe_keys_named()
+    )
     kwargs: dict[str, Any] = {}
     for kw in node.keywords:
         if kw.arg is None:
@@ -1205,6 +1247,12 @@ def _parse_universe_call(node: ast.Call, factory_names: set[str]) -> UniverseSpe
         volume_quartiles=kwargs.get("volume_quartiles"),
         min_trailing_dollar_volume=kwargs.get("min_trailing_dollar_volume"),
         min_trailing_notional_proxy=kwargs.get("min_trailing_notional_proxy"),
+        asset_classes=kwargs.get("asset_classes"),
+        picks=kwargs.get("picks"),
+        all=kwargs.get("all"),
+        top_fraction=kwargs.get("top_fraction"),
+        min_history=kwargs.get("min_history"),
+        exclude_tags=kwargs.get("exclude_tags"),
         resolved=kwargs.get("resolved"),
         resolved_at=kwargs.get("resolved_at"),
         groups=kwargs.get("groups"),

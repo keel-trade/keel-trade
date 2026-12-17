@@ -116,7 +116,31 @@ def test_the_key_set_is_the_one_keel_api_ingests():
         "issue_codes",
         "doc_ref",
         "plan_limit",
+        "plans_link",
     }
+
+
+# ── QD-102: where the plans link was handed over, a closed vocabulary ──────
+
+
+@pytest.mark.parametrize("trigger", ["wall", "near", "plan_usage", "account_status"])
+def test_plans_link_records_a_known_trigger(slot, trigger):
+    record_outcome(plans_link=trigger)
+    assert slot == {"plans_link": trigger}
+
+
+@pytest.mark.parametrize("typed", ["banner", "https://usekeel.io/pricing", "Wall", "", 1, True])
+def test_plans_link_drops_anything_else(slot, typed):
+    record_outcome(plans_link=typed)
+    assert slot == {}
+
+
+def test_the_plans_link_pattern_is_the_triggers():
+    """``keel.plans_link.TRIGGERS`` and the slot's pattern are one vocabulary (keel-api pins the same literal)."""
+    from keel.hosting import OUTCOME_PLANS_LINK_RE
+    from keel.plans_link import TRIGGERS
+
+    assert OUTCOME_PLANS_LINK_RE.pattern == "^(" + "|".join(TRIGGERS) + ")$"
 
 
 # ── Q-2368 / Q-2377: two closed Keel vocabularies beside the ids ───────────

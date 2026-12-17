@@ -436,7 +436,7 @@ def test_claude_on_descriptions_fit_the_shape_and_the_pinned_total():
     assert not violations, "\n".join(violations)
     report = assemble.description_size_report(descriptions)
     assert report["count"] == 31 and sentences >= 100
-    assert not report["over_hard_bytes"], report["over_hard_bytes"]
+    assert not report["over_host_cut"], report["over_host_cut"]
     print(f"AIM  claude-on listed total: {report['total_chars']} chars across 31 tools")
     assert report["total_chars"] <= CLAUDE_ON_LISTED_TOTAL_PIN, report["total_chars"]
 

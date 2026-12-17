@@ -50,7 +50,7 @@ from typing import Any
 
 import yaml
 
-from keel.errors import EntitlementError, KeelError, NotFoundError
+from keel.errors import ConflictError, EntitlementError, KeelError, NotFoundError
 
 from . import register
 from ._base import OutcomeResult, OutcomeTool, ToolContext
@@ -618,6 +618,13 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                 "expires_at": intent.get("expires_at"),
                 "suggested_config": intent.get("suggested_config"),
             }
+            # X9 (Q-9639): the size that respects the backtest's minimum, in words, when the service served it
+            # (`sizing_with_minimum`; absent, the answer is today's).
+            from ._paper_book import go_live_sizing_words
+
+            sizing = go_live_sizing_words(intent.get("suggested_config"))
+            if sizing:
+                extra["deploy_intent"]["sizing_words"] = sizing
 
         # Deploy-preflight card (spec 06 R2 — full/unlisted profile
         # only; this tool never registers on the listed profile and the
@@ -683,6 +690,10 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     body = {"strategy_id": strategy_id, "account_id": account_id}
     if schedule:
         body["schedule"] = schedule
+    # D-09 (founder 2026-12-16, "default to trade now and not wait for the rebalance"): the first trade, the field
+    # keel-app's confirm sends (`start_now`, doc 14 §11), with its default, now. Until this the direct path sent
+    # none, so the platform's run-on-start switch (off) made it wait for the next scheduled bar.
+    body["start_now"] = args.get("first_run") != "next_scheduled_run"
     if intent_token:
         # Telemetry-only handoff attribution (spec 03 R2/R6): a valid token
         # bound to this exact strategy+org makes the server emit
@@ -695,6 +706,22 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         raise _live_wall_handoff(
             e, blocked_action="live_deploy", strategy_id=strategy_id, ctx=ctx
         ) from e
+    except ConflictError as e:
+        # hip3-markets S06 §5.5.5 (HM-30, CS-75): every agent or token start of
+        # a builder dex, and the unified-account consent or acknowledgment it
+        # needs, is the web app's; relay the server's sentence and link.
+        from ._handoff import builder_dex_start_handoff
+
+        handoff = builder_dex_start_handoff(
+            e.detail,
+            blocked_action="live_deploy",
+            retry_call={"tool": "keel_live_monitor", "args": {}},
+            direct_next=True,
+            message=str(e),
+        )
+        if handoff is not None:
+            raise handoff from e
+        raise
     except NotFoundError as e:
         # keel-api: NotFoundError("account", id) → detail "account not
         # found: <id>". The account either was never linked or is gone —
@@ -838,6 +865,15 @@ LIVE_DEPLOY = register(
                 "schedule": {
                     "type": "string",
                     "description": ("Optional cron expression overriding the strategy's schedule."),
+                },
+                "first_run": {
+                    "type": "string",
+                    "enum": ["now", "next_scheduled_run"],
+                    "description": (
+                        "Only used with `direct=true` and `preview=false`: when the first run is. Omitted or "
+                        "`now`: at once, on the latest closed bar's signal (the web deploy flow's default). "
+                        "`next_scheduled_run`: at the strategy's next scheduled run."
+                    ),
                 },
                 "intent_token": {
                     "type": "string",

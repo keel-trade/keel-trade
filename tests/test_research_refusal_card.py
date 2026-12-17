@@ -168,8 +168,9 @@ def test_a_refusal_naming_a_study_links_its_page_and_the_listed_next_call_is_an_
 
 
 def test_a_refused_plans_text_ends_with_the_app_link() -> None:
-    """J14 rows 1 and 7: 07 §4.12's "Plan refused" lines, then "View in Keel: …" last, no envelope after it."""
-    from keel.tools.outcomes._research_commands import apply_research_refusal
+    """J14 rows 1 and 7: the not-ready lines (research spec 14 §3.3; 07 §4.12's "Plan refused" until Q-8790), then
+    "View in Keel: …" last, no envelope after it. The envelope is the one the MCP wire carries (``plan_not_ready``)."""
+    from keel.tools.outcomes._research_commands import apply_research_refusal, plan_not_ready
 
     issue = {
         "code": "STUDY_ADDRESS_SYNTAX",
@@ -180,11 +181,16 @@ def test_a_refused_plans_text_ends_with_the_app_link() -> None:
     err = translate_http_error(
         422, _dumps({"detail": {"code": "STUDY_ADDRESS_SYNTAX", "issues": [issue]}})
     )
-    env = apply_research_refusal(
-        err, {}, app_url=f"{APP}/research", tool="keel_research_plan"
-    ).to_envelope()
+    env = plan_not_ready(
+        apply_research_refusal(
+            err, {}, app_url=f"{APP}/research", tool="keel_research_plan"
+        ).to_envelope(),
+        "keel_research_plan",
+        {},
+    )
     lines = refusal_text(env).splitlines()
-    assert lines[0] == "Plan refused: 1 issue; nothing was planned or spent."
+    assert lines[0] == "Not ready: 1 thing to fix; nothing was planned or spent."
+    assert "Fix each, then plan again." not in lines
     assert lines[-1] == f"View in Keel: {APP}/research" and not any(
         x.startswith("{") for x in lines
     )
@@ -247,12 +253,15 @@ def test_j14_an_address_refusal_names_the_address_list_and_ends_with_the_link(
     )
     subjects = [f'Setting("{ref}", set={{"ROC#1.period": 20}})']
     result = call("keel_research_plan", {"template": "check", "subjects": subjects})
-    assert client.paths == ["/v1/research/plans"] and result.is_error
+    # Research spec 14 SC-2 (Q-8790): a plan with issues is a result, not a failed call (it was ``is_error``)
+    assert client.paths == ["/v1/research/plans"] and result.is_error is False
+    assert result.structured_content["ready"] is False
+    # Research spec 14 §3.3 (Q-8790): "Not ready: …" leads (it was "Plan refused: 1 issue; …"), and no "Fix each,
+    # then plan again." follows the issue lines (each line carries its fix; the read is the next call)
     assert _words(result.content[0].text).splitlines() == [
-        "Plan refused: 1 issue; nothing was planned or spent.",
+        "Not ready: 1 thing to fix; nothing was planned or spent.",
         '/subjects/v3/set · "ROC#1.period" is not an address.',
         f"The addresses of {ref}: " + 'keel_research_get(subject="Strategy(\\"' + ref + '\\")")',
-        "Fix each, then plan again.",
         f"View in Keel: {APP}/research",
     ]
 

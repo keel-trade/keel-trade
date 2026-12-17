@@ -80,3 +80,21 @@ def test_an_explicit_app_url_wins(pointed_at, monkeypatch):
     assert links["app"] == "https://example-app.test"
     assert links["share"] == f"https://example-app.test/share/{SHARE_ID}"
     assert links["refusal"].startswith("https://example-app.test/")
+
+
+def test_the_cards_link_origin_follows_the_api_on_a_local_server(pointed_at, monkeypatch):
+    """Round 3c (lane R3c-D's line for ``keel/widgets``): the cards' redirect domain and ChatGPT widget origin were the
+    last link builder on a production literal. A local server pointed at staging names staging; a hosted process keeps
+    today's ``KEEL_APP_URL``-else-production read (its settings always set the env)."""
+    from keel import widgets
+
+    pointed_at(STAGING_API)
+    assert widgets._app_origin() == STAGING_APP
+    assert STAGING_APP in widgets._openai_widget_csp()["redirect_domains"]
+    # Control: hosted, with no KEEL_APP_URL, reads today's default whatever the API.
+    monkeypatch.setenv("KEEL_EXECUTION_MODE", "hosted")
+    assert widgets._app_origin() == "https://app.usekeel.io"
+    # The production API, or none, reads today's host on a local server too.
+    monkeypatch.delenv("KEEL_EXECUTION_MODE")
+    pointed_at("https://api.usekeel.io")
+    assert widgets._app_origin() == "https://app.usekeel.io"

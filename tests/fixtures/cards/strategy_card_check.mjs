@@ -130,10 +130,35 @@ async function measure(envelope, width, theme = "dark", wire = "json") {
         (b) =>
           (getComputedStyle(b).gridTemplateColumns.match(/px/g) || []).length,
       ),
-      // nothing may be wider than the card
-      overflowX:
-        document.documentElement.scrollWidth -
-        document.documentElement.clientWidth,
+      // Nothing may be wider than the card (Q-1704). Measured two ways, as
+      // scripts/card_preview.mjs does: the card CSS sets `overflow-x: hidden`
+      // on html AND body, so documentElement's scrollWidth can never exceed
+      // its clientWidth and the old one-way measure could not fail. Content
+      // past the frame is clipped, not scrolled: `scrollable` reads body too,
+      // `clipped` is the widest laid-out box past the frame's edge. A box
+      // inside a deliberate `overflow-x: auto|scroll` container is exempt.
+      overflowX: (() => {
+        const de = document.documentElement;
+        const frameW = de.clientWidth;
+        const scrollable =
+          Math.max(de.scrollWidth, document.body.scrollWidth) - frameW;
+        const inScroller = (el) => {
+          for (let p = el.parentElement; p; p = p.parentElement) {
+            const ox = getComputedStyle(p).overflowX;
+            if (ox === "auto" || ox === "scroll") return true;
+          }
+          return false;
+        };
+        let clipped = 0;
+        for (const el of document.querySelectorAll("body *")) {
+          if (el.closest(".sv-hidden")) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) continue;
+          const past = Math.round(r.right - frameW);
+          if (past > clipped && !inScroller(el)) clipped = past;
+        }
+        return Math.max(0, Math.round(scrollable), clipped);
+      })(),
       internalScroll: q("*").some((el) => {
         const cs = getComputedStyle(el);
         return (

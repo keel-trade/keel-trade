@@ -21,6 +21,7 @@ from keel.errors import KeelError
 
 from . import register
 from ._base import OutcomeResult, OutcomeTool, ToolContext
+from ._status_view import served_org_name
 
 
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
@@ -45,7 +46,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             org = me.get("org") or {}
             principal = me.get("principal") or {}
             detail: dict[str, Any] = {
-                "org_name": org.get("name"),
+                "org_name": served_org_name(org.get("name")),  # 3C-38
                 "plan": org.get("plan"),
             }
             from ._toolsets import is_listed_profile
@@ -191,9 +192,19 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     )
 
 
+#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
+#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_CONNECTION_CHECK = (
+    "Checks this connection to Keel in one pass over sign-in, API reachability and the tool surface "
+    "this server loads, as a `checks` list (name, ok, detail); identity and quota are "
+    "`keel_account_status`. A call failing twice on one root cause is a setup question; a report for "
+    "a human is `keel_feedback`."
+)
+
 DOCTOR = register(
     OutcomeTool(
         name="keel_connection_check",
+        listed_level1_description=_LISTED_LEVEL1_CONNECTION_CHECK,
         required_action="audit.read",
         cli_path=("doctor",),
         toolset="always",

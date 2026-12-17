@@ -1,0 +1,381 @@
+{
+  "measures": [
+    {
+      "id": "sharpe.engine.window",
+      "family": "sharpe",
+      "definition": "a backtest's bar returns, the first measured from starting cash; every bar of the window, warm-up bars included; mean over sample standard deviation, times the root of the bars in a 365-day year.",
+      "unit": "ratio",
+      "floor": "2 bars",
+      "floor_detail": {
+        "count": 2,
+        "of": "bars",
+        "below": "not a number"
+      }
+    },
+    {
+      "id": "sharpe.engine.active",
+      "family": "sharpe",
+      "definition": "a backtest's bar returns; the bars from the first produced weight on, so warm-up bars are left out; mean over sample standard deviation, times the root of the bars in a 365-day year.",
+      "unit": "ratio",
+      "floor": "2 bars",
+      "floor_detail": {
+        "count": 2,
+        "of": "bars",
+        "below": "not a number"
+      }
+    },
+    {
+      "id": "sharpe.research.daily",
+      "family": "sharpe",
+      "definition": "daily returns by covered day, from the equity at each day's last bar; every covered day that has a return (a day with no bar is left out, never counted as zero), where a study's own run counts warm-up days as days of zero return and a stored backtest read into a study leaves them out; mean over sample standard deviation, times the root of 365.",
+      "unit": "ratio",
+      "floor": "2 days",
+      "floor_detail": {
+        "count": 2,
+        "of": "days",
+        "below": "not a number"
+      }
+    },
+    {
+      "id": "sharpe.book.daily",
+      "family": "sharpe",
+      "definition": "a paper or live book's daily time-weighted returns, net of deposits and withdrawals; every day in the book's equity curve, by the date of its snapshots; mean over sample standard deviation, times the root of 365, rounded to 2 places.",
+      "unit": "ratio",
+      "floor": "2 days",
+      "floor_detail": {
+        "count": 2,
+        "of": "days",
+        "below": "null"
+      }
+    },
+    {
+      "id": "sharpe.research.daily_full",
+      "family": "sharpe",
+      "definition": "daily returns by covered day, from the equity at each day's last bar; every covered day that has a return, warm-up days counted as days of zero return; mean over sample standard deviation, times the root of 365.",
+      "unit": "ratio",
+      "floor": "2 days",
+      "floor_detail": {
+        "count": 2,
+        "of": "days",
+        "below": "not a number"
+      }
+    },
+    {
+      "id": "sharpe.research.daily_after_warmup",
+      "family": "sharpe",
+      "definition": "daily returns by covered day, from the equity at each day's last bar; the covered days after the engine's warm-up bars that have a return; mean over sample standard deviation, times the root of 365.",
+      "unit": "ratio",
+      "floor": "2 days",
+      "floor_detail": {
+        "count": 2,
+        "of": "days",
+        "below": "not a number"
+      }
+    },
+    {
+      "id": "return.engine.window",
+      "family": "return",
+      "definition": "a backtest's end value over its starting cash, less 1; the whole window, warm-up bars included; not annualised.",
+      "unit": "percent",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "return.research.daily",
+      "family": "return",
+      "definition": "daily returns by covered day, compounded, less 1; every covered day that has a return (a day with no bar is left out, never counted as zero), where a study's own run counts warm-up days as days of zero return and a stored backtest read into a study leaves them out; not annualised.",
+      "unit": "fraction",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "return.research.cagr",
+      "family": "return",
+      "definition": "daily returns by covered day, compounded; every covered day that has a return (a day with no bar is left out, never counted as zero), where a study's own run counts warm-up days as days of zero return and a stored backtest read into a study leaves them out; raised to the power 365 over the number of days, less 1.",
+      "unit": "fraction a year",
+      "floor": "365 days",
+      "floor_detail": {
+        "count": 365,
+        "of": "days",
+        "below": "withheld"
+      }
+    },
+    {
+      "id": "return.research.cagr_full",
+      "family": "return",
+      "definition": "daily returns by covered day, from the equity at each day's last bar; every covered day that has a return, warm-up days counted as days of zero return; raised to the power 365 over the number of days, less 1.",
+      "unit": "fraction a year",
+      "floor": "365 days",
+      "floor_detail": {
+        "count": 365,
+        "of": "days",
+        "below": "withheld"
+      }
+    },
+    {
+      "id": "return.research.cagr_after_warmup",
+      "family": "return",
+      "definition": "daily returns by covered day, from the equity at each day's last bar; the covered days after the engine's warm-up bars that have a return; raised to the power 365 over the number of days, less 1.",
+      "unit": "fraction a year",
+      "floor": "365 days",
+      "floor_detail": {
+        "count": 365,
+        "of": "days",
+        "below": "withheld"
+      }
+    },
+    {
+      "id": "return.read.slice",
+      "family": "return",
+      "definition": "a stored backtest's equity at a slice's last bar over its equity just before the slice's first bar, less 1; the bars whose covered day is inside the slice; not annualised.",
+      "unit": "percent, 2 places",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "return.book.daily",
+      "family": "return",
+      "definition": "a paper or live book's daily time-weighted returns, compounded, less 1; every day in the book's equity curve, by the date of its snapshots; not annualised.",
+      "unit": "percent, 2 places",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "drawdown.engine.window",
+      "family": "drawdown",
+      "definition": "the largest fall of a backtest's end-of-bar value from its running high; the high starts at the first bar's value, not at starting cash; every bar of the window; not annualised.",
+      "unit": "percent, positive",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "drawdown.research.daily",
+      "family": "drawdown",
+      "definition": "the largest fall of compounded day-end growth from its running high; the high is never below the start; every covered day that has a return (a day with no bar is left out, never counted as zero), where a study's own run counts warm-up days as days of zero return and a stored backtest read into a study leaves them out; not annualised.",
+      "unit": "fraction, negative",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "drawdown.research.fall_from_high_start",
+      "family": "drawdown",
+      "definition": "the largest fall from the running high as a share of the STARTING capital, not of the high; on bar values when the full curve is kept, else on day-end growth; every bar, or every covered day that has a return; not annualised.",
+      "unit": "fraction, negative",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "drawdown.read.slice",
+      "family": "drawdown",
+      "definition": "the largest fall of a stored backtest's equity inside a slice from its running high; the high starts at the slice's opening equity; the bars whose covered day is inside the slice; not annualised.",
+      "unit": "percent, negative, 2 places",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "drawdown.book.daily",
+      "family": "drawdown",
+      "definition": "the largest fall of a paper or live book's compounded daily time-weighted returns from their running high; every day in the book's equity curve, by the date of its snapshots; not annualised.",
+      "unit": "percent, positive, 2 places",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "volatility.research.daily",
+      "family": "volatility",
+      "definition": "daily returns by covered day; every covered day that has a return (a day with no bar is left out, never counted as zero), where a study's own run counts warm-up days as days of zero return and a stored backtest read into a study leaves them out; sample standard deviation times the root of 365.",
+      "unit": "fraction a year",
+      "floor": "2 days",
+      "floor_detail": {
+        "count": 2,
+        "of": "days",
+        "below": "not a number"
+      }
+    },
+    {
+      "id": "volatility.research.daily_full",
+      "family": "volatility",
+      "definition": "daily returns by covered day, from the equity at each day's last bar; every covered day that has a return, warm-up days counted as days of zero return; sample standard deviation times the root of 365.",
+      "unit": "fraction a year",
+      "floor": "2 days",
+      "floor_detail": {
+        "count": 2,
+        "of": "days",
+        "below": "not a number"
+      }
+    },
+    {
+      "id": "volatility.research.daily_after_warmup",
+      "family": "volatility",
+      "definition": "daily returns by covered day, from the equity at each day's last bar; the covered days after the engine's warm-up bars that have a return; sample standard deviation times the root of 365.",
+      "unit": "fraction a year",
+      "floor": "2 days",
+      "floor_detail": {
+        "count": 2,
+        "of": "days",
+        "below": "not a number"
+      }
+    },
+    {
+      "id": "turnover.engine.traded",
+      "family": "turnover",
+      "definition": "a backtest's traded notional, every order's size times its price, over starting cash; every order of the whole window, as one total and not a figure a day; not annualised.",
+      "unit": "multiple of starting cash",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "turnover.research.target",
+      "family": "turnover",
+      "definition": "the change in TARGET weight, the absolute change summed over coins and over a day's bars; it is read before the execution buffer, so it is not what was traded; the mean over the covered days of the target book (the first bar counts its whole gross weight); not annualised.",
+      "unit": "fraction of capital a day",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "turnover.engine.traded.day",
+      "family": "turnover",
+      "definition": "a backtest's traded notional, every order's size times its price, over starting cash; a study's map serves a whole run's figure the same way; divided by the covered days of the stretch read, and over a whole run it is turnover.engine.traded a day; not annualised.",
+      "unit": "multiple of starting cash a day",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "cost.engine.fees",
+      "family": "cost",
+      "definition": "the fees on every order in a backtest's order log, summed; funding and slippage are not in it; every order of the whole window; not annualised.",
+      "unit": "account currency",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "count.engine.trades",
+      "family": "count",
+      "definition": "a backtest's trades: each order that reduces or closes a position, plus one for each position still open at the end; the whole window; not annualised.",
+      "unit": "count",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "count.engine.closed_trades",
+      "family": "count",
+      "definition": "a backtest's closed trades: each order that reduces or closes a position; the whole window; not annualised.",
+      "unit": "count",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "count.engine.positions",
+      "family": "count",
+      "definition": "a backtest's positions, each from flat to held and back to flat or to the other side: the closed ones plus those still open at the end; the whole window; not annualised.",
+      "unit": "count",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "count.engine.open_at_end",
+      "family": "count",
+      "definition": "a backtest's positions still open at its last bar; each is also one open trade, so it is the part of the trades and of the positions that no win rate counts; the last bar of the window; not annualised.",
+      "unit": "count",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "count.read.positions",
+      "family": "count",
+      "definition": "a backtest's listed positions: those with at least one stored closing row, so every closed position and the realised part of one still open; a position that was never reduced is not listed; the positions opened in the asked window, or the whole run; not annualised.",
+      "unit": "count",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "count.book.trades",
+      "family": "count",
+      "definition": "a paper or live book's fills that realised a profit or a loss; every fill of the book; not annualised.",
+      "unit": "count",
+      "floor": "none",
+      "floor_detail": null
+    },
+    {
+      "id": "win_rate.engine.trades",
+      "family": "win_rate",
+      "definition": "a backtest's closed TRADES, each order that reduces or closes a position: those with a profit after fees, over all of them; the whole window (a position still open at the end is not counted); not annualised.",
+      "unit": "percent",
+      "floor": "1 closed trades",
+      "floor_detail": {
+        "count": 1,
+        "of": "closed trades",
+        "below": "not a number"
+      }
+    },
+    {
+      "id": "win_rate.engine.positions",
+      "family": "win_rate",
+      "definition": "a backtest's closed POSITIONS, each from flat to held and back: those with a profit after fees, over all of them; the whole window (a position still open at the end is not counted); not annualised.",
+      "unit": "percent",
+      "floor": "1 closed positions",
+      "floor_detail": {
+        "count": 1,
+        "of": "closed positions",
+        "below": "not a number"
+      }
+    },
+    {
+      "id": "win_rate.read.positions",
+      "family": "win_rate",
+      "definition": "a backtest's listed positions, those with at least one stored closing row: the ones whose realised profit after fees is positive, over all of them; the positions opened in the asked window, or the whole run; not annualised.",
+      "unit": "percent, 1 place",
+      "floor": "1 listed positions",
+      "floor_detail": {
+        "count": 1,
+        "of": "listed positions",
+        "below": "null"
+      }
+    },
+    {
+      "id": "win_rate.research.trades",
+      "family": "win_rate",
+      "definition": "a study's trade records: those with a positive return, over all of them; the return is after costs and funding where the record holds them, else before fees and funding, and the row says which; the trades in the study's window; not annualised.",
+      "unit": "fraction",
+      "floor": "1 trades",
+      "floor_detail": {
+        "count": 1,
+        "of": "trades",
+        "below": "not a number"
+      }
+    },
+    {
+      "id": "win_rate.book.trades",
+      "family": "win_rate",
+      "definition": "a paper or live book's fills with a realised profit, over its fills that realised a profit or a loss; every fill of the book; not annualised.",
+      "unit": "percent, 2 places",
+      "floor": "1 fills",
+      "floor_detail": {
+        "count": 1,
+        "of": "fills",
+        "below": "null"
+      }
+    },
+    {
+      "id": "gap.book.test",
+      "family": "gap",
+      "definition": "a paper book's return less its reference backtest's return, both measured from the starting capital; positive when the book is ahead; the bars from the book's first bar to the last bar both cover; not annualised.",
+      "unit": "basis points",
+      "floor": "none",
+      "floor_detail": null
+    }
+  ],
+  "count": 37,
+  "family": null,
+  "families": [
+    "sharpe",
+    "return",
+    "drawdown",
+    "volatility",
+    "turnover",
+    "cost",
+    "count",
+    "win_rate",
+    "gap"
+  ]
+}

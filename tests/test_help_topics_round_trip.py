@@ -97,6 +97,8 @@ SERVED_DOCS = (
     "common_mistakes",
     "composition",
     "composition_mechanics",
+    # Round L2 (the DSL lane, K5): worked compositions, declared in LAYERS.yaml as reference.
+    "composition_patterns",
     "data_loading",
     "dsl_syntax",
     "entry_exit_patterns",

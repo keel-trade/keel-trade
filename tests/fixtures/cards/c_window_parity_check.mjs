@@ -169,6 +169,54 @@ result.chartInside = await shown(
   { ...backtestEnv, curve: curveEnding("2026-09-10T00:00:00Z") },
   readout,
 );
+// The point-naming rule (Q-10403): every point's readout, read by stepping
+// the chart's slider from Home through each point. A daily clock names each
+// point by the day its bar covers; an intraday clock names the UTC close.
+// The audit's fixture (ALIGNMENT-AUDIT-2026-12-16 D-4): window [Sep 20,
+// Sep 23), so 1d points closing Sep 21/22/23 00:00 cover Sep 20/21/22.
+const everyReadout = () => {
+  const hit = document.querySelector(".hit");
+  const r = document.querySelector(".readout");
+  if (!hit || !r) return null;
+  const out = [];
+  const n = Number(hit.getAttribute("aria-valuemax")) + 1;
+  hit.dispatchEvent(new KeyboardEvent("keydown", { key: "Home" }));
+  out.push(r.innerText.trim());
+  for (let i = 1; i < n; i++) {
+    hit.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+    out.push(r.innerText.trim());
+  }
+  return out;
+};
+const clocked = (clock, stamps) => ({
+  view: { ...backtestEnv.view, config: { clock } },
+  curve: { points: stamps.map((t, i) => [t, 10000 + 100 * i, 0]) },
+});
+result.pointNames = {};
+for (const [clock, stamps] of [
+  [
+    "1d",
+    ["2026-09-21T00:00:00Z", "2026-09-22T00:00:00Z", "2026-09-23T00:00:00Z"],
+  ],
+  [
+    "1d @ 12h",
+    ["2026-09-20T12:00:00Z", "2026-09-21T12:00:00Z", "2026-09-22T12:00:00Z"],
+  ],
+  [
+    "1d @ 4h",
+    ["2026-09-20T04:00:00Z", "2026-09-21T04:00:00Z", "2026-09-22T04:00:00Z"],
+  ],
+  [
+    "4h",
+    ["2026-09-22T16:00:00Z", "2026-09-22T20:00:00Z", "2026-09-23T00:00:00Z"],
+  ],
+]) {
+  result.pointNames[clock] = await shown(
+    "backtest",
+    clocked(clock, stamps),
+    everyReadout,
+  );
+}
 // The adapter's own rule, over the fixture's second run (a served last_bar
 // two days before end − 1): it must READ last_bar, not re-derive it — and,
 // the control, re-derive end − 1 day when no last_bar is served.

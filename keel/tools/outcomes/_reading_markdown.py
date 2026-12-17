@@ -73,6 +73,8 @@ _COMPONENT_PROSE = {
     "status",
     "deterministic",
     "range_note",
+    "branches",
+    "slot_reads",
 }
 
 #: Parameter keys rendered as their own columns; everything else lands in
@@ -110,8 +112,14 @@ def render_component(entry: dict, *, detail: bool = True) -> str:
         )
     category = "/".join(str(c) for c in (entry.get("category"), entry.get("sub_category")) if c)
     lines = [f"### {entry.get('name')}" + (f" · {category}" if category else "")]
-    types = f"`{entry.get('input_type')}` → `{entry.get('output_type')}`"
-    lines.append(types)
+    # A declaration (`Execution`, `Globals`, …; 3C-36) has neither type: no "`None` → `None`" line.
+    if entry.get("input_type") is not None or entry.get("output_type") is not None:
+        lines.append(f"`{entry.get('input_type')}` → `{entry.get('output_type')}`")
+    # K2 (L2-71, level 1 only; absent otherwise): what each branch of a composer carries, and the slots it reads
+    if entry.get("branches"):
+        lines.append(f"Branches: {entry['branches']}")
+    if entry.get("slot_reads"):
+        lines.append(f"Reads slots: {', '.join(str(r) for r in entry['slot_reads'])}")
     if entry.get("description"):
         lines.append(str(entry["description"]).strip())
     description_words = " ".join(str(entry.get("description") or "").split())
@@ -185,17 +193,73 @@ def render_component(entry: dict, *, detail: bool = True) -> str:
     return "\n".join(lines)
 
 
+#: Q-9755: what a ``cannot`` entry's read carries. Every ``read:`` in a ``cannot:`` line names a section whose code is a
+#: plain ```` ```python ```` block, which ``fenced_blocks_test.py`` holds to "parses and validates clean"
+#: (``tests/test_rl2_dsl_search_compose.py`` holds each read to such a section).
+CANNOT_READ_WORDS = (
+    "carries a strategy that compiles as written, for keel_strategy_compose(dry_run=true)."
+)
+
+
 def _render_search(envelope: dict) -> str:
     results = envelope.get("results") or []
-    lines = [
+    # 3C-37: "nothing matches closely" leads and an empty search's hint follows the count, so the text a host shows
+    # opens with them rather than ending in the details JSON.
+    note, hint = envelope.get("note"), envelope.get("hint")
+    lines = [str(note)] if isinstance(note, str) and note else []
+    # K4 (L2-73, level 1 only; absent otherwise): the composition the query names leads, then what cannot be built
+    for item in envelope.get("compose") or []:
+        if isinstance(item, dict):
+            read = ((item.get("read") or {}).get("args") or {}).get(
+                "topic"
+            ) or "composition_patterns"
+            lines.append(
+                f"Composed from parts: {item.get('builds')} ({', '.join(item.get('parts') or [])}); "
+                f'keel_help(topic="{read}") works it out.'
+            )
+    for item in envelope.get("cannot") or []:
+        if isinstance(item, dict):
+            line = f"Not buildable: {item.get('why')}. Nearest: {item.get('nearest')}."
+            read = ((item.get("read") or {}).get("args") or {}).get("topic")
+            if read:
+                # Q-9755: the section's strategy builds the nearest, so a dry run is one copy away
+                line += f' keel_help(topic="{read}") {CANNOT_READ_WORDS}'
+            lines.append(line)
+    # RL2b search (level 1 only; absent otherwise): the sections to read first, and what a keyword or filter hid
+    read = envelope.get("read")
+    if isinstance(read, dict) and read.get("topics"):
+        lines.append("Read first: " + ", ".join(f'keel_help(topic="{t}")' for t in read["topics"]))
+    if isinstance(envelope.get("outside"), str):
+        lines.append(f"Left out: {envelope['outside']}")
+    lines.append(
         f"{envelope.get('total', len(results))} components"
         + (f" (limit {envelope['limit']})" if envelope.get("limit") is not None else "")
-    ]
+    )
+    if isinstance(hint, str) and hint:
+        lines.append(hint)
     for entry in results:
         if isinstance(entry, dict):
             lines.append("")
             lines.append(render_component(entry))
-    rest = _details(envelope, {"results", "total", "limit"})
+    more = envelope.get("more")
+    if isinstance(more, dict) and more.get("topics"):
+        lines.append("")
+        lines.append("Also: " + ", ".join(f'keel_help(topic="{t}")' for t in more["topics"]))
+    rest = _details(
+        envelope,
+        {
+            "results",
+            "total",
+            "limit",
+            "note",
+            "hint",
+            "compose",
+            "cannot",
+            "read",
+            "outside",
+            "more",
+        },
+    )
     if rest:
         lines.append(rest)
     lines.extend(_links(envelope))
@@ -256,6 +320,37 @@ def render_help(envelope: dict) -> str | None:
         if rest:
             lines.append("")
             lines.append(rest)
+        return "\n".join(lines) + "\n"
+    # RL2b search (level 1 only): words answer with the passages that match, a long topic with its outline
+    matches = envelope.get("matches")
+    if isinstance(matches, list) and matches:
+        lines = [str(envelope.get("note") or "")]
+        for m in matches:
+            if isinstance(m, dict):
+                lines += [
+                    "",
+                    f"### {m.get('address')} · {m.get('title')}",
+                    str(m.get("passage") or ""),
+                ]
+        rest = _details(envelope, {"matches", "note"})
+        if rest:
+            lines += ["", rest]
+        return "\n".join(lines) + "\n"
+    outline = envelope.get("outline")
+    if isinstance(outline, list) and outline:
+        lines = [f"topic: {envelope.get('topic')}", "", str(envelope.get("lead") or "")]
+        for row in outline:
+            if isinstance(row, dict):
+                pad = "  " if row.get("level") == 3 else ""
+                lines.append(
+                    f"{pad}- `{row.get('address')}` {row.get('title')}: {row.get('first') or ''}".rstrip(
+                        ": "
+                    )
+                )
+        lines += ["", str(envelope.get("note") or "")]
+        rest = _details(envelope, {"topic", "lead", "outline", "note"})
+        if rest:
+            lines += ["", rest]
         return "\n".join(lines) + "\n"
     return None
 

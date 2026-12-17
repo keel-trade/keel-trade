@@ -95,7 +95,8 @@ def test_accounts_list_with_id_returns_detail(ctx):
     mock_get.assert_called_once_with("/v1/accounts/acc_abc")
 
     env = result.to_envelope()
-    assert env["hero_url"] == "https://app.usekeel.io/accounts/acc_abc"
+    # F-A1: no per-account page (`/accounts/{id}` was a 404); the accounts page lists it.
+    assert env["hero_url"] == "https://app.usekeel.io/accounts"
     assert env["share_url"] is None
     assert env["account"]["account_id"] == "acc_abc"
     assert env["account"]["agent_address"] == "0xagent"
@@ -185,7 +186,8 @@ def test_share_create_strategy_returns_share_url(ctx):
 
     env = result.to_envelope()
     assert env["run_id"] == "shr_abc123"
-    assert env["hero_url"] == "https://app.usekeel.io/share-links"
+    # F-A1: the shared strategy's own page (the app has no shares page; `/share-links` was a 404).
+    assert env["hero_url"] == "https://app.usekeel.io/strategies/str_xyz/edit"
     # share_url IS populated for this tool — the one exception.
     assert env["share_url"] == "https://usekeel.io/share/shr_abc123?ref=ZACH42"
     assert env["share_id"] == "shr_abc123"
@@ -292,7 +294,8 @@ def test_audit_list_last_returns_events(ctx):
     assert mock_get.call_args.kwargs == {"limit": 5}
 
     env = result.to_envelope()
-    assert env["hero_url"] == "https://app.usekeel.io/audit"
+    # F-A1: no app page lists audit events (`/audit` was a 404), so no page link.
+    assert "hero_url" not in env
     assert env["share_url"] is None
     assert len(env["events"]) == 2
     e0 = env["events"][0]

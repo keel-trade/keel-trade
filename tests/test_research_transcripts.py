@@ -175,7 +175,11 @@ def transcript(name: str) -> dict:
 
     _bootstrap()
     client = RecordingClient()
-    result = OUTCOMES[name].handler(dict(CALLS[name]), ToolContext(api_client=client))
+    # The app origin is pinned: since 3C-34 a context's default follows the configured API (a developer's stored
+    # login, or a login another test left bound), which test_app_origin_follows_api holds; the transcript is about
+    # what the SDK sends and returns.
+    ctx = ToolContext(api_client=client, app_url="https://app.usekeel.io")
+    result = OUTCOMES[name].handler(dict(CALLS[name]), ctx)
     envelope = _masked(json.loads(json.dumps(result.to_envelope(), default=str)))
     return {"call": CALLS[name], "requests": client.requests, "envelope": envelope}
 

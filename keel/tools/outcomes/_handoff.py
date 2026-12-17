@@ -53,7 +53,6 @@ from typing import Any
 from keel.errors import (
     FORBIDDEN_UPSELL_RE,
     PLAN_FLOOR_CODES,
-    WEB_APP_SENTENCE,
     EntitlementError,
     KeelError,
     assert_plan_copy,
@@ -61,13 +60,12 @@ from keel.errors import (
     floor_headline,
     floor_info,
     floor_wall_lines,
-    limit_more_clause,
     more_plan_names,
+    own_plan_name,
     plan_limit_detail,
     quota_allowance_note,
     quota_headline,
     quota_is_concurrent_cap,
-    quota_plans_line,
     quota_reset_text,
     quota_suggestion,
     quota_wall_lines,
@@ -80,6 +78,7 @@ from ._toolsets import is_listed_profile
 __all__ = [
     "HandoffRequired",
     "anon_signin_handoff",
+    "card_limit_view",
     "deploy_web_handoff",
     "live_scope_handoff",
     "maybe_floor_handoff",
@@ -188,6 +187,7 @@ class HandoffRequired(KeelError):
         docs_url: str | None = None,
         input: dict | None = None,
         require_do_nothing: bool = True,
+        go_live: dict[str, Any] | None = None,
     ) -> None:
         if not blocked_action or not isinstance(blocked_action, str):
             raise ValueError("HandoffRequired requires a non-empty blocked_action")
@@ -215,9 +215,13 @@ class HandoffRequired(KeelError):
         self.limit_details = dict(limit_details) if limit_details is not None else None
         self.cost = dict(cost) if cost is not None else None
         self.limit_view = dict(limit_view) if limit_view is not None else None
+        # Level 1 only (RW-46): what going live would deploy and what proves it (`go_live_basis`). None: no key.
+        self.go_live = dict(go_live) if go_live is not None else None
 
-    def to_envelope(self) -> dict:
-        envelope = super().to_envelope()
+    def envelope_fields(self) -> dict:
+        # The handoff's fields ride beside the §13.5 ones; the refusal shape
+        # (`KeelError.to_envelope`, level 1 on) is built over all of them.
+        envelope = super().envelope_fields()
         envelope["blocked_action"] = self.blocked_action
         envelope["reason"] = self.reason
         envelope["required_actor"] = "human"
@@ -229,6 +233,8 @@ class HandoffRequired(KeelError):
             envelope["cost"] = self.cost
         if self.limit_view is not None:
             envelope["limit_view"] = self.limit_view
+        if self.go_live is not None:
+            envelope["go_live"] = self.go_live
         envelope["talking_points"] = list(self.talking_points)
         envelope["resume"] = dict(self.resume)
         return envelope
@@ -288,7 +294,7 @@ def anon_signin_handoff(
             "without your explicit approval."
         ),
     ]
-    return HandoffRequired(
+    wall = HandoffRequired(
         reason,
         blocked_action=blocked_action,
         reason=reason,
@@ -309,10 +315,14 @@ def anon_signin_handoff(
         },
         limit_details=limit_details,
         suggestion=(
-            "Ask the user to sign in (`keel_auth_login`); their anonymous "
-            "work transfers automatically, then re-run the blocked call."
+            "This call needs a signed-in account (`keel_auth_login`); anonymous "
+            "work transfers automatically at sign-in, and the blocked call then runs."
         ),
     )
+    # The refusal shape's cause (lane D2): signing in is the session's step,
+    # whatever wall sent the caller here.
+    wall.cause = "auth_required"
+    return wall
 
 
 # ─── Deploy-intent minting (spec 03 R2 client half) ─────────────────────
@@ -333,8 +343,9 @@ def mint_deploy_intent(ctx: ToolContext, strategy_id: str) -> dict[str, Any] | N
       silent behavior fork: both outcomes are correct destinations —
       callers fall back to an owned app URL and the envelope still
       validates. Sizing inside ``suggested_config`` is server-computed
-      (drawdown rule); this client never sends sizing (the endpoint
-      rejects any extra field with a 422).
+      (level 1: the app's suggested minimum for the version going live;
+      off: the drawdown rule); this client never sends sizing (the
+      endpoint rejects any extra field with a 422).
     """
     if is_listed_profile():
         return None
@@ -343,10 +354,15 @@ def mint_deploy_intent(ctx: ToolContext, strategy_id: str) -> dict[str, Any] | N
         # anon branch in every wall builder returns before minting, and
         # this guard keeps any future caller from re-opening the dead-end.
         return None
+    body: dict[str, Any] = {"strategy_id": strategy_id}
+    from . import _toolsets
+
+    if _toolsets.level1_on("go_live_minimum"):
+        # Level 1 (D-03): ask for the size's block: the version going live, the backtest it rests on, or why there
+        # is no size. Its presence in `suggested_config` is the echo; off, the request is today's, byte for byte.
+        body["include"] = ["sizing_with_minimum"]
     try:
-        resp = ctx.get_client().post(
-            "/v1/deployments/deploy-intents", json={"strategy_id": strategy_id}
-        )
+        resp = ctx.get_client().post("/v1/deployments/deploy-intents", json=body)
     except Exception:  # noqa: BLE001 — best-effort deep link; owned-URL fallback is equivalent
         return None
     if not isinstance(resp, dict) or not resp.get("handoff_url"):
@@ -358,17 +374,338 @@ def _intent_cost(intent: dict[str, Any] | None) -> dict[str, Any] | None:
     """Exact server-computed sizing numbers for the envelope's ``cost``.
 
     Straight from the mint response — never invented. ``None`` when the
-    server had no sizing evidence (no drawdown-bearing backtest yet).
+    server served no size and no level 1 block (today: no drawdown-bearing
+    backtest yet). With the block (level 1, D-03) ``cost`` is served even
+    with no size, so its words can say why there is none (the version
+    going live has no backtest).
     """
     if not intent:
         return None
     suggested = intent.get("suggested_config")
-    if not isinstance(suggested, dict) or suggested.get("sizing_usd") is None:
+    if not isinstance(suggested, dict):
         return None
-    return {
-        "suggested_sizing_usd": suggested["sizing_usd"],
+    block = suggested.get("sizing_with_minimum")
+    if suggested.get("sizing_usd") is None and not isinstance(block, dict):
+        return None
+    cost = {
+        "suggested_sizing_usd": suggested.get("sizing_usd"),
         "sizing_basis": suggested.get("sizing_basis"),
     }
+    if isinstance(block, dict):
+        # Level 1 (D-03): served only when the mint was asked for it; absent, `cost` is today's. The size in
+        # words rides here, as `keel_live_deploy`'s preview carries it in `deploy_intent.sizing_words`: a talking
+        # point may not name a dollar figure (`validate_talking_points` refuses "$5…" as a price).
+        from ._paper_book import go_live_sizing_words
+
+        cost["sizing_with_minimum"] = block
+        words = go_live_sizing_words(suggested)
+        if words:
+            cost["sizing_words"] = words
+    return cost
+
+
+# ─── Level 1: next calls on answers, and what going live would deploy ─────
+
+
+def answer_next_call(tool: str, args: dict[str, Any], reason: str) -> dict[str, Any] | None:
+    """The next call an answer carries with level 1 on (RW-52, round 3b item 22): ``{tool, args, reason}``, the shape
+    of a refusal's ``next_call`` (``keel.errors.refusal_shape``). ``None`` while level 1 is off (no key: today's
+    answer) or for a tool this surface does not list for this caller (never a call the caller cannot make). A
+    ``None`` argument is one the call cannot fill: it is named in ``fill``, as a refusal's is."""
+    from keel.errors import tool_on_surface
+
+    from ._toolsets import level1_on
+
+    if not level1_on() or not tool_on_surface(tool):
+        return None
+    call: dict[str, Any] = {"tool": tool, "args": {k: v for k, v in args.items() if v is not None}}
+    unfilled = sorted(k for k, v in args.items() if v is None)
+    if unfilled:
+        call["fill"] = unfilled
+    call["reason"] = reason
+    return call
+
+
+#: Q-10634 (level 4 baseline: a fresh session took 4 to 6 calls to find where things stood, and none read day 1's
+#: reason): what the account's overview answers, said on the answers a return visit opens with.
+LEFT_OFF_REASON = (
+    "Where things stood when the account was last used: its running books, newest results and runs, and the "
+    "records kept about them, each with its words."
+)
+
+
+def left_off_call() -> dict[str, Any] | None:
+    """Q-10634: ``keel_find(question="overview")`` as the next call an answer a return visit opens with carries
+    (account status, the all-books monitor, the strategy search). Level 1 on and the service listing ``find`` and
+    ``overview`` only (the question refuses otherwise); ``None`` off, so the answer is today's."""
+    from ._toolsets import level1_on
+
+    if not (level1_on("find") and level1_on("overview")):
+        return None
+    return answer_next_call("keel_find", {"question": "overview"}, LEFT_OFF_REASON)
+
+
+def paper_slots(ctx: ToolContext) -> dict[str, Any] | None:
+    """The paper slots used, the limit and what is left (``plan_status``'s ``paper`` block, one ``/v1/me`` read), or
+    ``None`` when the paper tools are not served here or the read fails. Asked only with level 1 on (L2-3).
+
+    A fork is no plan read, so the plans that run more (``more_plans``) ride only at or near the limit, by the one
+    rule every limit answer keeps (``keel.errors.MORE_CLAUSE_TIERS`` of :func:`keel.errors.block_tier`, the twin of
+    ``platform_auth.quota.more_clause_due``: a small meter's last slot, 75%, 90%, none left); a ready count names
+    none (mcp-conversion D-15, Q-9811). Q-10661: a fork at 0 of 10 paper slots named Pro (L4-05 Sonnet)."""
+    from keel.errors import MORE_CLAUSE_TIERS, block_tier
+
+    from .plan_status import PAPER_UNIT, _cap_block, _paper_served
+
+    if not _paper_served():
+        return None
+    try:
+        me = ctx.get_client().get("/v1/me")
+    except Exception:  # noqa: BLE001 — an advisory read never fails the answer it rides
+        return None
+    block = _cap_block(me, PAPER_UNIT) if isinstance(me, dict) else None
+    if block is not None and block_tier(block) not in MORE_CLAUSE_TIERS:
+        block.pop("more_plans", None)
+    return block
+
+
+def backtests_out(ctx: ToolContext) -> str | None:
+    """The backtest count and its reset when NONE is left ("0 of 20 backtests left; resets Jan 16.", the one count
+    sentence, ``keel.errors.render_quota_sentence``), from one ``/v1/me`` read; ``None`` when any is left, the
+    allowance is unlimited, the read fails or the server sent no count (never guessed).
+
+    Q-10663: an answer offers no action the person has no allowance for. A save at 0 backtests left offered
+    ``keel_backtest_run`` of the new version as its next call (L4-08, both models); it now says what is left and when
+    in its place."""
+    from .plan_status import _served_blocks
+
+    try:
+        me = ctx.get_client().get("/v1/me")
+    except Exception:  # noqa: BLE001 — an advisory read never fails the answer it rides
+        return None
+    block = _served_blocks(me).get("backtest_runs") if isinstance(me, dict) else None
+    if not isinstance(block, dict) or block.get("remaining") != 0:
+        return None
+    from keel.errors import render_quota_sentence
+
+    return render_quota_sentence(block)
+
+
+def fork_next_call(
+    ctx: ToolContext, strategy_id: Any
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """``(next_call, paper_slots)`` for a fork's answer with level 1 on (RW-52, L2-1, L2-3; round 3b items 22, 32):
+    the backtest of the copy, with the paper slots beside it. ``(None, None)`` off.
+
+    Q-10684 (level 4 final build, L4-C1, C2, C4): the call was the paper start whenever a slot was free, and a copy
+    has no backtest of its own ("No backtest yet"); with the trade-now paper default an agent that followed it put an
+    untested copy into its paper slot, trading at once. The paper start is the step after a tested result; when no
+    slot is free the slots say so (J02 leg 3 started a run it already knew would be refused)."""
+    from ._toolsets import level1_on
+
+    if not level1_on() or not isinstance(strategy_id, str) or not strategy_id:
+        return None, None
+    slots = paper_slots(ctx)
+    remaining = (slots or {}).get("remaining")
+    if remaining == 0:
+        reason = (
+            "Runs a backtest of the copy, which has none of its own. No paper slot is free "
+            f"({slots.get('used')} of {slots.get('limit')} in use), so a paper start would be refused."
+        )
+    else:
+        free = (
+            f" ({remaining} of {slots.get('limit')} paper slots free)"
+            if isinstance(remaining, int) and slots
+            else ""
+        )
+        reason = (
+            "Runs a backtest of the copy, which has none of its own. A paper start trades at once, so it is the "
+            f"step after a tested result{free}."
+        )
+    call = answer_next_call("keel_backtest_run", {"strategy_id": strategy_id}, reason)
+    return call, slots
+
+
+def _version_word(sequence: Any) -> str:
+    return (
+        f"v{sequence}"
+        if isinstance(sequence, int) and not isinstance(sequence, bool)
+        else "its newest version"
+    )
+
+
+#: L2-54 (T25): keel-api's read-only size preview (level 1, capability ``go_live_minimum``): the mint's
+#: ``suggested_config`` with ``sizing_with_minimum``, and nothing minted.
+SIZE_PREVIEW_PATH = "/v1/deployments/deploy-intents/preview"
+
+
+def _previewed_size(client: Any, strategy_id: str) -> dict[str, Any] | None:
+    """The size preview's ``suggested_config`` for ``strategy_id``, or ``None`` when the read fails (an older
+    service, a refusal, an unsupported shape). A read: nothing is minted and nothing is charged."""
+    try:
+        preview = client.get(SIZE_PREVIEW_PATH, strategy_id=strategy_id)
+    except Exception:  # noqa: BLE001 — an advisory read never fails the hand-off
+        return None
+    config = preview.get("suggested_config") if isinstance(preview, dict) else None
+    return config if isinstance(config, dict) else None
+
+
+def go_live_basis(
+    ctx: ToolContext,
+    strategy_id: str,
+    cost: dict[str, Any] | None,
+    *,
+    preview_size: bool = False,
+) -> dict[str, Any] | None:
+    """What going live would deploy and what proves it (RW-46, round 3b item 18), level 1 only; ``None`` off.
+
+    The hand-off deploys the strategy's newest version and sizes it from the backtest the service cites
+    (``cost.sizing_basis.backtest_run_id``; since D-03, with level 1 on, always a backtest of the version going live,
+    or no size), and named neither, so a hand-off could deploy v2 while the only paper book ran v1, and say nothing.
+    This names all three, read from the service: the newest version
+    (``GET …/versions/HEAD/source``), the cited backtest's version (``GET /v1/backtests/{id}``) and the strategy's
+    paper books (``GET /v1/deployments?capital_class=practice``). A read that fails says so in the block
+    (``read: false``); nothing is guessed.
+
+    ``preview_size`` (L2-54, T25): the caller holds no minted intent (``keel_app_link`` is a read), so Keel's size is
+    read from the size preview (:data:`SIZE_PREVIEW_PATH`), which mints nothing, and served as ``size`` (the
+    service's block: the size, the version and run it rests on, or why there is none) and worded by
+    ``_paper_book.go_live_size_words``. Not on the listed profile, which shows no size (the mint is never called there either), and only
+    when the service lists ``go_live_minimum``."""
+    from ._toolsets import level1_on
+
+    if not level1_on():
+        return None
+    from keel.api_path import seg
+
+    from ._paper_book import go_live_size_words
+    from ._paper_status import paper_status_word
+
+    client = ctx.get_client()
+    block: dict[str, Any] = {}
+    words: list[str] = []
+    previewed: dict[str, Any] | None = None
+    size_block: dict[str, Any] | None = None
+    if preview_size and cost is None and not is_listed_profile() and level1_on("go_live_minimum"):
+        previewed = _previewed_size(client, strategy_id)
+        if previewed is None:
+            size_block = {"read": False}
+        else:
+            cost = _intent_cost({"suggested_config": previewed})
+            sized = previewed.get("sizing_with_minimum")
+            size_block = {
+                "read": True,
+                **(
+                    dict(sized)
+                    if isinstance(sized, dict)
+                    else {"sizing_usd": previewed.get("sizing_usd")}
+                ),
+            }
+    try:
+        head = client.get(f"/v1/strategies/{seg(strategy_id)}/versions/HEAD/source")
+    except Exception:  # noqa: BLE001 — an advisory read never fails the hand-off
+        head = None
+    head = head if isinstance(head, dict) else {}
+    head_commit = head.get("commit_id")
+    version = _version_word(head.get("sequence_number"))
+    block["deploys"] = {
+        "version": head.get("sequence_number"),
+        "commit_id": head_commit,
+        "read": bool(head_commit),
+    }
+    words.append(
+        f"Going live deploys {version} ({head_commit}), the strategy's newest version."
+        if head_commit
+        else "The version going live could not be read; it is the strategy's newest version."
+    )
+    if size_block is not None:
+        block["size"] = size_block
+    basis = (
+        (cost or {}).get("sizing_basis")
+        if isinstance((cost or {}).get("sizing_basis"), dict)
+        else {}
+    )
+    run_id = basis.get("backtest_run_id")
+    if isinstance(run_id, str) and run_id:
+        try:
+            run = client.get(f"/v1/backtests/{seg(run_id)}")
+        except Exception:  # noqa: BLE001
+            run = None
+        run_commit = run.get("commit_id") if isinstance(run, dict) else None
+        same = bool(head_commit) and run_commit == head_commit
+        block["sized_from"] = {
+            "backtest_run_id": run_id,
+            "commit_id": run_commit,
+            "same_version": same if run_commit and head_commit else None,
+        }
+        if previewed is not None:
+            pass  # D-03: the preview's own words below name the size, the run and its version (once).
+        elif not run_commit or not head_commit:
+            words.append(f"The suggested size is from {run_id}; its version could not be read.")
+        elif same:
+            words.append(f"The suggested size is from {run_id}, a backtest of {version}.")
+        else:
+            words.append(
+                f"The suggested size is from {run_id}, a backtest of another version ({run_commit}), not of "
+                f"{version}; a backtest of {version} gives a size of its own."
+            )
+    if size_block is not None and size_block["read"] is False:
+        words.append("Keel's size for going live could not be read.")
+    elif size_block is not None:
+        # D-03: the size the app shows, from a backtest of the version going live, or why there is none.
+        words.append(
+            go_live_size_words(size_block) or "Keel's size for going live could not be read."
+        )
+    try:
+        listed = client.get("/v1/deployments", capital_class="practice", limit=100)
+    except Exception:  # noqa: BLE001
+        listed = None
+    rows = listed.get("data") if isinstance(listed, dict) else listed
+    if isinstance(rows, dict):
+        rows = rows.get("items")
+    if not isinstance(rows, list):
+        block["paper_books"] = {"read": False}
+        words.append("This strategy's paper books could not be read.")
+    else:
+        books = [
+            {
+                "deployment_id": row.get("deployment_id"),
+                "version": row.get("deployed_version_string"),
+                "commit_id": row.get("deployed_commit_id"),
+                # 3D-24: keel-app's word for a paper run (a running one is "Paper"), as the monitor and a save's
+                # books_left serve it; never the deployment vocabulary's "LIVE", which reads as real capital.
+                "status": paper_status_word(
+                    row.get("status"),
+                    health=row.get("health"),
+                    pause_reason=row.get("pause_reason"),
+                ),
+                "same_version": (
+                    row.get("deployed_commit_id") == head_commit
+                    if head_commit and row.get("deployed_commit_id")
+                    else None
+                ),
+            }
+            for row in rows
+            if isinstance(row, dict) and row.get("strategy_id") == strategy_id
+        ]
+        block["paper_books"] = books
+        if not books:
+            words.append("No paper book runs this strategy, so none proves the version going live.")
+        for book in books:
+            ran = book["version"] or book["commit_id"] or "a version that could not be read"
+            if book["same_version"]:
+                words.append(
+                    f"Paper book {book['deployment_id']} runs {ran}: the version going live."
+                )
+            elif book["same_version"] is False:
+                words.append(
+                    f"Paper book {book['deployment_id']} runs {ran}, not {version}: it does not prove the "
+                    "version going live."
+                )
+            else:
+                words.append(f"Paper book {book['deployment_id']} runs {ran}.")
+    block["words"] = " ".join(words)
+    return block
 
 
 # ─── Builders (the adoption surface) ─────────────────────────────────────
@@ -483,21 +820,17 @@ def maybe_quota_handoff(
             limit_details[key] = parsed[key]
 
     # The sentences the user hears — the SAME lines the 403 message is made
-    # of (`keel.errors.quota_wall_lines`, one computation owner).
+    # of (`keel.errors.quota_wall_lines`, one computation owner), and on the
+    # top plan the fact that no plan includes more (Q-10662).
     talking_points = quota_wall_lines(parsed) + list(extra_points or ())
+    top = top_plan_line(parsed)
+    if top is not None:
+        talking_points.append(top)
 
     # What the CARD draws (Q-1806): a calm plan-limit state, not a red error
-    # line — headline, reset (or how a slot frees), the plan line, and what
-    # does not use the allowance. Human sentences only: every field here is
-    # rendered as text by the host adapter, and none is a link.
-    limit_view: dict[str, Any] = {"headline": quota_headline(parsed)}
-    for key, value in (
-        ("reset", quota_reset_text(parsed)),
-        ("plans", quota_plans_line(parsed)),
-        ("note", quota_allowance_note(parsed)),
-    ):
-        if value:
-            limit_view[key] = value
+    # line. Card audit F6 (QD-104): it names no plan; the message and the
+    # talking points above keep the plan words for the agent.
+    limit_view = card_limit_view(parsed)
 
     reason = f"A plan limit on {label} stopped this call."
     suggestion = quota_suggestion(parsed)
@@ -528,6 +861,24 @@ def maybe_quota_handoff(
     )
 
 
+def top_plan_line(info: dict[str, Any]) -> str | None:
+    """``Pro is the top plan; no plan includes more.`` for a wall whose served facts say, in data, that no plan
+    includes more of this limit (``more_plans`` or ``higher_plans`` sent as an empty list) and name the caller's own
+    plan; otherwise ``None``. A server that sends neither key is never read as the top plan.
+
+    Q-10662 (L4-11p Sonnet, both builds): the paper cap on Pro said only the count and how a slot frees, and the
+    agent offered "upgrading the plan". Plan usage on the top plan already says it (Q-10611); the cap refusal is
+    where the person meets the limit, so it states the same fact. The 403 ``message`` stays the server's wall (G1);
+    this rides the talking points, which every host's model reads. No card draws it (QD-104)."""
+    said = [info.get(key) for key in ("more_plans", "higher_plans") if key in info]
+    if not said or any(not isinstance(v, list) or v for v in said):
+        return None
+    plan = own_plan_name(info)
+    if not plan:
+        return None
+    return assert_plan_copy(f"{plan} is the top plan; no plan includes more.")
+
+
 def _assert_wall_copy(*texts: Any) -> None:
     """Every text field of a plan-limit wall passes the plan-copy scan — not
     only the talking points — so a pitch cannot ride in through a field
@@ -539,6 +890,31 @@ def _assert_wall_copy(*texts: Any) -> None:
             _assert_wall_copy(*text)
         else:
             assert_plan_copy(text)
+
+
+def _without_plan(info: dict[str, Any]) -> dict[str, Any]:
+    """``info`` with the caller's own plan taken out, so its sentences say "this plan" (card audit F6)."""
+    return {k: v for k, v in info.items() if k not in ("plan", "plan_name")}
+
+
+def card_limit_view(info: dict[str, Any]) -> dict[str, Any]:
+    """A plan wall's card words (Q-1806's calm state): ``headline``, ``reset`` (or how a slot frees) and ``note``
+    (what keeps working), human sentences only and never a link.
+
+    Card audit F6 (Q-9791, founder QD-104, 2026-12-16): no card names a plan on any host, the caller's own included
+    ("Backtests: 50 of 50 used on this plan"), and no card carries the plans line ("Trader, Quant and Pro include
+    more."). The agent reads both in ``message`` and ``talking_points``, which are unchanged."""
+    plain = _without_plan(info)
+    headline = quota_headline(plain)
+    # A row that leads with the plan ("{plan} screens cover up to 30 coins") reads "this plan …": a capital first.
+    view: dict[str, Any] = {"headline": headline[:1].upper() + headline[1:]}
+    for key, value in (
+        ("reset", quota_reset_text(plain)),
+        ("note", quota_allowance_note(plain)),
+    ):
+        if value:
+            view[key] = value
+    return view
 
 
 def maybe_floor_handoff(
@@ -567,13 +943,13 @@ def maybe_floor_handoff(
     names = more_plan_names(info)
     if isinstance(info.get("higher_plans"), list) or "more_plans" in info:
         limit_details["more_plans"] = names
-    more = limit_more_clause(info)
+    # The card's words (card audit F6, QD-104): no plan named, no plans line; the message and the talking points
+    # keep them for the agent.
     limit_view: dict[str, Any] = {
-        "headline": floor_headline(info),
-        "reset": floor_change_line(info, card=True),
+        "headline": floor_headline(_without_plan(info)),
+        # Q-10631: a clock floor has no reset; what runs instead is the card's note (drawn the same way).
+        "note": floor_change_line(info, card=True),
     }
-    if more:
-        limit_view["plans"] = f"{more} {WEB_APP_SENTENCE}"
     reason = "A plan limit on the paper and live timeframe stopped this call."
     suggestion = quota_suggestion(info)
     verify_reason = (
@@ -581,7 +957,7 @@ def maybe_floor_handoff(
     )
     # The agent reads `message` (and the text block leads with it), so it
     # names the DSL field, exactly as the talking points do (Q-7601 fix
-    # round). The card draws `limit_view`, whose `reset` keeps plain words.
+    # round). The card draws `limit_view`, whose `note` keeps plain words.
     message = " ".join(lines)
     _assert_wall_copy(message, reason, suggestion, verify_reason, lines, limit_view)
     handoff = HandoffRequired(
@@ -597,7 +973,35 @@ def maybe_floor_handoff(
         require_do_nothing=False,
     )
     handoff.detail = plan_limit_detail(detail)
+    handoff.next_call = _floor_next_call(retry_call, info)
     return handoff
+
+
+def _floor_next_call(retry_call: dict[str, Any], info: dict[str, Any]) -> dict[str, Any] | None:
+    """RW-52, S0r-2 (round 3b item 22): the clock refusal's next call is the one-call settings save that makes the
+    retry work, ``keel_strategy_compose(strategy_id, settings={"globals.target_timeframe": <floor>})``, not the same
+    start, which is refused again until the clock changes (the retry stays ``resume.verify_call``). Only while level 1
+    is on and the service lists ``variations`` (the save of settings): otherwise ``None`` and the refusal's next call
+    is chosen as before. Read only for a floor refusal."""
+    from ._toolsets import level1_on
+
+    args = retry_call.get("args") if isinstance(retry_call.get("args"), dict) else {}
+    strategy_id = args.get("strategy_id")
+    floor = info.get("floor")
+    if (
+        not isinstance(strategy_id, str)
+        or not isinstance(floor, str)
+        or not level1_on("variations")
+    ):
+        return None
+    return {
+        "tool": "keel_strategy_compose",
+        "args": {"strategy_id": strategy_id, "settings": {"globals.target_timeframe": floor}},
+        "reason": (
+            f"Saves the strategy at {floor} as its next version, in one call; then "
+            f"{retry_call.get('tool') or 'the same call'} with the same arguments starts it."
+        ),
+    }
 
 
 def live_scope_handoff(
@@ -683,7 +1087,7 @@ def live_scope_handoff(
             "live account without your explicit approval."
         ),
     ]
-    return HandoffRequired(
+    wall = HandoffRequired(
         str(e),
         blocked_action=blocked_action,
         reason=(
@@ -695,6 +1099,34 @@ def live_scope_handoff(
         resume={"verify_call": verify_call},
         suggestion=getattr(e, "suggestion", None),
         docs_url=getattr(e, "docs_url", None),
+    )
+    wall.cause = "auth_required"  # the refusal shape's cause (lane D2): the token's scope
+    return wall
+
+
+#: The served rule of the app's size (keel-api ``deploy_intent.RULE_CAPITAL_GUIDE_SUGGESTED``, D-03).
+_APP_SIZE_RULE = "capital_guide_suggested_v1"
+
+
+def _sizing_point(intent: dict[str, Any] | None) -> str:
+    """The web hand-off's talking point about the size, true of what the mint served: the app's suggested minimum
+    for the version going live (level 1, D-03: the served rule, or the served block) or today's drawdown sentence.
+    No dollar figure: a talking point may not name one (the figure rides ``cost``)."""
+    suggested = (intent or {}).get("suggested_config")
+    suggested = suggested if isinstance(suggested, dict) else {}
+    basis = suggested.get("sizing_basis") if isinstance(suggested.get("sizing_basis"), dict) else {}
+    if basis.get("rule") == _APP_SIZE_RULE or isinstance(
+        suggested.get("sizing_with_minimum"), dict
+    ):
+        return (
+            "Any size suggested is the suggested minimum the app shows for the version going live, from "
+            "that version's own backtest: what the strategy needs to place its trades, not how much to invest. "
+            "Losses up to at least that backtest's max drawdown should be expected at any size."
+        )
+    return (
+        "Any sizing suggestion shown is computed from the backtest's max "
+        "drawdown; losses up to at least that drawdown should be expected "
+        "at any size."
     )
 
 
@@ -719,8 +1151,9 @@ def deploy_web_handoff(
     A minted deploy-intent deep link is used when available (prefilled
     with the server-computed sizing + a pollable token); otherwise the
     owned ``/deploy/{strategy_id}`` entry path is the fallback (same flow,
-    no prefill token). Sizing is ALWAYS server-computed from the
-    backtest's drawdown — never agent-supplied.
+    no prefill token). Sizing is ALWAYS server-computed (level 1: the
+    app's suggested minimum for the version going live, D-03; off: the
+    backtest's drawdown) — never agent-supplied.
     """
     if _is_anon_session():
         # Spec 09 CL-1/CL-2: while anonymous, going live starts with the
@@ -790,16 +1223,13 @@ def deploy_web_handoff(
             "review the sizing, and confirm — the agent does not place the "
             "orders."
         ),
-        (
-            "Any sizing suggestion shown is computed from the backtest's max "
-            "drawdown; losses up to at least that drawdown should be expected "
-            "at any size."
-        ),
+        _sizing_point(intent),
         (
             "Doing nothing is also fine — nothing is deployed and no funds "
             "move; the strategy and its backtests stay saved."
         ),
     ]
+    cost = _intent_cost(intent)
     return HandoffRequired(
         detail or reason_text,
         blocked_action=blocked_action,
@@ -807,13 +1237,84 @@ def deploy_web_handoff(
         action_url=action_url,
         talking_points=talking_points,
         resume=resume,
-        cost=_intent_cost(intent),
+        cost=cost,
+        # Level 1 (RW-46): the version going live, the backtest that sized it and the paper books; off, no key.
+        go_live=go_live_basis(ctx, strategy_id, cost),
         suggestion=(
             "Send the user to action_url to select/connect an account, "
             "review the sizing, and go live in the Keel web app; then run "
             "resume.verify_call to observe the running deployment (no "
             "browser return needed)."
         ),
+    )
+
+
+#: keel-api's start refusal a live deployment's start of a builder dex gets
+#: from any agent or token (hip3-markets S04b §5.3, HM-30; S06 §5.5.1, §5.5.5).
+BUILDER_DEX_START_NEEDS_APP = "BUILDER_DEX_START_NEEDS_APP"
+#: The direct deploy's other web-only next steps (S04b §5.3): the unified-account
+#: consent and the per-dex acknowledgment are the app's.
+_WEB_ONLY_NEXT = frozenset({"unified_consent", "attestation"})
+
+
+def builder_dex_start_handoff(
+    detail: Any,
+    *,
+    blocked_action: str,
+    retry_call: dict[str, Any],
+    direct_next: bool = False,
+    message: str | None = None,
+) -> HandoffRequired | None:
+    """The handoff for keel-api's 409 start refusal, or None for any other body.
+
+    ``detail`` is the 409's ``detail`` (``code``, ``message``, ``markets``,
+    ``dexes``, ``next``, ``app_url``). ``BUILDER_DEX_START_NEEDS_APP`` is
+    relayed on every profile; with ``direct_next`` (the operator ``direct``
+    deploy) so is a refusal whose ``next`` is the unified-account consent or
+    the acknowledgment. The reason is the server's message verbatim and the
+    link is its ``app_url`` (S06 §5.5.1, §5.5.5; HM-30, CS-75). Before the
+    handoff the agent says what the app asks (HM-28): the talking point is
+    S04b §7.5's acknowledgment in the second person. ``message`` is the
+    refusal's sentence when the client carried it on the error itself
+    (``str(err)``: ``translate_http_error`` keeps the code and its fields in
+    ``detail`` and the sentence as the message)."""
+    if not isinstance(detail, dict):
+        return None
+    code = detail.get("code")
+    needs_app = code == BUILDER_DEX_START_NEEDS_APP or (
+        direct_next and detail.get("next") in _WEB_ONLY_NEXT
+    )
+    sentence = detail.get("message") or message
+    if not needs_app or not isinstance(sentence, str) or not sentence:
+        return None
+    app_url = detail.get("app_url")
+    dexes = [d for d in detail.get("dexes") or () if isinstance(d, str) and d]
+    dex_words = " and ".join(dexes) if dexes else "builder"
+    plural = "dexes" if len(dexes) > 1 else "dex"
+    return HandoffRequired(
+        sentence,
+        blocked_action=blocked_action,
+        reason=sentence,
+        action_url=app_url if isinstance(app_url, str) and app_url else None,
+        talking_points=[
+            (
+                "Starting these markets on a live deployment is done in Keel's web app. There "
+                f"you acknowledge that Keel will manage this account's positions on the "
+                f"{dex_words} {plural}, including any you opened yourself, while this strategy "
+                "trades there."
+            ),
+            (
+                "Doing nothing is also fine — nothing is saved or started, and the live "
+                "deployment keeps trading what it trades now."
+            ),
+        ],
+        resume={
+            "verify_call": {
+                **retry_call,
+                "reason": "After the human finishes in the web app, this call shows the result.",
+            }
+        },
+        suggestion="Relay the reason as written, with action_url; the start is the user's step.",
     )
 
 

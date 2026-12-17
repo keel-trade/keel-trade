@@ -122,3 +122,50 @@ def test_a_first_line_names_the_neighbours_it_is_picked_over(
     }
     missing = {name: gone for name, gone in missing.items() if gone}
     assert not missing, f"first lines missing their neighbours: {missing}"
+
+
+@pytest.fixture(scope="module")
+def hosted_first_lines() -> dict[str, str]:
+    """The first lines every host is served: the hosted list with paper and screens on (every host on staging and in
+    production, ``values-*.yaml``), in the reviewed definitions and in the new ones that QD-115 and QD-117 serve with
+    level 1 on for everyone (``listed_level1_description``), plus each tool's local level 1 copy
+    (``level1_description``). ``first_lines`` above reads the listed list with paper off and level 1 unbound, so the
+    copies read here were unguarded (Q-10600, TAIL)."""
+    from keel.tools.outcomes import OUTCOMES
+    from keel.tools.outcomes._toolsets import LEVEL1_CAPABILITIES, Level1State, level1_context
+
+    from tests._listed_head_fixtures import listed_surface_snapshot
+
+    new = Level1State(on=True, capabilities=LEVEL1_CAPABILITIES, hosted_definitions="new")
+    env = {"KEEL_LISTED_SCREENS_HOSTS": "all", "KEEL_LISTED_PAPER_HOSTS": "all"}
+    reviewed = listed_surface_snapshot(env, research=True)["tools"]
+    with level1_context(new):
+        served = listed_surface_snapshot(env, research=True)["tools"]
+    lines = {f"reviewed {t['name']}": first_line(t.get("description", "")) for t in reviewed}
+    lines |= {f"new {t['name']}": first_line(t.get("description", "")) for t in served}
+    for name in NEIGHBOURS:
+        if OUTCOMES[name].level1_description:
+            lines[f"local {name}"] = first_line(OUTCOMES[name].level1_description)
+    return lines
+
+
+def test_every_hosted_first_line_fits_one_row_and_names_its_neighbours(
+    hosted_first_lines: dict[str, str],
+) -> None:
+    # SEED: put strategy_diff.py's _LISTED_LEVEL1_STRATEGY_DIFF back to "Shows what changed between two strategies or
+    # two versions of one: added, removed and modified steps, ..." with the pointer at the sentence's end: its
+    # 271-char line reds as "new keel_strategy_diff".
+    long = {k: len(v) for k, v in hosted_first_lines.items() if len(v) > MAX_FIRST_LINE}
+    missing = {
+        k: gone
+        for k, line in hosted_first_lines.items()
+        if (gone := [n for n in NEIGHBOURS.get(k.split(" ", 1)[1], ()) if n not in line])
+    }
+    assert not long and not missing, (long, missing)
+    # Not vacuous: both definitions list every neighbour-ruled tool, level 1 adds its two tools to the new one, and
+    # the local level 1 copies are read.
+    for label in ("reviewed", "new"):
+        names = {k.split(" ", 1)[1] for k in hosted_first_lines if k.startswith(f"{label} ")}
+        assert set(NEIGHBOURS) <= names, label
+    assert {"new keel_find", "new keel_record"} <= set(hosted_first_lines)
+    assert {"local keel_backtest_summarize", "local keel_strategy_diff"} <= set(hosted_first_lines)

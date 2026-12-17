@@ -894,6 +894,18 @@ body[data-size="receipt-open"] .keel-card {
   display: inline-flex;
   gap: 8px;
 }
+/* A receipt's number under its name (F-C5): the name is narrower than the
+   number, so the pair takes the number's width and the row's two lines. */
+.rr .rr-nums .rr-num {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.rr .rr-nums .rr-lab {
+  font: 500 var(--t-tiny) / var(--t-2xs-lh) var(--font);
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}
 .rr .rr-nums .pos {
   color: var(--good);
 }
@@ -997,6 +1009,40 @@ body[data-size="receipt-open"] .rr .rr-win {
   font-size: var(--t-sm);
   flex: 1 1 200px;
   min-width: 0;
+}
+/* A line that is a result, not a failure (a read together, F-C7). */
+.err-line .msg.plain {
+  color: var(--fg);
+}
+/* Read together's numbers (card audit F5, Q-9794): each under its name, as
+   the receipt row draws them; they wrap on a phone, and the window line
+   takes a line of its own. */
+.err-line .cmp-together {
+  font: 500 var(--t-sm) / var(--t-sm-lh) var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.err-line .cmp-together .rr-num {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.err-line .cmp-together .rr-lab {
+  font: 500 var(--t-tiny) / var(--t-2xs-lh) var(--font);
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}
+.err-line .cmp-together .pos {
+  color: var(--good);
+}
+.err-line .cmp-together .neg {
+  color: var(--bad);
+}
+.err-line .cmp-together-w {
+  flex-basis: 100%;
+  color: var(--muted);
 }
 
 /* ── A plan limit (Q-1806) ─────────────────────────────────────────
@@ -1131,6 +1177,10 @@ table.cmp td.diff {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 2px 10px;
 }
+.cmp-blocks .row-item {
+  padding: 4px 0;
+  row-gap: 0;
+}
 .cmp-blocks .row-head {
   padding: 0 0 4px;
   border-bottom: 1px solid var(--rule);
@@ -1147,6 +1197,25 @@ table.cmp td.diff {
 .cmp-blocks .row-item .lead {
   grid-column: 1 / -1;
   margin-right: 0;
+  /* One line on a phone (F1, Q-9790); the whole label is the row's title
+     and Expand's table head. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cmp-blocks .row-item .lead .sw {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  border-top: 2px solid;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.cmp-blocks .row-item .lead .sw.dash {
+  border-top-style: dashed;
+}
+.cmp-blocks .row-item .lead .sw.heavy {
+  border-top-width: 3px;
 }
 .row-item .base {
   font: 500 var(--t-2xs) var(--font);
@@ -1396,4 +1465,115 @@ body[data-expect="view"] .skeleton .sk-live {
 :is(body[data-card="study"], body[data-card="screener"])[data-face] .link-row {
   margin-top: 16px;
   flex-wrap: wrap;
+}
+
+/* ── Level 1 answers only (R8C item 7; card audit F10 to F12, Q-9797) ──
+   The SDK serves `_meta["keel/card"].level1` to a caller with level 1 on
+   and the adapter sets `body[data-level1]` from it; nothing here reaches a
+   level 1 off card, which draws as before (QD-86).
+   F10: no type under 12 px, the hosts' smallest size (Claude's
+   `font-text-xs-size`; ChatGPT's caption). The three sizes under it take it. */
+body[data-level1] {
+  --t-2xs: 12px;
+  --t-2xs-lh: 16px;
+  --t-tiny: 12px;
+  --t-tiny-lh: 16px;
+  --t-micro: 12px;
+  --t-micro-lh: 16px;
+}
+/* F10 at 12 px: a tile's label wraps onto a second line rather than ending
+   in "…" ("ACCOUNT VALUE" was cut at 360 px), in sentence case. */
+body[data-level1] .stat .label {
+  white-space: normal;
+  text-transform: none;
+  letter-spacing: 0;
+  overflow-wrap: break-word;
+}
+/* F11: a map cell's value in ink its cell can carry (WCAG AA): black on a
+   light cell, the card's white on a dark one (one of the two always clears
+   4.5:1; a near-black does not, 4.3:1 on a mid cell). `card-study.js` marks each
+   value by its cell's colour. The line stays inside the 15 px row the size
+   gate allows (CARD-360). */
+body[data-level1] .st-cellwords span {
+  line-height: 14px;
+}
+body[data-level1] .st-cellwords span[data-ink="dark"] {
+  color: #000;
+  text-shadow: none;
+}
+/* F12: every control at least 44 px tall on a phone ("Make every tap target
+   at least 44pt"): the study card's tabs and its links (36 px, and 28 px for
+   a tapped cell's small link). */
+@media (max-width: 479px) {
+  body[data-level1] .st-tab,
+  body[data-level1] .st-link {
+    min-height: 44px;
+  }
+}
+/* R8C item 1 (the phone matrix), level 1 only as F12: the strategy card's own
+   controls, the setting chips, "Show N more blocks" and "Show params" (34, 30
+   and 30 px on a phone; `card-strategy.js`'s `.sv-narrow` rules). */
+@media (max-width: 479px) {
+  body[data-level1] .sv-card .sv-chip.sv-btn,
+  body[data-level1] .sv-card .sv-morerow,
+  body[data-level1] .sv-card .sv-sect .sv-r,
+  body[data-level1] .sv-card .sv-badge.sv-open {
+    min-height: 44px;
+  }
+}
+/* R8C item 1, level 1 only: a run row too narrow for its numbers and its
+   actions (320 px) puts the actions on a line of their own, right-aligned,
+   under the numbers (host-adapter `actsUnderNumbers`). */
+body[data-level1] .rr .rr-l3[data-acts-under] {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+/* R8C item 5, level 1 only: the wordmark reads apart from the name beside
+   it. "Keel Momentum + …" read as one strategy name in the claude.ai walk
+   (2026-12-16): the wordmark takes the host's muted ink and a hairline rule
+   stands between it and the name. */
+body[data-level1] .brand,
+body[data-level1] .sv-brand {
+  color: var(--muted);
+}
+body[data-level1] .brand::after,
+body[data-level1] .sv-brand::after {
+  content: "";
+  display: inline-block;
+  width: 1px;
+  height: 0.9em;
+  margin-left: 8px;
+  background: currentColor;
+  opacity: 0.6;
+  vertical-align: -0.1em;
+}
+/* Q-10931, Q-10932 (level 1): the bar always has words after it. A head is
+   a wrapping flex row, and flexbox breaks lines by an item's one-line width
+   before it shrinks anything, so a headline, or a name with its chips and
+   clock, wider than the room beside the wordmark moved to a line of its own
+   and left "Keel |" pointing at nothing (the live and paper heads at every
+   phone width, a wall's headline at 320 px). With no basis the item takes the
+   room beside the wordmark and wraps inside it: the head wraps as a unit. */
+body[data-level1] .card-head .head-meta,
+body[data-level1] .pl-head .pl-headline {
+  flex: 1 1 0;
+  min-width: 0;
+}
+body[data-level1] .pl-head {
+  align-items: baseline;
+}
+/* The compare head's name sits beside the wordmark with its chips after it.
+   A name wider than the room beside the wordmark (the walk's "Top-20 rolling
+   momentum (long/short)" at 320 px) is held to that room and wraps by word
+   there; a name that fits keeps its one line and its chips beside it. */
+:root:not([data-dialect="openai"])
+  body[data-level1]
+  .cmp-head
+  .brand
+  + .rr-name {
+  max-width: calc(100% - 5em);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

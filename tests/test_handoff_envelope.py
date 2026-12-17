@@ -786,7 +786,8 @@ def _model_directed_in_card(env: dict) -> list[str]:
 def test_card_text_carries_no_model_directed_words():
     env = _wall_envelope(SPENT_WITH_PATHS_403)
     _assert_valid_handoff_envelope(env, plan_wall=True)
-    assert len(_card_texts(env)) >= 5, "non-vacuity: message + headline/reset/plans/note"
+    # Card audit F6 (QD-104): the card's words carry no plans line, so message + headline/reset/note.
+    assert len(_card_texts(env)) >= 4, "non-vacuity: message + headline/reset/note"
     assert _model_directed_in_card(env) == []
 
 
@@ -825,12 +826,13 @@ def test_free_wall_is_the_exact_d14_copy():
     _assert_valid_handoff_envelope(env, plan_wall=True)
     assert env["talking_points"] == FREE_WALL
     assert env["message"] == " ".join(FREE_WALL)
+    # The card's words name no plan (card audit F6, Q-9791, founder QD-104): "on this plan", no plans line; the
+    # talking points and the message above keep the plan words for the agent.
     view = env["limit_view"]
-    assert set(view) == {"headline", "reset", "plans", "note"}, view
+    assert set(view) == {"headline", "reset", "note"}, view
     assert view == {
-        "headline": "Backtests: 50 of 50 used on Free",
+        "headline": "Backtests: 50 of 50 used on this plan",
         "reset": "Resets Sep 22.",
-        "plans": FREE_WALL[2],
         "note": FREE_WALL[1],
     }
     # ONE authoritative home for the numbers: limit_details. The empty
@@ -844,8 +846,8 @@ def test_free_wall_is_the_exact_d14_copy():
     )
     assert "higher_plans" not in env["limit_details"]
     assert env["what_was_expected"] == (
-        "Plan limit; don't retry before the reset. "
-        "Tell the user the numbers and which plans include more."
+        "Plan limit; the allowance resets Sep 22 and 0 of 50 are left until then; a call before the reset is "
+        "refused the same way. The message carries the person's numbers and which plans include more."
     )
     assert "`example`" not in json.dumps(env)
     assert env["reason"] == "A plan limit on backtests stopped this call."
@@ -855,9 +857,12 @@ def test_free_wall_is_the_exact_d14_copy():
 
 
 def test_trader_wall_names_pro_and_the_top_plan_names_none():
-    """Founder Q2: Trader gets "Pro includes more."; Pro gets no plan line and
+    """Founder Q2: Trader gets "Pro includes more."; Pro gets no more clause and
     no "Plans are changed" (nowhere higher to go) — the control arm that
-    proves the line reacts to the served `higher_plans` and nothing else."""
+    proves the line reacts to the served `higher_plans` and nothing else.
+    Q-10662 (J1b-1): the served `higher_plans: []` is said as a fact at the end
+    of the talking points, the own plan only, so a model never fills the absent
+    clause with "upgrade"; the 403 message stays the server's wall."""
     env = _wall_envelope(PAID_WITH_PATHS_403)
     _assert_valid_handoff_envelope(env, plan_wall=True)
     assert env["talking_points"] == PAID_WALL
@@ -866,12 +871,15 @@ def test_trader_wall_names_pro_and_the_top_plan_names_none():
     assert top["talking_points"] == [
         "Backtests: 4,000 of 4,000 used on Pro; resets Sep 22.",
         _NOTE,
+        "Pro is the top plan; no plan includes more.",
     ]
+    assert top["message"] == " ".join(top["talking_points"][:2])
     assert set(top["limit_view"]) == {"headline", "reset", "note"}
     assert "Plans are changed" not in json.dumps(top)
     assert (
         top["what_was_expected"]
-        == "Plan limit; don't retry before the reset. Tell the user the numbers."
+        == "Plan limit; the allowance resets Sep 22 and 0 of 4,000 are left until then; a call before the "
+        "reset is refused the same way. The message carries the person's numbers."
     )
 
 
@@ -909,7 +917,7 @@ def test_compute_edge_wall_does_not_claim_all_used():
     )
     joined = " ".join(points)
     assert "1,490" not in joined and "1,500" not in joined and " s " not in joined
-    assert env["limit_view"]["headline"] == "Backtest time on Free is used up until Sep 22"
+    assert env["limit_view"]["headline"] == "Backtest time on this plan is used up until Sep 22"
     assert "30,000" not in json.dumps(env) and "120,000" not in json.dumps(env)
 
 

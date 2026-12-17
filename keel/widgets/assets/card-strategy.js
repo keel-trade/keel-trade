@@ -40,7 +40,14 @@
   // ── The rules (PLAN §4.4) — one place, read by the tests ──────────
   var MAX_CHIPS = 4;
   var INLINE_BUDGET = 12;
-  var INLINE_BUDGET_NARROW = 8;
+  // Six on a phone (F1, Q-9790): eight rows of blocks took the card past a
+  // phone's display area, which both hosts cap and clip.
+  var INLINE_BUDGET_NARROW = 6;
+  // R8C item 1: a level 1 card's controls are 44 px on a phone (card.css),
+  // about 60 px more on a card with three setting chips, so two blocks fewer
+  // show inline and the card stays inside the display area (F1: HRP was 724
+  // px with six blocks and 686 with five, at 320 to 375 px).
+  var INLINE_BUDGET_NARROW_LEVEL1 = 4;
   var NARROW_PX = 480;
   var THREE_COL_PX = 680;
   var INLINE_SYMBOLS = 30;
@@ -464,6 +471,41 @@
     }
   }
 
+  // A plain settings object (a combiner's weights), not a reference.
+  function isPlainObj(v) {
+    return !!v && typeof v === "object" && !Array.isArray(v) && !isRef(v);
+  }
+
+  // A change between two settings objects is said key by key, only the
+  // keys that moved: `weights.momentum 0.5 → 0.7` (Q-3281). The whole
+  // object as JSON drew `[object Object]` on the receipt row and was cut
+  // by the chip's width before its new value showed. Each pair carries
+  // its parent's name, so the parent's own chip is not drawn as well.
+  function expandPair(map, k, pair) {
+    var a = pair[0];
+    var b = pair[1];
+    if (!isPlainObj(a) || !isPlainObj(b)) {
+      map[k] = pair;
+      return;
+    }
+    var subs = Object.keys(b);
+    Object.keys(a).forEach(function (s) {
+      if (subs.indexOf(s) < 0) subs.push(s);
+    });
+    var moved = subs.filter(function (s) {
+      return JSON.stringify(a[s]) !== JSON.stringify(b[s]);
+    });
+    if (!moved.length) {
+      map[k] = pair;
+      return;
+    }
+    moved.forEach(function (s) {
+      var sub = [s in a ? a[s] : null, s in b ? b[s] : null];
+      sub.__parent = k;
+      map[k + "." + s] = sub;
+    });
+  }
+
   function valueNode(v) {
     var span = el("span", isRef(v) ? "sv-ref" : null, fmtVal(v));
     return span;
@@ -503,6 +545,7 @@
       Object.keys(changed).forEach(function (k) {
         keys.push(k);
         seen[k] = true;
+        if (changed[k].__parent) seen[changed[k].__parent] = true;
       });
     }
     Object.keys(p).forEach(function (k) {
@@ -582,14 +625,15 @@
       Object.keys(pc).forEach(function (k) {
         if (k === "id" || k === "path" || k === "component") return;
         var pair = pc[k];
-        if (Array.isArray(pair) && pair.length === 2) map[k] = pair;
+        if (Array.isArray(pair) && pair.length === 2)
+          expandPair(map, k, pair.slice());
         else if (
           pair &&
           typeof pair === "object" &&
           "old" in pair &&
           "new" in pair
         )
-          map[k] = [pair.old, pair.new];
+          expandPair(map, k, [pair.old, pair.new]);
       });
       changed[e.id] = map;
     });
@@ -1922,7 +1966,11 @@
       view,
       card,
       opts,
-      narrow ? INLINE_BUDGET_NARROW : INLINE_BUDGET,
+      narrow
+        ? typeof H.level1 === "function" && H.level1()
+          ? INLINE_BUDGET_NARROW_LEVEL1
+          : INLINE_BUDGET_NARROW
+        : INLINE_BUDGET,
     );
     appendEvidence(card, view);
     appendFooter(card, view, null);
@@ -2012,11 +2060,13 @@
       var keys = Object.keys(changed);
       if (keys.length) {
         var pair = changed[keys[0]];
+        // Said as the chip says it: the row draws what it is handed with
+        // String(), so an object would read `[object Object]` (Q-3281).
         return {
           path: path,
           key: keys[0],
-          oldValue: pair[0],
-          newValue: pair[1],
+          oldValue: pair[0] == null ? null : fmtVal(pair[0]),
+          newValue: fmtVal(pair[1]),
           extra: keys.length - 1,
         };
       }
@@ -2077,6 +2127,11 @@
     // keel_strategy_get receipts, which save nothing (Q-1775). It is
     // provenance, not a change, so the name outranks it (Q-1797).
     else if (view.status) spec.provenance = view.status;
+    // F8 (Q-9796), level 1 only: the row's link says where it opens.
+    if (typeof H.level1 === "function" && H.level1())
+      spec.openLabel = view.outputs.length
+        ? "Open screen in Keel ↗"
+        : "Open strategy in Keel ↗";
     spec.disclosure = {
       label: "Show pipeline",
       build: function (target) {

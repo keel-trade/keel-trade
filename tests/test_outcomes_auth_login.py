@@ -13,7 +13,7 @@ network + filesystem work. Here we mock that function and assert:
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import pytest
 from keel.tools.outcomes import OUTCOMES
@@ -21,6 +21,14 @@ from keel.tools.outcomes import OUTCOMES
 # Import for side-effect registration.
 from keel.tools.outcomes import auth_login as _auth_login_mod  # noqa: F401
 from keel.tools.outcomes._base import ToolContext
+
+
+@pytest.fixture(autouse=True)
+def _no_open_sign_in():
+    """Each test starts with no sign-in open in the background (Q-9818)."""
+    _auth_login_mod._OPEN = None
+    yield
+    _auth_login_mod._OPEN = None
 
 
 @pytest.fixture
@@ -59,6 +67,7 @@ def test_auth_login_default_scope_returns_base_tier(ctx):
         include_live=False,
         auth_surface="mcp",
         attach_decision=None,
+        on_url=ANY,
     )
     env = result.to_envelope()
     assert env["authenticated"] is True
@@ -89,6 +98,7 @@ def test_auth_login_with_live_scope_marks_tier_live(ctx):
         include_live=True,
         auth_surface="mcp",
         attach_decision=None,
+        on_url=ANY,
     )
     env = result.to_envelope()
     assert env["tier"] == "live"
@@ -105,6 +115,7 @@ def test_auth_login_passes_api_url_through(ctx):
         include_live=False,
         auth_surface="mcp",
         attach_decision=None,
+        on_url=ANY,
     )
 
 

@@ -17,7 +17,7 @@ import json
 
 import pytest
 from keel.tools.outcomes import OUTCOMES, _bootstrap
-from keel.tools.outcomes._base import listed_enum
+from keel.tools.outcomes._base import level1_inputs, listed_enum, without_level1_inputs
 from keel.tools.outcomes._mcp_adapter import (
     effective_annotations,
     effective_description,
@@ -25,8 +25,12 @@ from keel.tools.outcomes._mcp_adapter import (
     loaded_tool_names,
 )
 from keel.tools.outcomes._toolsets import (
+    LEVEL1_CAPABILITIES,
     LISTED_PROFILE_TOOLS,
+    Level1State,
     is_listed_profile,
+    level1_context,
+    level1_declaration,
     server_profile,
 )
 
@@ -34,6 +38,10 @@ from keel.tools.outcomes._toolsets import (
 _bootstrap()
 
 HOSTED_EXCLUDED = {t.name for t in OUTCOMES.values() if t.local_only}
+#: The tools that declare level 1 (lane D1). The suite runs as a caller level 1 is off for (tests/conftest.py), and
+#: off they are not served on any profile: every matrix below is today's surface, which leaves them out.
+#: test_level1_on_the_default_profile_serves_its_tools is the arm with level 1 on.
+LEVEL1 = {name for name in OUTCOMES if level1_declaration(name) is not None}
 ALL_TOOLSETS_ENV = "read-only,backtest,share,live-read,paper,live-write"
 
 
@@ -71,7 +79,9 @@ def test_matrix_full_hosted(monkeypatch):
     monkeypatch.setenv("KEEL_SERVER_PROFILE", "full")
     monkeypatch.setenv("KEEL_EXECUTION_MODE", "hosted")
     monkeypatch.setenv("KEEL_TOOLSETS", ALL_TOOLSETS_ENV)
-    assert set(loaded_tool_names(OUTCOMES)) == set(OUTCOMES) - HOSTED_EXCLUDED - _cli_only()
+    assert (
+        set(loaded_tool_names(OUTCOMES)) == set(OUTCOMES) - HOSTED_EXCLUDED - _cli_only() - LEVEL1
+    )
 
 
 def _cli_only() -> set[str]:
@@ -83,7 +93,7 @@ def test_matrix_full_local_unchanged(monkeypatch):
     monkeypatch.setenv("KEEL_SERVER_PROFILE", "full")
     monkeypatch.delenv("KEEL_EXECUTION_MODE", raising=False)
     monkeypatch.setenv("KEEL_TOOLSETS", ALL_TOOLSETS_ENV)
-    assert set(loaded_tool_names(OUTCOMES)) == set(OUTCOMES) - _cli_only()
+    assert set(loaded_tool_names(OUTCOMES)) == set(OUTCOMES) - _cli_only() - LEVEL1
 
 
 def test_matrix_listed_hosted(monkeypatch):
@@ -128,9 +138,36 @@ def test_default_profile_env_absent_behaves_exactly_as_before(monkeypatch):
         for t in OUTCOMES.values()
         if not t.local_only
         and not t.cli_only
+        and t.name not in LEVEL1
         and (t.toolset in {"always", "read-only", "backtest", "share"})
     }
     assert visible == expected
+
+
+#: Level 1 on, every capability the SDK knows listed: a caller whose /v1/me block says so.
+_LEVEL1_ALL_ON = Level1State(on=True, capabilities=frozenset(LEVEL1_CAPABILITIES))
+
+
+@pytest.mark.parametrize("hosted", [False, True])
+def test_level1_on_the_default_profile_serves_its_tools(monkeypatch, hosted):
+    """The arm the matrices above leave out: with level 1 on, the default (full) profile serves every level 1
+    tool, except on a hosted server the ones marked local only; and nothing else moves."""
+    assert LEVEL1, "no registered tool declares level 1: this arm proves nothing"
+    monkeypatch.delenv("KEEL_SERVER_PROFILE", raising=False)
+    if hosted:
+        monkeypatch.setenv("KEEL_EXECUTION_MODE", "hosted")
+    else:
+        monkeypatch.delenv("KEEL_EXECUTION_MODE", raising=False)
+    monkeypatch.setenv("KEEL_TOOLSETS", ALL_TOOLSETS_ENV)
+    off = set(loaded_tool_names(OUTCOMES))
+    with level1_context(_LEVEL1_ALL_ON):
+        on = set(loaded_tool_names(OUTCOMES))
+    local_only_level1 = {n for n in LEVEL1 if level1_declaration(n).local_only}
+    served = LEVEL1 - local_only_level1 if hosted else LEVEL1
+    assert served, "no level 1 tool is served here: this arm proves nothing"
+    assert on - off == served
+    assert off <= on
+    assert not off & LEVEL1
 
 
 # ---------------------------------------------------------------------------
@@ -160,8 +197,19 @@ def test_listed_schema_overrides_keep_the_contract():
     EXCEPT for the declared omissions (`_base.LISTED_SCHEMA_OMISSIONS`,
     R-8): exactly those leave, at exactly their depth, and nothing else."""
     for tool in _tools_with_schema_override():
-        shared = tool.input_schema
-        listed = tool.listed_input_schema
+        # The listed schema is the reviewed one: a level 1 input (lane D1) joins it only for a caller served the
+        # new definitions, through _base.listed_schema, so it is held to the shared schema without them.
+        # A level 1 input the listed schema carries is the shared one, marker and contract alike.
+        shared_l1 = level1_inputs(tool.input_schema)
+        listed_l1 = level1_inputs(tool.listed_input_schema)
+        assert set(listed_l1) <= set(shared_l1), tool.name
+        for pname in listed_l1:
+            for key in ("x-level1", "type", "enum", "default", "items"):
+                assert tool.listed_input_schema["properties"][pname].get(key) == (
+                    tool.input_schema["properties"][pname].get(key)
+                ), f"{tool.name}.{pname}.{key} diverged between profiles"
+        shared = without_level1_inputs(tool.input_schema)
+        listed = without_level1_inputs(tool.listed_input_schema)
         omitted = _omitted(tool.name)
         assert set(listed["properties"]) == set(shared["properties"]) - omitted, tool.name
         # The one declared exception (`_base.LISTED_REQUIRED_ADDITIONS`,
@@ -326,7 +374,7 @@ def _registered_tools(monkeypatch, profile: str | None):
 
 def test_registration_matrix_end_to_end(monkeypatch):
     full = _registered_tools(monkeypatch, "full")
-    assert set(full) == set(OUTCOMES) - HOSTED_EXCLUDED - _cli_only()
+    assert set(full) == set(OUTCOMES) - HOSTED_EXCLUDED - _cli_only() - LEVEL1
     # Shared copy on full.
     assert full["keel_live_monitor"].description == OUTCOMES["keel_live_monitor"].paper_description
     assert (
@@ -555,10 +603,12 @@ def test_tools_local_default_counts_the_default_set(paper_sdk_released, monkeypa
     from keel.tools.outcomes._toolsets import _DEFAULT_TOOLSETS, is_tool_loaded
 
     numbers = _checker().compute_numbers()
+    # The published counts are today's surface: level 1 tools are left out (check_surface_routing.today_outcomes).
     expected = sum(
         1
         for t in OUTCOMES.values()
-        if is_tool_loaded(t.toolset, _DEFAULT_TOOLSETS, cli_only=t.cli_only)
+        if t.name not in LEVEL1
+        and is_tool_loaded(t.toolset, _DEFAULT_TOOLSETS, cli_only=t.cli_only)
     )
     assert numbers["tools_local_default"] == expected
     paper = sum(1 for t in OUTCOMES.values() if t.toolset == "paper")
@@ -585,7 +635,8 @@ def test_compute_numbers_holds_no_toolset_literal():
 #: set loads every tool outside live-write).
 #: +1 each for keel_screener_describe (screeners fix batch, 2026-11-03).
 #: The local default then drops the five CLI-only screen commands (L13 §2b).
-HELD_TOOLS_REGISTRY = 67
+#: +1 registry for keel_screener_save (L1-25, Q-10382, 44dfa7c399): CLI only, so the local default is unchanged.
+HELD_TOOLS_REGISTRY = 68
 HELD_TOOLS_LOCAL_DEFAULT = 59
 
 

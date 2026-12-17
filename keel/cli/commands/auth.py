@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import click
 
+from keel.tools.outcomes._cli_adapter import HandWrittenCardGroup
+
 from keel.cli.agent_mode import is_agent_mode
 from keel.cli.main import _get_format
 from keel.errors import KeelError
@@ -17,6 +19,10 @@ def _login_summary(info: dict) -> dict:
     The exhaustive view (entitlements, full scope list, principal
     metadata, etc.) is still one command away: `keel auth status`.
     """
+    # Imported here: `keel.tools.outcomes` imports the CLI adapter, which imports `keel.cli.main` (a cycle at
+    # module import).
+    from keel.tools.outcomes._status_view import served_org_name
+
     principal = info.get("principal") or {}
     org = info.get("org") or {}
     scopes = info.get("credential_scopes") or []
@@ -25,7 +31,7 @@ def _login_summary(info: dict) -> dict:
         "authenticated": True,
         "principal_id": principal.get("id"),
         "org_id": org.get("id"),
-        "org_name": org.get("name"),
+        "org_name": served_org_name(org.get("name")),  # 3C-38
         "plan": org.get("plan"),
         "tier": "live" if is_live else "base",
         "next": [
@@ -49,9 +55,16 @@ def _login_summary(info: dict) -> dict:
     return summary
 
 
-@click.group()
+@click.group(cls=HandWrittenCardGroup)
 def auth() -> None:
-    """Authenticate with the Keel platform."""
+    """Authenticate with the Keel platform.
+
+    Where no browser opens (SSH, CI, a cloud agent), sign in with a key from
+    the Keel app's Settings, API keys tab:
+
+    \b
+        keel auth login --key <your-api-key>
+    """
 
 
 @auth.command()

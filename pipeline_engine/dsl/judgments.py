@@ -127,6 +127,18 @@ EMIT_TEMPLATES: dict[str, str | dict[str, str]] = {
         "homogeneous": (
             "Change branch '{branch}' to end with a step that outputs {expected_display}."
         ),
+        # K3 (L2-72): a branch that already carries weights is a REORDER, as TYPE_MISMATCH's
+        # bridge-reorder says it: the composer wants the signal, and sizing comes after it. Five
+        # level 2 runs wrote RegimeGate after a sizer (W12: a long-short book of two sized legs
+        # joined by WeightConcatenator); the generic member sent them to change the branch's
+        # output. Either shape (role or homogeneous) renders this member when the branch carries
+        # the weight type; {sizer} is the step that produced it. The TS engine renders it
+        # byte-for-byte (engine/interpreter.ts composerSizerFix).
+        "sizer": (
+            "'{composer}' takes {expected_display}, and branch '{branch}' ends in weights "
+            "('{sizer}' makes them): place '{composer}' before the sizing, so the branch ends on "
+            "the signal and the sizer follows '{composer}' (signal → {composer} → sizer)."
+        ),
     },
     "composer-field-detail": {
         "role": (

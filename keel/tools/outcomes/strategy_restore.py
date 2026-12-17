@@ -197,9 +197,19 @@ def restore_next(ref: str, new_sequence: object, result: object = None) -> str:
     return f"Restored {named} as {target}; keel_strategy_history lists both."
 
 
+#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
+#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_STRATEGY_RESTORE = (
+    "Adds a new version of a strategy equal to an earlier one (the history is "
+    "`keel_strategy_history`, the current strategy `keel_strategy_get`). The source of `ref` (a "
+    'sequence number, tag or commit id) becomes the next, latest version, labelled "Restored from vN"'
+    " unless `message` names it. The history is kept and nothing is deleted."
+)
+
 STRATEGY_RESTORE = register(
     OutcomeTool(
         name="keel_strategy_restore",
+        listed_level1_description=_LISTED_LEVEL1_STRATEGY_RESTORE,
         required_action="strategy.update",
         rate_tier="mutation",
         cli_path=("strategy", "restore"),
@@ -245,7 +255,7 @@ STRATEGY_RESTORE = register(
             },
         },
         annotations={
-            "title": "Restore Strategy Version",
+            "title": "Restore an Earlier Version",
             "readOnlyHint": False,
             "destructiveHint": False,  # creates new commit, doesn't delete
             "idempotentHint": False,

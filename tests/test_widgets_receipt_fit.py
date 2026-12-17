@@ -156,6 +156,37 @@ def test_droppable_items_go_before_the_name_is_squeezed(fit: dict) -> None:
             assert len(m["dropped"]) == m["droppable"], (key, name, m["dropped"])
 
 
+#: The sweep's widths: every 8 px of the one-row band.
+SWEEP_WIDTHS = range(484, 721, 8)
+
+
+def test_droppable_items_go_before_the_name_is_squeezed_at_every_width(fit: dict) -> None:
+    """The same rule, every 8 px from 484 to 720 (Q-10990). A word-end cut
+    (Q-10716) can show far less than the room the fit kept for the name:
+    "Simple Momentum…" did not fit CI's 120-125 px room at 560, so the row
+    read "Simple…" (55 px) beside a chip it could have dropped. Which width
+    lands in that gap depends on the host's fonts, so the fixed widths above
+    passed on a Mac and red only on CI's Linux Chromium; the sweep crosses
+    the gap on any machine."""
+    # SEED: in host-adapter.js's fitRow, break the drop loop on
+    # `rowFits(row)` alone (drop `&& cutNameKeepsRoom(row, nm)`) — the
+    # sweep's long save arms in the gap red here.
+    sweep = fit["sweep"]
+    # Non-vacuity: every arm rendered, and the sweep really crossed cut names
+    # with something still droppable on the row.
+    assert len(sweep) == 2 * len(SWEEP_WIDTHS), sorted(sweep)
+    assert all(m.get("row") for m in sweep.values()), "a sweep receipt did not render"
+    cut_with_room = [
+        k for k, m in sweep.items() if m["nameText"] != m["nameFull"] and m["droppable"]
+    ]
+    assert len(cut_with_room) >= 10, cut_with_room
+    for key, m in sorted(sweep.items()):
+        name = m["name"]
+        truncated = name["sw"] > name["w"] + 1 or m["nameText"] != m["nameFull"]
+        if truncated and name["w"] < NAME_ROOM_PX - GLYPH_PX:
+            assert len(m["dropped"]) == m["droppable"], (key, m["nameText"], name, m["dropped"])
+
+
 # ── Below 480 px: two deliberate lines (Q-1772) ─────────────────────────────
 
 

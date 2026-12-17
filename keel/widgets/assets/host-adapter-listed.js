@@ -647,6 +647,14 @@
     callInFlight = false;
     clearSkeleton();
     if (document.body) document.body.removeAttribute("data-expect");
+    // R8C item 7 (Q-9797, QD-86): the SDK serves `_meta["keel/card"].level1`
+    // only for a caller with level 1 on; the card's level 1 styles key on
+    // `body[data-level1]`, so a level 1 off answer draws as before.
+    if (document.body) {
+      if (envelope.level1 === true)
+        document.body.setAttribute("data-level1", "");
+      else document.body.removeAttribute("data-level1");
+    }
     for (var i = 0; i < resultListeners.length; i++) {
       try {
         resultListeners[i](envelope);
@@ -1317,6 +1325,10 @@
   function table(rows, spec) {
     var cols = spec.cols || [];
     var cap = spec.cap == null ? 12 : spec.cap;
+    // A phone's list draws fewer rows (F1, Q-9790): twelve two-line rows
+    // took a portfolio card to 1,015 px, past the display area both hosts
+    // cap and clip; the remainder line names the rest.
+    var narrowCap = Math.min(cap, spec.narrowCap == null ? 5 : spec.narrowCap);
     var narrowKeys = (spec.narrow || []).slice(0, 3);
     var shown = rows.slice(0, cap);
     var dropped = Math.max(0, rows.length - shown.length);
@@ -1411,6 +1423,8 @@
       if (narrow === drawnNarrow) return;
       drawnNarrow = narrow;
       droppedCols = 0;
+      shown = rows.slice(0, narrow ? narrowCap : cap);
+      dropped = Math.max(0, rows.length - shown.length);
       host.textContent = "";
       host.appendChild(narrow ? rowList() : grid());
       var line = remainderLine();
@@ -1499,7 +1513,8 @@
         ),
       );
     }
-    if (spec.clock) meta.appendChild(el("span", "chip muted", spec.clock));
+    if (spec.clock)
+      meta.appendChild(el("span", "chip muted", clockWords(spec.clock)));
     if (spec.when) meta.appendChild(el("span", "head-when", spec.when));
     return meta;
   }
@@ -1675,6 +1690,41 @@
       if (!oneYear) return fmtDate(d, true);
       return fmtDate(d, j === ds.length - 1);
     });
+  }
+
+  // W2 (QD-112): the clock chip in words: "Daily bars", "4-hour bars", "Daily bars, close 12:00 UTC" for
+  // `1d @ 12h`. The data keeps the code (`1d`, `1d @ 12h`), which is what the model reads in its `config:` line.
+  function clockWords(code) {
+    var m = /^\s*(\d+)\s*(min|h|d|w)\s*(?:@\s*(\d+)\s*(min|h))?\s*$/.exec(
+      String(code || ""),
+    );
+    if (!m) return code;
+    var n = +m[1];
+    var unit = { min: "minute", h: "hour", d: "day", w: "week" }[m[2]];
+    var one = {
+      min: "1-minute bars",
+      h: "Hourly bars",
+      d: "Daily bars",
+      w: "Weekly bars",
+    }[m[2]];
+    var base = n === 1 ? one : n + "-" + unit + " bars";
+    if (!m[3]) return base;
+    var off = +m[3] * (m[4] === "h" ? 60 : 1);
+    if (m[2] === "d" && n === 1 && off < 1440) {
+      var hh = Math.floor(off / 60);
+      var mm = off % 60;
+      return (
+        base +
+        ", close " +
+        (hh < 10 ? "0" : "") +
+        hh +
+        ":" +
+        (mm < 10 ? "0" : "") +
+        mm +
+        " UTC"
+      );
+    }
+    return base + ", offset " + m[3] + m[4];
   }
 
   function fmtDuration(a, b) {
@@ -1917,9 +1967,33 @@
       var sh = fmt.ratio(spec.nums.sharpe);
       var rt = fmt.pct(spec.nums.ret);
       var dd = fmt.drawdown(spec.nums.dd);
-      n.appendChild(el("span", sh.tone || null, sh.text));
-      n.appendChild(el("span", rt.tone || null, rt.text));
-      n.appendChild(el("span", dd.tone || null, dd.text));
+      if (spec.numLabels) {
+        // Each number under its name (F-C5): three bare figures read as
+        // nothing to a person. The name sits over its number, so a labelled
+        // number is no wider than the bare one and the row keeps its two
+        // lines at 358 px. The names are the backtest tiles' own. Only for
+        // a level 1 answer (the card sets `numLabels`); otherwise today's.
+        [
+          ["Sharpe", sh],
+          ["Return", rt],
+          ["Max DD", dd],
+        ].forEach(function (pair) {
+          var cell = el("span", "rr-num");
+          cell.appendChild(el("span", "rr-lab", pair[0]));
+          cell.appendChild(
+            el(
+              "span",
+              "rr-v" + (pair[1].tone ? " " + pair[1].tone : ""),
+              pair[1].text,
+            ),
+          );
+          n.appendChild(cell);
+        });
+      } else {
+        n.appendChild(el("span", sh.tone || null, sh.text));
+        n.appendChild(el("span", rt.tone || null, rt.text));
+        n.appendChild(el("span", dd.tone || null, dd.text));
+      }
       var read =
         "Sharpe " +
         sh.text +
@@ -1998,9 +2072,19 @@
     }
     var acts = el("span", "rr-acts");
     if (spec.url) {
-      var a = el("a", "rr-act", "Open ↗");
+      // Card audit F8 (Q-9796): a level 1 row names where it opens
+      // (`spec.openLabel`, "Open run in Keel ↗") and puts no raw URL in a
+      // tooltip; every other row is today's. A one-line row below 480 px
+      // keeps "Open ↗" on screen (its numbers need the width) and says the
+      // destination to a screen reader.
+      var named =
+        spec.openLabel && (spec.keepFull || !isNarrow())
+          ? spec.openLabel
+          : "Open ↗";
+      var a = el("a", "rr-act", named);
       a.href = spec.url;
-      a.title = spec.url;
+      if (!spec.openLabel) a.title = spec.url;
+      else a.setAttribute("aria-label", spec.openLabel.replace(/ ↗$/, ""));
       a.addEventListener("click", function (ev) {
         ev.preventDefault();
         KeelHost.openLink(spec.url);
@@ -2140,6 +2224,30 @@
     return nm.scrollWidth > nm.clientWidth + 1;
   }
 
+  /**
+   * Whether the one-line name, cut the way it will be drawn, still shows
+   * the room the fit kept for it (Q-10990). rowFits() reads the name's BOX,
+   * and a cut by character (Q-1780) filled that box to within a glyph. A cut
+   * at word ends (Q-10716) can show far less: "Simple Momentum…" did not
+   * fit a 120-125 px room, so the row read "Simple…" (55 px) beside a chip
+   * it could have dropped. So the fit cuts the name, reads what is shown,
+   * and puts the whole name back; a shown name under the room (less one
+   * glyph, the cut's own grain) means the next droppable item goes.
+   */
+  function cutNameKeepsRoom(row, nm) {
+    if (!nm || !nm.parentNode) return true;
+    if (getComputedStyle(nm.parentNode).display !== "contents") return true;
+    if (nm.scrollWidth <= nm.clientWidth + 1) return true;
+    var full = nm.textContent;
+    var glyph = nm.scrollWidth / Math.max(full.length, 1);
+    middleTruncate(nm);
+    var range = document.createRange();
+    range.selectNodeContents(nm);
+    var shown = Math.min(nm.clientWidth, range.getBoundingClientRect().width);
+    nm.textContent = full;
+    return shown >= NAME_ROOM_PX - glyph;
+  }
+
   function rowFits(row) {
     // One line (wide): the row overflows. Two lines (narrow): either line
     // does. A `display: contents` group has no box to measure.
@@ -2161,6 +2269,35 @@
     if (oneLine && nm.scrollWidth > nm.clientWidth + 1) {
       if (nm.clientWidth < NAME_ROOM_PX) return false;
     }
+    return true;
+  }
+
+  /**
+   * R8C item 1 (the phone matrix), level 1 only: on a phone too narrow for a
+   * run row's numbers and its actions on one line (320 px: "Open ↗" and
+   * "Show result" beside Sharpe, Return and Max DD), the actions take a line
+   * of their own under the numbers before the numbers would be dropped. A
+   * level 1 off row drops its numbers there as before (QD-86).
+   */
+  function actsUnderNumbers(row, on) {
+    var line = row.querySelector(".rr-l3[data-acts-under]");
+    var acts = row.querySelector(".rr-acts");
+    var l2 = row.querySelector(".rr-l2");
+    if (!acts || !l2) return false;
+    if (!on) {
+      if (line) {
+        l2.appendChild(acts);
+        row.removeChild(line);
+      }
+      return false;
+    }
+    if (!line) {
+      line = el("span", "rr-l3");
+      line.setAttribute("data-acts-only", "1");
+      line.setAttribute("data-acts-under", "1");
+      row.appendChild(line);
+    }
+    if (acts.parentNode !== line) line.appendChild(acts);
     return true;
   }
 
@@ -2190,8 +2327,19 @@
       for (i = 0; i < compactable.length; i++)
         compactable[i].classList.add("rr-compact");
     }
+    if (row.querySelector("[data-acts-under]")) actsUnderNumbers(row, false);
     for (var p = 1; p <= 4; p++) {
-      if (rowFits(row)) break;
+      if (rowFits(row) && cutNameKeepsRoom(row, nm)) break;
+      if (
+        p === 4 &&
+        level1() &&
+        isNarrow() &&
+        !row.hasAttribute("data-keep") &&
+        row.querySelector(".rr-l2 > .rr-nums") &&
+        actsUnderNumbers(row, true) &&
+        rowFits(row)
+      )
+        break;
       for (i = 0; i < items.length; i++) {
         if (items[i].getAttribute("data-drop") === String(p))
           items[i].classList.add("rr-dropped");
@@ -2205,6 +2353,11 @@
    * differ at the end — "Simple Mean Reversion (Top 20 Perps, 10D)" /
    * "…, 30D)" — and a trailing ellipsis cut exactly the part that told
    * them apart. The whole name stays in `title` and the aria-label.
+   *
+   * At word ends only (Q-10716): a cut by character count read "Top-20
+   * ro…/short)", two words cut and neither readable. The longest "<first
+   * words>…<last words>" that fits; else the longest "<first words>…";
+   * only a single word too long for the row is cut by character.
    */
   function middleTruncate(nm) {
     var full = nm.getAttribute("data-full");
@@ -2214,6 +2367,38 @@
     }
     nm.textContent = full;
     if (nm.scrollWidth <= nm.clientWidth + 1) return;
+    var words = full.split(/\s+/).filter(Boolean);
+    var both = [];
+    var heads = [];
+    for (var h = 1; h < words.length; h++) {
+      var lead = words
+        .slice(0, h)
+        .join(" ")
+        .replace(/[\s,·:;(–-]+$/, "");
+      if (!lead) continue;
+      heads.push(lead + "…");
+      for (var t = 1; h + t < words.length; t++)
+        both.push({
+          s: lead + "…" + words.slice(words.length - t).join(" "),
+          h: h,
+        });
+    }
+    both.sort(function (a, b) {
+      return b.s.length - a.s.length || b.h - a.h;
+    });
+    heads.sort(function (a, b) {
+      return b.length - a.length;
+    });
+    var tries = both
+      .map(function (c) {
+        return c.s;
+      })
+      .concat(heads);
+    for (var w = 0; w < tries.length; w++) {
+      nm.textContent = tries[w];
+      if (nm.scrollWidth <= nm.clientWidth + 1) return;
+    }
+    nm.textContent = full;
     var lo = 2;
     var hi = full.length - 1;
     var best = null;
@@ -2283,8 +2468,21 @@
   function errorMessage(env) {
     if (!env || typeof env !== "object" || env.view) return null;
     if (typeof env.code === "string" && typeof env.message === "string")
-      return env.message;
+      return cardWords(env) || env.message;
     return null;
+  }
+
+  /**
+   * A refusal's line for the person (card audit F4, Q-9793): the served
+   * `detail.card_words` (level 1 serves one for every refusal, by its
+   * cause), else null. A card draws it in place of the message, which is
+   * the agent's words ("each SettingAxis(address, [values], name=…)").
+   */
+  function cardWords(env) {
+    var d = env && typeof env === "object" ? env.detail : null;
+    return d && typeof d === "object" && typeof d.card_words === "string"
+      ? d.card_words || null
+      : null;
   }
 
   /**
@@ -2348,8 +2546,8 @@
     box.appendChild(top);
     if (typeof v.reset === "string")
       box.appendChild(el("p", "pl-reset muted", v.reset));
-    if (typeof v.plans === "string")
-      box.appendChild(el("p", "pl-plans", v.plans));
+    // No plans line (card audit F6, QD-104): no card names a plan; the
+    // agent's text keeps "… include more." An older SDK's `plans` is unread.
     if (typeof v.note === "string")
       box.appendChild(el("p", "pl-note muted", v.note));
     body.appendChild(box);
@@ -2426,6 +2624,12 @@
    * rule: `header()` below and `receiptRow()` both ask this, and so
    * does every card that draws its own head.
    */
+  /** Whether this answer's caller has level 1 on (R8C item 7): the SDK's
+   *  card-only `level1`, set on <body> when the result is delivered. */
+  function level1() {
+    return !!(document.body && document.body.hasAttribute("data-level1"));
+  }
+
   function wordmark() {
     return KeelHost.dialect !== "openai";
   }
@@ -2442,6 +2646,23 @@
       onPress();
     });
     return a;
+  }
+
+  /**
+   * R8C item 4: the live card's link names the page it opens. An account
+   * whose books are all paper gets the paper runs' list (`/paper`, F-C4) and
+   * a paper run its own page (`/paper/{id}`), never "live view".
+   */
+  function liveLinkLabel(url, fallback) {
+    var path = "";
+    try {
+      path = new URL(String(url)).pathname;
+    } catch (e) {
+      return fallback;
+    }
+    if (/^\/paper\/[^/]+/.test(path)) return "Open paper run in Keel";
+    if (/^\/paper\/?$/.test(path)) return "Open paper runs in Keel";
+    return fallback;
   }
 
   function renderLinkRow(envelope) {
@@ -2495,6 +2716,7 @@
         if (m) url = m[0];
       }
     }
+    if (kind === "live" && url) label = liveLinkLabel(url, label);
     row.hidden = false;
     row.textContent = "";
     if (url) {
@@ -2502,7 +2724,9 @@
         KeelHost.openLink(url);
       });
       a.href = url;
-      a.title = url;
+      // F8 (Q-9796), level 1 only: the label already names where it opens,
+      // so no raw URL in a tooltip; a level 1 off card keeps today's title.
+      if (!level1()) a.title = url;
       row.appendChild(a);
     } else if (
       envelope &&
@@ -2544,6 +2768,7 @@
     tile: tile,
     tiles: tiles,
     withoutFailureLead: withoutFailureLead,
+    cardWords: cardWords,
     table: table,
     list: list,
     header: header,
@@ -2551,6 +2776,7 @@
     historicalNote: historicalNote,
     receiptRow: receiptRow,
     wordmark: wordmark,
+    level1: level1,
     kvTable: kvTable,
 
     /** Re-draw the one action row (after an in-place open). */

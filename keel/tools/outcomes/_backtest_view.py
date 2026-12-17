@@ -32,6 +32,8 @@ and two copies is ~14 KB per run.
 from __future__ import annotations
 
 import logging
+import math
+import re
 from datetime import date, timedelta
 from typing import Any
 
@@ -56,6 +58,7 @@ __all__ = [
     "funding_was_modelled",
     "net_of_for",
     "config_from_source",
+    "basket_block",
     "exposure_block",
     "sides_block",
     "normalized_status",
@@ -92,7 +95,7 @@ def net_of_for(metrics: Any) -> list[str]:
 
 
 #: Terminal statuses, and the two that mean the run produced numbers.
-_TERMINAL = frozenset({"completed", "failed", "cancelled"})
+_TERMINAL = frozenset({"completed", "failed", "cancelled", "timeout"})
 _SUCCESS = frozenset({"completed"})
 
 # ── Measurement eras (trade-metrics spec 01 §4.1–§4.2, Q-2122) ────────
@@ -273,6 +276,46 @@ def win_rate_note(metrics: Any) -> str | None:
         return None
     closed = _number(metrics.get("closed_trades"))
     return NO_CLOSED_TRADE_LINE if closed is None or closed == 0 else None
+
+
+def _level1_measures_on() -> bool:
+    """Level 1 is on for this caller and its service lists ``measures`` (lane D1's switch)."""
+    from ._toolsets import level1_on
+
+    return level1_on("measures")
+
+
+def counts_line(metrics: Any) -> str | None:
+    """Each rate beside the count of its own population (Q-9650, X14), or None.
+
+    ``metrics`` is ``view.metrics``. The headline win rate is over closed TRADES; the position win rate is over
+    closed POSITIONS; the position count also holds the positions still open at the end. Read from the served
+    counts only: nothing is subtracted from anything. Level 1 only (the card is today's with it off).
+    """
+    metrics = metrics if isinstance(metrics, dict) else {}
+    parts: list[str] = []
+    rate = _number(metrics.get("win_rate_pct"))
+    trades = _number(metrics.get("trades"))
+    if rate is not None and trades is not None:
+        # W4 (QD-112): "of 10008 trades" read as the closed count; the total says "in all", with separators.
+        parts.append(
+            f"win rate {_fixed(rate, 1, '%')} over closed trades ({_count_words(trades)} trades in all)"
+        )
+    position_rate = _number(metrics.get("position_win_rate_pct"))
+    positions = _number(metrics.get("positions"))
+    if position_rate is not None and positions is not None:
+        clause = (
+            f"position win rate {_fixed(position_rate, 1, '%')} over closed positions "
+            f"({_count_words(positions)} positions in all"
+        )
+        still_open = _number(metrics.get("open_trades"))
+        if still_open is not None:
+            clause += f", {_count_words(still_open)} still open at the end"
+        parts.append(clause + ")")
+    if not parts:
+        return None
+    line = "; ".join(parts) + "."
+    return line[0].upper() + line[1:]
 
 
 #: Added once to a comparison whose runs come from different eras (§6.2).
@@ -556,10 +599,24 @@ def _window_span(window: dict) -> str | None:
         days = (end - start).days
     if days < 0:
         return None
-    if days >= 365:
-        return f"{days / 365.25:.1f} years"
+    return _span_words(days)
+
+
+def _count_words(value: float) -> str:
+    """`10,008` — a count with thousands separators, never in exponent form (W4, QD-112)."""
+    return f"{int(value):,}" if float(value).is_integer() else f"{value:,}"
+
+
+def _span_words(days: int) -> str:
+    """The card's one rule (``fmtDuration`` in the card adapters; W1, QD-112): under 60 days in days, under 24
+    months in months, else years to one decimal with a whole number bare (`2 years`, `2.1 years`). The text said
+    "1.0 years" for a run the card called "12 months" (E4)."""
     if days >= 60:
-        return f"{round(days / 30.44)} months"
+        months = math.floor(days / 30.4375 + 0.5)
+        if months < 24:
+            return f"{months} months"
+        years = f"{math.floor(days / 365.25 * 10 + 0.5) / 10:.1f}"
+        return f"{years.removesuffix('.0')} years"
     return f"{days} day" + ("" if days == 1 else "s")
 
 
@@ -592,12 +649,8 @@ def _names(labels: list[str]) -> str:
 
 
 def _gap_words(days: int) -> str:
-    """How far one edge moved: `1 day`, `12 days`, `5 months`, `1.2 years`."""
-    if days >= 365:
-        return f"{days / 365.25:.1f} years"
-    if days >= 60:
-        return f"{round(days / 30.44)} months"
-    return f"{days} day" + ("" if days == 1 else "s")
+    """How far one edge moved: `1 day`, `12 days`, `5 months`, `2.2 years` (the card's rule, :func:`_span_words`)."""
+    return _span_words(days)
 
 
 def _pct_share(share: float) -> str:
@@ -631,6 +684,7 @@ def compare_windows(windows: list[dict], labels: list[str]) -> dict | None:
 
         {"severity": "note" | "warning",
          "sentence": "Windows differ by 1 day at the end — v1 ends …",
+         "card_line": "Windows differ — v1 ends …",     # the person's words
          "overlap": {"start": "…", "end": "…"} | None,   # the common window
          "overlap_pct": 99.87}                            # min share, 0–100
 
@@ -639,6 +693,13 @@ def compare_windows(windows: list[dict], labels: list[str]) -> dict | None:
     metric on the common window: every metric is copied from its run
     (one computation owner), so the sentence says which window each run's
     numbers cover instead.
+
+    `sentence` is the AGENT's: a material difference ends with the approach
+    (Q-2422), the run tool's parameter names and the first run's exact pair.
+    `card_line` is the PERSON's, what the compare card draws (Q-10930):
+    which runs cover which dates, never a parameter name or an instruction.
+    Where the sentence says nothing the person should not read, the two are
+    the same string.
     """
     parsed = [(_parse_date(w.get("start")), _parse_date(w.get("end"))) for w in windows]
     if len(set(parsed)) <= 1:
@@ -646,12 +707,14 @@ def compare_windows(windows: list[dict], labels: list[str]) -> dict | None:
     if any(s is None or e is None or e <= s for s, e in parsed):
         missing = [label for label, (s, e) in zip(labels, parsed) if s is None or e is None]
         who = _names(missing) if missing else "one or more runs"
+        sentence = (
+            f"Windows could not be compared — {who} carries no usable window; "
+            "check each run's dates before comparing return, drawdown or fees."
+        )
         return {
             "severity": "warning",
-            "sentence": (
-                f"Windows could not be compared — {who} carries no usable window; "
-                "check each run's dates before comparing return, drawdown or fees."
-            ),
+            "sentence": sentence,
+            "card_line": sentence,
             "overlap": None,
             "overlap_pct": None,
         }
@@ -704,6 +767,7 @@ def compare_windows(windows: list[dict], labels: list[str]) -> dict | None:
                 f"Windows do not overlap — {runs}. Every metric describes a different "
                 f"period, so these runs are not comparable on it. {approach}"
             ),
+            "card_line": f"Windows do not overlap — {runs}.",
             "overlap": None,
             "overlap_pct": 0.0,
         }
@@ -719,9 +783,11 @@ def compare_windows(windows: list[dict], labels: list[str]) -> dict | None:
         tail = f"{pct} overlap, too small to change the comparison."
     else:
         tail = f"{pct} overlap: return, drawdown and fee totals cover different periods. {approach}"
+    sentence = f"Windows differ by {' and '.join(edges)} — {runs}. {tail}"
     return {
         "severity": "note" if note else "warning",
-        "sentence": f"Windows differ by {' and '.join(edges)} — {runs}. {tail}",
+        "sentence": sentence,
+        "card_line": sentence if note else f"Windows differ — {runs}.",
         "overlap": {"start": common_start.isoformat(), "end": common_end.isoformat()},
         "overlap_pct": round(share * 100, 2),
     }
@@ -798,6 +864,23 @@ def _carry(metrics: dict) -> Any:
         return None
     cumulative = _number(funding.get("cumulative_funding"))
     return None if cumulative is None else -cumulative
+
+
+def carry_line(metrics: Any) -> str | None:
+    """Q-10632: the run's carry in words, from ``view.metrics.carry`` (P&L sign: plus when the strategy received
+    funding, minus when it paid). ``metrics_raw.funding.cumulative_funding`` holds the same money with the other sign
+    (a cost), so a bare ``carry: 3239.88`` beside ``cumulative_funding: -3239.88`` read as either (L4-C3 Sonnet could
+    not tell the person whether carry was income). ``None`` when the run modelled no carry."""
+    carry = _number((metrics or {}).get("carry")) if isinstance(metrics, dict) else None
+    if carry is None:
+        return None
+    if carry > 0:
+        said = f"Carry received ${carry:,.2f}: funding paid to the strategy"
+    elif carry < 0:
+        said = f"Carry paid ${-carry:,.2f}: funding the strategy paid"
+    else:
+        return "No carry paid or received."
+    return f"{said}, counted in the return."
 
 
 def view_metrics(metrics: Any) -> dict[str, Any]:
@@ -894,6 +977,79 @@ def exposure_block(metrics: Any) -> dict | None:
     if has_direction:
         out["bars_net_long"], out["bars_net_short"] = net_long, net_short
     out["line"] = line
+    return out
+
+
+#: The worker's note when the run's markets were not all tradable for the whole run (founder ruling 2026-12-07).
+BASKET_PARTIAL = "BASKET_PARTIAL"
+
+
+def _basket_date(value: Any) -> str | None:
+    """``Mon D, YYYY`` for an ISO instant or date, as the note's own sentence reads it."""
+    parsed = _parse_date(str(value)[:10]) if value is not None else None
+    return _day(parsed.isoformat()) if parsed is not None else None
+
+
+def _whole_pct(share: float) -> int:
+    return int(round(share * 100))
+
+
+def basket_block(metrics: Any) -> dict | None:
+    """The run's ``BASKET_PARTIAL`` note (founder ruling 2026-12-07) with ``line``, or ``None``.
+
+    The worker writes the note on a run whose markets are not all tradable
+    for the whole run (``history_notes.basket_partial_note``); it rides
+    ``metrics.warnings`` like every asset note. This copies it verbatim and
+    adds ``line``, the one line under the headline:
+    ``Basket: 30 → 33 of 33 markets tradable · all from Dec 23, 2025 (last
+    40% of the run) · rerun from 2025-12-23`` when the full basket trades
+    from some day on; ``Basket: at most 32 of 33 markets tradable at once ·
+    Mar 2, 2025 – Dec 23, 2025 (30% of the run) · rerun 2025-03-02 to
+    2025-12-23`` when it never does. ``rerun`` is the window an agent can
+    run (``window.full_basket``). Nothing is re-derived: every number is the
+    note's.
+    """
+    warnings = metrics.get("warnings") if isinstance(metrics, dict) else None
+    if not isinstance(warnings, list):
+        return None
+    note = next(
+        (w for w in warnings if isinstance(w, dict) and w.get("code") == BASKET_PARTIAL), None
+    )
+    if note is None:
+        return None
+    rerun = note.get("rerun") if isinstance(note.get("rerun"), dict) else None
+    members = _number(note.get("members"))
+    if rerun is None or members is None or not rerun.get("start_date") or not rerun.get("end_date"):
+        return None
+    members = int(members)
+    at_start = _number(note.get("tradable_at_start"))
+    if note.get("full_from") is not None:
+        head = f"{int(at_start)} → " if at_start is not None else ""
+        bits = [f"Basket: {head}{members} of {members} markets tradable"]
+        when = _basket_date(note["full_from"])
+        share = _number(note.get("full_share"))
+        clause = f"all from {when}" if when else "all later in the run"
+        if share is not None:
+            clause += f" (last {_whole_pct(share)}% of the run)"
+        bits.append(clause)
+        bits.append(f"rerun from {rerun['start_date']}")
+    else:
+        best = note.get("best_window") if isinstance(note.get("best_window"), dict) else {}
+        peak = _number(note.get("max_tradable"))
+        if peak is None:
+            peak = _number(best.get("tradable"))
+        most = f"at most {int(peak)}" if peak is not None else "not all"
+        bits = [f"Basket: {most} of {members} markets tradable at once"]
+        start, end = _basket_date(rerun["start_date"]), _basket_date(rerun["end_date"])
+        share = _number(best.get("share"))
+        if start and end:
+            span = f"{start} {_RANGE_DASH} {end}"
+            if share is not None:
+                span += f" ({_whole_pct(share)}% of the run)"
+            bits.append(span)
+        bits.append(f"rerun {rerun['start_date']} to {rerun['end_date']}")
+    out = dict(note)
+    out["line"] = " · ".join(bits)
     return out
 
 
@@ -1315,10 +1471,40 @@ def _error_line(detail: dict) -> str | None:
 # ── Markdown ──────────────────────────────────────────────────────────
 
 
+def _version_words(view: dict) -> str | None:
+    """`v3`, or `v3 varied · Period (ROC): 8 → 14` for a run of a variation of v3 (RW-2, round 3b item 3): a run
+    of a variation is never labelled as its base version alone."""
+    version = view.get("version")
+    head = f"v{version}" if version is not None else None
+    said = variation_label(view.get("variation"))
+    if said is None:
+        return head
+    return f"{head} {said}" if head else said
+
+
+def variation_label(variation: Any) -> str | None:
+    """`varied · <description>` (or the variation's reference when it has no description) for a run of a
+    variation, else None. ``variation`` is the run's own (the submit answer's) or the service's comparable one."""
+    if not isinstance(variation, dict) or not variation.get("ref"):
+        return None
+    return f"{VARIED} · {variation.get('description') or variation['ref']}"
+
+
+#: The word every label puts between a version and what its variation changed.
+VARIED = "varied"
+
+
+def variation_shown(variation: Any) -> dict | None:
+    """``{"ref", "description"}`` of a run's variation, from whichever block carries it, or None."""
+    if not isinstance(variation, dict) or not isinstance(variation.get("ref"), str):
+        return None
+    return {"ref": variation["ref"], "description": variation.get("description")}
+
+
 def _title(view: dict) -> str:
     name = view.get("name") or "Untitled"
-    version = view.get("version")
-    return f"**{name}**" + (f" v{version}" if version is not None else "")
+    version = _version_words(view)
+    return f"**{name}**" + (f" {version}" if version is not None else "")
 
 
 def _receipt_markdown(view: dict) -> str:
@@ -1358,8 +1544,9 @@ def _evidence_markdown(view: dict) -> str:
     window = view.get("window") or {}
 
     head = [f"**{view.get('name') or 'Untitled'}**"]
-    if view.get("version") is not None:
-        head.append(f"v{view['version']}")
+    version = _version_words(view)
+    if version is not None:
+        head.append(version)
     head.append(str(view["status"]))
     window_line = _window_line(window)
     if window_line:
@@ -1378,6 +1565,8 @@ def _evidence_markdown(view: dict) -> str:
     # (spec 01 §6.2).
     if view.get("count_basis"):
         lines.append(str(view["count_basis"]))
+    if view.get("counts_line"):
+        lines.append(str(view["counts_line"]))
     error = view.get("error")
     if error:
         lines.append(error)
@@ -1387,6 +1576,9 @@ def _evidence_markdown(view: dict) -> str:
     # either place (Q-1715).
     net_of = view.get("net_of") or list(NET_OF)
     lines.append("net of " + ", ".join(net_of[:-1]) + f" and {net_of[-1]}")
+    if view.get("carry_line"):
+        # Q-10632: which way the carry went, in words, beside the claim that the numbers are net of it.
+        lines.append(str(view["carry_line"]))
     if view.get("url_line"):
         lines.append(str(view["url_line"]))
     return "\n".join(lines) + "\n"
@@ -1431,6 +1623,10 @@ def build_backtest_view(
         "net_of": net_of_for(detail.get("metrics")),
         "error": _error_line(detail),
     }
+    # A run of a variation (round 3b item 3, RW-2): only a level 1 answer ever sets `variation` on the detail.
+    varied = variation_shown(detail.get("variation"))
+    if varied is not None:
+        view["variation"] = varied
     if status in _SUCCESS:
         era = trade_era(detail.get("metrics"))
         view["tiles"], view["more_tiles"] = view_tiles(view["metrics"], era)
@@ -1439,6 +1635,12 @@ def build_backtest_view(
         )
         if basis:
             view["count_basis"] = basis
+        counts = counts_line(view["metrics"]) if _level1_measures_on() else None
+        if counts:
+            view["counts_line"] = counts
+        carry = carry_line(view["metrics"])
+        if carry:
+            view["carry_line"] = carry
         exposure = exposure_block(detail.get("metrics"))
         if exposure is not None:
             # The card's one line (spec 07 §5); the text block's is `exposure:`.
@@ -1571,14 +1773,15 @@ def config_from_source(source: Any, *, version: Any = None) -> dict | None:
 #: terminal sizer.
 CADENCE_OPS = frozenset({"WeightCadence", "CalendarRebalance", "EqualWeightRebalancer"})
 
-#: Sizer → `(parameter, template)`; `{v}` is the parameter's value (`:g`).
+#: Sizer → `(parameter, template)`; `{v}` is the parameter's value (`:g`), `{pct}` the same value × 100 for a
+#: parameter that is a fraction (0.25 is 25%, Q-9646). Each parameter's meaning is the registry's own description.
 #: A sizer here whose parameter has no value renders its name alone.
 SIZING_TEMPLATES: dict[str, tuple[str | None, str]] = {
     "FixedWeightSizer": ("weight_per_position", "FixedWeightSizer {v}× per open position"),
     "EqualWeightSizer": ("target_leverage", "EqualWeightSizer {v}× gross across held names"),
     "ForecastWeightNormalizer": ("target_leverage", "ForecastWeightNormalizer {v}× gross target"),
     "VolWeightSizer": ("target_leverage", "VolWeightSizer {v}× gross, vol-scaled"),
-    "VolTargetWeightConverter": ("pct_target", "VolTargetWeightConverter {v}% vol target"),
+    "VolTargetWeightConverter": ("pct_target", "VolTargetWeightConverter {pct}% vol target"),
     "EqualWeightAllocator": (None, "EqualWeightAllocator equal weights across selected names"),
     "DynamicEqualWeightAllocator": (
         None,
@@ -1587,16 +1790,26 @@ SIZING_TEMPLATES: dict[str, tuple[str | None, str]] = {
     "FixedWeightAllocator": (None, "FixedWeightAllocator equal weights across selected names"),
     "ManualWeightAllocator": (None, "ManualWeightAllocator fixed weights per name"),
     "RiskParityAllocator": (None, "RiskParityAllocator risk parity across selected names"),
-    "RiskBudgetSizer": ("risk_per_position", "RiskBudgetSizer {v} risk per position"),
-    "StopDistanceRiskSizer": ("risk_fraction", "StopDistanceRiskSizer {v} risk per position"),
+    "RiskBudgetSizer": (
+        "risk_per_position",
+        "RiskBudgetSizer {pct}% of capital at risk per position",
+    ),
+    "StopDistanceRiskSizer": (
+        "risk_fraction",
+        "StopDistanceRiskSizer {pct}% of equity at risk per position",
+    ),
     "BinaryToWeight": ("fixed_weight", "BinaryToWeight {v}× per signal"),
     "BetaHedgeAllocator": ("hedge_ratio", "BetaHedgeAllocator hedge ratio {v}"),
     "MarketLeverageScaler": ("base_leverage", "MarketLeverageScaler {v}× gross, regime-scaled"),
     "MarketRiskScaler": ("base_scale", "MarketRiskScaler {v}× gross, risk-scaled"),
 }
 
-#: Cap → the parameter whose value the suffix names.
-CAP_PARAMS: dict[str, str] = {"LeverageCap": "max_leverage", "PortfolioMarginCap": "hard_limit"}
+#: Cap → `(parameter, suffix)`, formatted as the templates are. A leverage cap is a multiple of equity; a margin
+#: cap is a fraction of it, held as maintenance margin (Q-9646): never a leverage.
+CAP_PARAMS: dict[str, tuple[str, str]] = {
+    "LeverageCap": ("max_leverage", ", capped at {v}× gross"),
+    "PortfolioMarginCap": ("hard_limit", ", maintenance margin capped at {pct}% of equity"),
+}
 
 #: Sizers whose `{v}× gross` holds only while their own per-name `max_weight`
 #: cannot bind: each clips a name to `max_weight` AFTER dividing the target
@@ -1636,6 +1849,12 @@ def _fmt_g(value: Any) -> str | None:
     return None if number is None else f"{number:g}"
 
 
+def _fmt_pct(value: Any) -> str | None:
+    """A fraction as a percent's number (`0.25` → `25`); `:g` keeps six significant digits, so `0.07` is `7`."""
+    number = _number(value)
+    return None if number is None else f"{number * 100:g}"
+
+
 def sizing_clause(steps: Any, registry: dict[str, dict] | None = None) -> str | None:
     """`FixedWeightSizer 0.2× per open position, capped at 2× gross` — or None
     when the pipeline has no position sizer (the line is then unchanged)."""
@@ -1655,8 +1874,9 @@ def sizing_clause(steps: Any, registry: dict[str, dict] | None = None) -> str | 
     if param is None:
         clause = template
     else:
-        value = _fmt_g(_param_value(sizer, param, registry))
-        clause = template.format(v=value) if value is not None else name
+        raw = _param_value(sizer, param, registry)
+        value = _fmt_g(raw)
+        clause = template.format(v=value, pct=_fmt_pct(raw)) if value is not None else name
         if name in MAX_WEIGHT_CLIPPED and value is not None:
             cap = _number(_param_value(sizer, "max_weight", registry))
             target = _number(_param_value(sizer, param, registry))
@@ -1666,9 +1886,10 @@ def sizing_clause(steps: Any, registry: dict[str, dict] | None = None) -> str | 
     for step in steps[terminal_index + 1 :]:
         cap_name = _step_name(step)
         if cap_name in CAP_PARAMS:
-            value = _fmt_g(_param_value(step, CAP_PARAMS[cap_name], registry))
-            if value is not None:
-                cap = f", capped at {value}× gross"
+            cap_param, suffix = CAP_PARAMS[cap_name]
+            raw = _param_value(step, cap_param, registry)
+            if _fmt_g(raw) is not None:
+                cap = suffix.format(v=_fmt_g(raw), pct=_fmt_pct(raw))
     if cap:
         clause += cap
     elif name == "FixedWeightSizer":
@@ -1689,7 +1910,22 @@ def run_config(client: Any, detail: Any) -> dict | None:
     except Exception:  # noqa: BLE001 — a render nicety never fails a tool call
         return None
     source = payload.get("source") if isinstance(payload, dict) else None
-    return config_from_source(source, version=detail.get("sequence_number"))
+    config = config_from_source(source, version=detail.get("sequence_number"))
+    said = variation_label(detail.get("variation"))
+    if config is not None and said is not None:
+        # RW-2: the source read is the base version's; the line says the run varied it, so a value it changed is
+        # never read off this line as the run's.
+        version = detail.get("sequence_number")
+        stem = f"v{version}: " if version is not None else ""
+        rest = (
+            config["line"][len(stem) :]
+            if stem and config["line"].startswith(stem)
+            else config["line"]
+        )
+        head = f"v{version} " if version is not None else ""
+        config["line"] = f"{head}{said} (the version as saved, before the change): {rest}"
+        config["variation"] = detail["variation"]["ref"]
+    return config
 
 
 # ── The run's cost model (Q-2270) ─────────────────────────────────────
@@ -1731,12 +1967,92 @@ def _bps(rate: float) -> str:
     return f"{rate * 10_000:g} bps"
 
 
-def cost_model_block(detail: Any) -> dict | None:
+def _costs_sources(applied: Any) -> dict[str, str]:
+    """3D-33: where each stored cost key came from, by the run's ``applied`` block (level 1; keel-api's echo on the
+    submit): ``{key: "your saved default"}`` for the keys of a saved costs default (``applied.defaults.costs``), and
+    ``{key: "copied from btr_…"}`` for the frictions (fees, slippage) and cash (capital) groups a run copied from
+    another (``applied.conditions_of`` / ``continue_of``, a group with ``status: "copied"``). Empty for anything
+    else, so the line then reads as before.
+
+    L2-25 (T39): the saved cash too. keel-api's echo (``routers/backtests.saved_defaults``) serves the account's saved
+    cash as ``applied.defaults.cash`` (a number, the ``init_cash`` it applied) beside ``costs``; this read ``costs``
+    only, so a run on saved cash said "set for this run: capital" where its ``applied_line`` said "your saved
+    cash"."""
+    if not isinstance(applied, dict):
+        return {}
+    out: dict[str, str] = {}
+    defaults = applied.get("defaults")
+    costs = defaults.get("costs") if isinstance(defaults, dict) else None
+    if isinstance(costs, dict):
+        for key in COST_MODEL_KEYS:
+            if key in costs:
+                out[key] = "your saved default"
+    if isinstance(defaults, dict) and _number(defaults.get("cash")) is not None:
+        out["init_cash"] = "your saved default"
+    for name in ("conditions_of", "continue_of"):
+        block = applied.get(name)
+        if not isinstance(block, dict) or not isinstance(block.get("groups"), dict):
+            continue
+        source = block.get("source")
+        said = (
+            f"copied from {source}"
+            if isinstance(source, str) and source
+            else "copied from the source run"
+        )
+        groups = block["groups"]
+        for group, keys in (("frictions", ("fees", "slippage")), ("cash", ("init_cash",))):
+            entry = groups.get(group)
+            if isinstance(entry, dict) and entry.get("status") == "copied":
+                for key in keys:
+                    out[key] = said
+    return out
+
+
+#: Q-9169 (open list L3-33, routed from R11-ENGINE): a builder-dex market is charged its own multiple of the base fee
+#: rate, set per market by its venue (the engine charges it: NVDA 0.2x, GOLD 2x measured), while `cost_model` states
+#: the base rate alone; chat and agents then quoted 4.5 bp for every xyz fill.
+BUILDER_DEX_FEES = (
+    "{dexes} markets are charged their own multiple of this fee rate, set per market by the venue"
+)
+
+
+def note_builder_dex_fees(extra: dict[str, Any]) -> None:
+    """Q-9169: when the run's coins (``conditions.coins.names``, level 1) include builder-dex markets (``xyz:NVDA``),
+    ``cost_model`` names the per-market fee: its ``line`` says it and ``fees_per_market`` lists the dexes. The base
+    rate and every number stay as served; a run of native markets only is unchanged."""
+    cost_model = extra.get("cost_model")
+    conditions = extra.get("conditions")
+    coins = conditions.get("coins") if isinstance(conditions, dict) else None
+    names = coins.get("names") if isinstance(coins, dict) else None
+    if not isinstance(cost_model, dict) or not isinstance(names, list):
+        return
+    dexes = sorted(
+        {
+            n.split(":", 1)[0]
+            for n in names
+            if isinstance(n, str) and ":" in n and n.split(":", 1)[0]
+        }
+    )
+    if not dexes:
+        return
+    extra["cost_model"] = {
+        **cost_model,
+        "line": f"{cost_model.get('line')}; {BUILDER_DEX_FEES.format(dexes=', '.join(dexes))}",
+        "fees_per_market": dexes,
+    }
+
+
+def cost_model_block(detail: Any, applied: Any = None) -> dict | None:
     """`{init_cash, fees, slippage, fees_bps, slippage_bps, set_for_run, line}`
     — the capital, fee rate and slippage a run's numbers were computed at.
 
     `set_for_run` names the keys the caller set (the rest are platform
     defaults), so an agent can confirm the `config` it sent was applied.
+
+    `applied` (3D-33, level 1: the run's own `applied` block): a key the
+    service filled from the account's saved costs, or copied from another
+    run, is said as such in the line ("your saved default", "copied from
+    btr_…"), never "set for this run". `set_for_run` is unchanged (QD-86).
     """
     effective = effective_backtest_config(detail)
     if effective is None:
@@ -1750,9 +2066,22 @@ def cost_model_block(detail: Any) -> dict | None:
     )
     if set_for_run:
         words = {"init_cash": "capital", "fees": "fees", "slippage": "slippage"}
-        line += f" (set for this run: {', '.join(words[k] for k in set_for_run)})"
+        sources = _costs_sources(applied)
+        # Each source's keys in COST_MODEL_KEYS order, the sources in first-seen order; the rest were sent.
+        said: dict[str, list[str]] = {}
+        for key in set_for_run:
+            said.setdefault(sources.get(key, "set for this run"), []).append(words[key])
+        line += " (" + "; ".join(f"{who}: {', '.join(keys)}" for who, keys in said.items()) + ")"
     else:
         line += " (platform defaults)"
+    # FEEWORDS (founder, 2026-12-17): what the fee is made of, as keel-api serves it on the run's read
+    # (`fee_makeup.words`, owned by `pipeline_engine.backtest_config.fee_makeup`): read, never re-said here.
+    makeup = detail.get("fee_makeup")
+    words = makeup.get("words") if isinstance(makeup, dict) else None
+    if isinstance(words, str) and words:
+        from ._toolsets import served_fee_words
+
+        line += f"; the fee is {served_fee_words(words)}"
     return {
         "init_cash": effective["init_cash"],
         "fees": effective["fees"],
@@ -2032,9 +2361,14 @@ def backtest_next(
     )
 
 
-#: Concurrent reads one tool call may hold open against keel-api — the
-#: compare ceiling (8 runs), so a full set is one round trip deep.
-MAX_PARALLEL_READS = 8
+#: Concurrent reads one tool call may hold open against keel-api (Q-10202). Each
+#: holds one of a keel-api pod's 10 pooled connections, and keel-api refuses a
+#: Keel OAuth principal past 6 in flight a pod (Q-9956): 4 reads, the call's audit
+#: write and its revocation check are 6, so one call is never refused even when
+#: every read lands on one pod. At 8 (the compare ceiling, chosen so a full set
+#: was one round deep) one connector session's compares held both pods' pools on
+#: 2026-12-15. A 2-4 run compare is still one round; 5-8 runs take two.
+MAX_PARALLEL_READS = 4
 
 
 def parallel_map(fn: Any, items: Any) -> list[Any]:
@@ -2378,6 +2712,7 @@ def build_comparison_view(
     overlap: Any = None,
     url: str | None = None,
     object_id: str | None = None,
+    card_lines: dict[str, str] | None = None,
 ) -> dict | None:
     """The `view` block for a set of runs, or None without any.
 
@@ -2389,9 +2724,16 @@ def build_comparison_view(
     tail). `overlap` is `compare_windows`' common window plus its
     severity, present only when the windows differ: the card shades the
     chart outside it.
+
+    `card_lines` maps a warning or note to the line the CARD draws in its
+    place (Q-10930): `compare_windows`' sentence carries the agent's approach
+    and the run tool's parameter names, and the card is the person's. The
+    view's `warnings` and `notes` are what the card draws; `markdown`, the
+    text block the model reads, keeps every sentence whole.
     """
     if not runs:
         return None
+    shown = card_lines or {}
     view: dict[str, Any] = {
         "kind": KIND_COMPARISON,
         "size": "comparison",
@@ -2400,8 +2742,8 @@ def build_comparison_view(
         "runs": runs,
         "baseline": 0,
         "deltas": comparison_deltas(runs),
-        "warnings": list(warnings or []),
-        "notes": list(notes or []),
+        "warnings": [shown.get(w, w) for w in warnings or []],
+        "notes": [shown.get(n, n) for n in notes or []],
         # The row list the card's table draws, server-owned (Q-1746,
         # Q-1787): the first four inline, the rest behind "+N more".
         "rows": [
@@ -2419,7 +2761,9 @@ def build_comparison_view(
     if url:
         view["url_line"] = f"View in Keel: {url}"
     view.update(election_key(object_id))
-    view["markdown"] = _comparison_markdown(view)
+    view["markdown"] = _comparison_markdown(
+        {**view, "warnings": list(warnings or []), "notes": list(notes or [])}
+    )
     return view
 
 
@@ -2853,7 +3197,12 @@ def window_line_for(window: Any, *, status: Any, clock: Any = None) -> str | Non
     the pair that re-runs this window (`rerun_args_text`). No warm-up count
     (Q-1991): the stored count cannot tell warm-up from a decision to stay
     flat, so the line states only what ran. The dates follow the one display
-    rule."""
+    rule.
+
+    Round 7 W2 (level 1 on only; BATCH-14 standin 6, J01 Sonnet on the CLI and hosted: its first answer led with the
+    105-day default and named no longer one): a default that ran its whole span (``ran.days`` within a day of the
+    stamp's ``days``, so the data did not cut it short) ends ``· a longer window takes an earlier start_date``, the
+    fact of how more history is asked for. Off, today's line."""
     if str(status or "").lower() not in ("completed", "succeeded"):
         return None
     if not isinstance(window, dict):
@@ -2865,11 +3214,17 @@ def window_line_for(window: Any, *, status: Any, clock: Any = None) -> str | Non
     if isinstance(clock, str) and clock.strip():
         line = f"{clock.strip()} · {line}"
     detail = []
+    longer = False
     if isinstance(ran.get("days"), int):
         days = f"{ran['days']:,} days"
         default = window.get("default")
         if isinstance(default, dict) and isinstance(default.get("timeframe"), str):
             days += f", the {default['timeframe']} default"
+            span = default.get("days")
+            if isinstance(span, int) and not isinstance(span, bool) and ran["days"] >= span - 1:
+                from ._toolsets import level1_on
+
+                longer = level1_on()
         detail.append(days)
     if window.get("chart_start"):
         detail.append(f"chart from {_day(window['chart_start'])}")
@@ -2888,7 +3243,13 @@ def window_line_for(window: Any, *, status: Any, clock: Any = None) -> str | Non
     rerun = rerun_args_text(window)
     if rerun:
         line += f" · same window: {rerun}"
+    if longer:
+        line += f" · {LONGER_WINDOW}"
     return line
+
+
+#: The default window's way to more history, as a fact (round 7 W2, level 1): the run tool's input that asks for it.
+LONGER_WINDOW = "a longer window takes an earlier start_date"
 
 
 def attach_run_facts(
@@ -2919,8 +3280,14 @@ def attach_run_facts(
     if window is not None:
         extra["window"] = window
     # The capital and costs the run was submitted at — known from submission,
-    # so it rides every exit, finished or not (Q-2270).
-    cost_model = cost_model_block(detail)
+    # so it rides every exit, finished or not (Q-2270). 3D-33: with level 1 on, the run's own `applied` block (on
+    # `extra` already: the submit's echo) says which costs were a saved default or copied from another run.
+    applied = extra.get("applied")
+    if applied is not None:
+        from ._toolsets import level1_on
+
+        applied = applied if level1_on() else None
+    cost_model = cost_model_block(detail, applied)
     if cost_model is not None:
         extra["cost_model"] = cost_model
     if not is_success(detail):
@@ -2952,6 +3319,16 @@ def attach_run_facts(
     sides = sides_block(metrics)
     if sides is not None:
         extra["sides"] = sides
+    # The basket's coverage (founder ruling 2026-12-07): the worker's
+    # BASKET_PARTIAL note as one line, and the rerun window where every
+    # market trades on the window object (`window.full_basket`), so an
+    # agent can run it. A copy of the served window: the detail is not
+    # mutated.
+    basket = basket_block(metrics)
+    if basket is not None:
+        extra["basket"] = basket
+        served = extra.get("window") if isinstance(extra.get("window"), dict) else {}
+        extra["window"] = {**served, "full_basket": dict(basket["rerun"])}
     if isinstance(metrics, dict) and metrics.get("good_result"):
         library_window, library_fork = _library_provenance(client, detail.get("strategy_id"))
         good = good_result_block(
@@ -2982,3 +3359,990 @@ def _library_provenance(client: Any, strategy_id: Any) -> tuple[dict | None, boo
         return None, True
     window = entry.get("backtest_window") if isinstance(entry, dict) else None
     return (window if isinstance(window, dict) else None), True
+
+
+# ── Level 1: a run's record, its series and totals, what was tried (lane D4) ──────────────────────────────────────
+#
+# keel-api's level 1 reads of one run (handoffs/B-5.md §2), each a GET under ``/v1/backtests/{id}/`` behind the
+# capability ``series``, and lane C4's ``POST /v1/find`` (question ``tried``, capability ``find``). Every number is
+# the service's: this module relays and labels, it computes nothing. An addition a caller did not ask for degrades
+# to a stated "not read" (``None`` plus a note); an input the caller gave is asked with ``strict`` and its refusal
+# is the result.
+
+#: The capability the run reads and the run inputs sit behind (handoffs/B-5.md §4).
+SERIES_CAPABILITY = "series"
+#: The capability of the comparable verdict (handoffs/B-6.md §5).
+COMPARABLE_CAPABILITY = "comparable"
+#: The capability of the trades read's measure ids and ``held_during`` (handoffs/B-4.md §3).
+MEASURES_CAPABILITY = "measures"
+#: The capability of ``POST /v1/find`` (handoffs/C4.md).
+FIND_CAPABILITY = "find"
+
+#: What a caller reads where a level 1 read could not be made (an older keel-api mid-roll answers 404 there).
+NOT_READ = "not read: this Keel service did not answer the read"
+
+
+def level1_on_for(capability: str) -> bool:
+    """Level 1 is on for this caller and its service lists ``capability``."""
+    from ._toolsets import level1_on
+
+    return level1_on(capability)
+
+
+#: The parts :func:`run_read` reads, closed: mcp-server's ``tests/test_hosted_tool_routes.py`` writes each filled route
+#: (``GET /v1/backtests/{}/<part>``) into the hosted routes fixture, and keel-api's connector-scope test checks each.
+RUN_READ_PARTS = ("record", "holdings", "orders", "series", "totals")
+
+
+def detail_params() -> dict[str, str]:
+    """The run read's query (``GET /v1/backtests/{id}``): with level 1 on and ``variations`` listed it asks for the
+    run's variation (round 3b RW-2: ``{ref, description}`` or null, so a variation run is labelled on every read);
+    otherwise none, today's read."""
+    return {"include": "variation"} if level1_on_for("variations") else {}
+
+
+def run_read(
+    client: Any, backtest_id: str, part: str, *, strict: bool = False, **params: Any
+) -> Any:
+    """``GET /v1/backtests/{id}/{part}`` with the non-empty ``params``; ``part`` is one of :data:`RUN_READ_PARTS`.
+
+    ``strict``: the caller asked for this read, so its refusal is the result. Otherwise any ``KeelError`` reads as
+    ``None`` (the addition is not served, and says so), and a programming error still propagates."""
+    from keel.errors import KeelError
+
+    if part not in RUN_READ_PARTS:
+        raise ValueError(f"run_read: {part!r} is not one of {RUN_READ_PARTS}")
+    query = {k: v for k, v in params.items() if v not in (None, "", False)}
+    try:
+        answer = client.get(f"/v1/backtests/{seg(backtest_id)}/{seg(part)}", **query)
+    except KeelError:
+        if strict:
+            raise
+        return None
+    return answer if isinstance(answer, dict) else None
+
+
+def tried_block(client: Any, ref: Any) -> dict | None:
+    """Lane C3's ``tried`` block for ``ref`` (a strategy or a version), read through ``POST /v1/find``.
+
+    ``{"sentence", "family", "account", "ref"}`` as served, or ``None`` when ``find`` is not listed, there is no
+    reference, or the read fails (an addition, never the result)."""
+    if not ref or not level1_on_for(FIND_CAPABILITY):
+        return None
+    from keel.errors import KeelError
+
+    try:
+        answer = client.post("/v1/find", json={"question": "tried", "ref": str(ref)})
+    except KeelError:
+        return None
+    tried = answer.get("tried") if isinstance(answer, dict) else None
+    if not isinstance(tried, dict):
+        return None
+    out = {"ref": str(ref)}
+    for key in ("sentence", "family", "account", "chosen", "elsewhere", "rule"):
+        if tried.get(key) is not None:
+            out[key] = tried[key]
+    for key in ("frozen",):
+        if isinstance(answer, dict) and key in answer:
+            out[key] = answer[key]
+    return out
+
+
+def _record_value(record: Any, path: str) -> Any:
+    node = record
+    for part in path.split("."):
+        if not isinstance(node, dict):
+            return None
+        node = node.get(part)
+    return node
+
+
+def conditions_block(answer: Any) -> dict | None:
+    """The run's conditions and coverage from ``GET /record``: Keel's own paragraph, and the fields an agent cites.
+
+    ``words`` is the service's paragraph, unchanged (handoffs/B-5.md §4). ``not_recorded`` lists what an older run
+    never recorded: shown, never filled in. ``days`` and ``coins`` are what every number of this run is over."""
+    if not isinstance(answer, dict) or not isinstance(answer.get("record"), dict):
+        return None
+    record = answer["record"]
+    coins = _record_value(record, "coverage.coins.in_run")
+    days = _record_value(record, "coverage.days")
+    block: dict[str, Any] = {
+        "words": answer.get("words"),
+        "source": answer.get("source"),
+        "not_recorded": answer.get("not_recorded") or [],
+        "days": (
+            {k: days.get(k) for k in ("count", "first", "last") if k in days}
+            if isinstance(days, dict)
+            else None
+        ),
+        "coins": ({"count": len(coins), "names": coins} if isinstance(coins, list) else None),
+        "pick_day": _record_value(record, "conditions.market.pick_day"),
+        "traded_from": _record_value(record, "coverage.traded_from"),
+        "start_moved": _record_value(record, "coverage.start_moved"),
+        "requested": answer.get("requested"),
+        "frictions": _record_value(record, "conditions.frictions"),
+        "capital": _record_value(record, "conditions.capital"),
+        "build": answer.get("build"),
+    }
+    universe = answer.get("universe")
+    if (
+        isinstance(universe, dict)
+        and block["coins"] is None
+        and isinstance(universe.get("coins"), list)
+    ):
+        block["coins"] = {
+            "count": len(universe["coins"]),
+            "names": universe["coins"],
+            "from": "its universe",
+        }
+    gap = answer.get("coins")
+    if isinstance(gap, dict) and isinstance(block.get("coins"), dict):
+        # 3D-2: the record route (level 1) names the listed coins with no data in the window
+        # (``{named, with_data, no_data, line}``); absent when every listed coin ran, so the block is today's.
+        # Q-10680: and why (``why``), with a re-pick's left-out names in ``picked_out``, never in ``no_data``.
+        block["coins"] = {
+            **block["coins"],
+            **{k: gap[k] for k in ("named", "no_data", "picked_out", "why", "line") if k in gap},
+        }
+    if record.get("output_hash"):
+        block["output_hash"] = record["output_hash"]
+    first_day = covered_day_of(block.get("traded_from"))
+    if first_day is not None:
+        block["first_trading_day"] = first_day
+        block["first_trading_day_line"] = first_trading_day_line(block["traded_from"], first_day)
+        if isinstance(block.get("words"), str) and "labelled" in block["first_trading_day_line"]:
+            # The service's paragraph names the bar by its label; the text the model reads (a block's `line`
+            # before its `words`) carries both, so the two days are explained where they meet.
+            block["line"] = f"{block['words']} {block['first_trading_day_line']}"
+    return {k: v for k, v in block.items() if v is not None}
+
+
+def covered_day_of(instant: Any) -> str | None:
+    """The UTC day a bar stamped ``instant`` covers, ``YYYY-MM-DD``, by the platform's one covered-day rule
+    (``timeframes.covered_day``: a close-labelled bar at 00:00 covers the day before). A bare day is that day.
+
+    RW-11 (round 3b item 8): the run's record names its first traded bar by its label, the series and totals by
+    the day it covers; one run then read as starting on two days. Every first trading day this module states is
+    this one."""
+    if not isinstance(instant, str) or not instant:
+        return None
+    from datetime import datetime, timezone
+
+    from timeframes import covered_day
+
+    text = instant.strip()
+    try:
+        if len(text) == 10:
+            return date.fromisoformat(text).isoformat()
+        stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return covered_day(stamp).isoformat()
+
+
+def first_trading_day_line(traded_from: Any, first_day: str) -> str:
+    """One sentence for the first day after warm-up, naming the bar's label when it reads as another day."""
+    line = (
+        f"Trading from {first_day}, the first day after warm-up, as the series, totals and volatility count "
+        "days"
+    )
+    label = str(traded_from)
+    if len(label) > 10 and label[:10] != first_day:
+        line += f" (its bar is labelled {label[:16]} UTC, the close of that day)"
+    return line + "."
+
+
+def _source_money(value: Any) -> str:
+    number = _number(value)
+    if number is None:
+        return "not kept"
+    sign = MINUS if number < 0 else "+"
+    return f"{sign}${abs(number):,.2f}"
+
+
+#: The sign rule of the parts of ``by_source`` (and of the same parts by coin and by side), served beside them
+#: (RW-13, round 3b item 8): carry received is a negative ``funding`` beside "carry received" in the line.
+BY_SOURCE_SIGNS = (
+    "`price` is plus for a gain; `funding` is plus when carry was paid and minus when it was received; `fees` "
+    "and `slippage` are plus when paid. So price − funding − fees − slippage + remainder = the P&L, by coin "
+    "and by side as well."
+)
+
+
+def by_source_block(totals: Any) -> dict | None:
+    """``GET /totals`` as the run's P&L by source over a stretch, with carry apart from price (T6).
+
+    The service's numbers verbatim (``price − funding − fees − slippage + remainder = whole.pnl``; ``funding`` is
+    plus when paid). ``line`` names each part in words."""
+    if not isinstance(totals, dict) or not isinstance(totals.get("whole"), dict):
+        return None
+    parts = totals.get("by_source") if isinstance(totals.get("by_source"), dict) else {}
+    stretch = totals.get("stretch") if isinstance(totals.get("stretch"), dict) else {}
+    carry = _number(parts.get("funding"))
+    carry_words = (
+        "carry not kept"
+        if carry is None
+        else (
+            f"carry paid {_source_money(carry).lstrip('+')}"
+            if carry >= 0
+            else f"carry received {_source_money(-carry).lstrip('+')}"
+        )
+    )
+    # 3C-25: `whole.return` is a fraction (0.0318); the line prints it as the percent a person reads (+3.18%).
+    fraction = _number(totals["whole"].get("return"))
+    as_percent = (
+        f" ({_signed(fraction * 100.0, 2, '%')} of the equity at the stretch's start)"
+        if fraction is not None
+        else ""
+    )
+    line = (
+        f"Over {stretch.get('days', '—')} days ({stretch.get('start', '—')} to {stretch.get('end', '—')}): "
+        f"P&L {_source_money(totals['whole'].get('pnl'))}{as_percent}: price {_source_money(parts.get('price'))}, {carry_words}, "
+        f"fees {_source_money(parts.get('fees')).lstrip('+')}, slippage {_source_money(parts.get('slippage')).lstrip('+')}"
+    )
+    if _number(totals.get("remainder")) is not None:
+        line += f", remainder {_source_money(totals['remainder'])}"
+    block = {
+        "line": line + ".",
+        "signs": BY_SOURCE_SIGNS,
+        "source": totals.get("source"),
+        "stretch": stretch or None,
+        "whole": totals.get("whole"),
+        "by_source": parts or None,
+        "remainder": totals.get("remainder"),
+        "remainder_is": totals.get("remainder_is"),
+        "not_kept": totals.get("not_kept") or [],
+        "restore": totals.get("restore"),
+    }
+    return {k: v for k, v in block.items() if v is not None}
+
+
+def volatility_block(series: Any) -> dict | None:
+    """Realised volatility and where trading starts, from ``GET /series`` (the service's figure and measure)."""
+    if not isinstance(series, dict):
+        return None
+    block: dict[str, Any] = {}
+    if isinstance(series.get("volatility"), dict):
+        block["volatility"] = series["volatility"]
+    if isinstance(series.get("warmup"), dict):
+        block["warmup"] = series["warmup"]
+    if series.get("first") is not None:
+        block["days"] = {
+            "first": series.get("first"),
+            "last": series.get("last"),
+            "count": series.get("count"),
+        }
+    if isinstance(series.get("measures"), dict):
+        block["measures"] = series["measures"]
+    if series.get("funding_basis") is not None:
+        block["carry_basis"] = series["funding_basis"]
+    return block or None
+
+
+def series_answer(series: Any, *, keep_days: bool = True) -> dict | None:
+    """One run's ``GET /series`` answer as a tool serves it: verbatim, minus nothing but (optionally) the days."""
+    if not isinstance(series, dict):
+        return None
+    if keep_days:
+        return series
+    return {k: v for k, v in series.items() if k not in ("days", "weights", "by_coin")}
+
+
+def measures_block(record_answer: Any, series: Any = None) -> dict:
+    """The measure behind each number a run's answer quotes: ``{stored key or field: measure id}``.
+
+    From the service only: ``GET /record``'s ``measures`` (each stored key's id, by the run's stamps; lane B-4's
+    ``stored_measures``) and ``GET /series``' own ids. A number with no id here reads "not stated"."""
+    stated: dict[str, Any] = {}
+    served = record_answer.get("measures") if isinstance(record_answer, dict) else None
+    if isinstance(served, dict):
+        stated.update(served)
+    if isinstance(series, dict):
+        for field, measure in (series.get("measures") or {}).items():
+            stated.setdefault(f"series.{field}", measure)
+        vol = series.get("volatility")
+        if isinstance(vol, dict) and vol.get("measure"):
+            stated.setdefault("volatility", vol["measure"])
+    block: dict[str, Any] = {"ids": stated}
+    if not isinstance(served, dict):
+        block["stored_metrics"] = "not stated by this Keel service"
+    return block
+
+
+# ── Round 3b item 34 (level 2 costs L2-14, L2-25, L2-26) ─────────────────────────────────────────────────────────
+
+#: The keys of a run's stored ``metrics.store`` that name the server's own store folder and build (L2-26): a
+#: folder named for its first day was read as "history back to May 2023". Left out of every answer at level 1.
+STORE_INTERNAL_KEYS = ("root", "build_id")
+
+
+def without_store_path(metrics: Any) -> Any:
+    """``metrics`` with ``store.root`` and ``store.build_id`` left out while level 1 is on; otherwise (and for
+    anything that is not a metrics dict) the same object, so off the answer is today's bytes. A copy, never the
+    caller's dict changed in place."""
+    from ._toolsets import level1_on
+
+    if not isinstance(metrics, dict) or not isinstance(metrics.get("store"), dict):
+        return metrics
+    if not any(key in metrics["store"] for key in STORE_INTERNAL_KEYS) or not level1_on():
+        return metrics
+    store = {k: v for k, v in metrics["store"].items() if k not in STORE_INTERNAL_KEYS}
+    return {**metrics, "store": store}
+
+
+def unrepeated_metrics(metrics: Any, summary: Any) -> Any:
+    """L1-05 (Q-10362), level 1: the stored metrics block (``metrics_raw``) without the members ``summary_metrics``
+    already says. A member leaves only when ``summary`` carries the same fact under a name it is served by: its own,
+    its era's name for a trade key (:func:`era_metrics`: Era B's ``win_rate`` is ``position_win_rate``), or, for the
+    worker's unsigned ``max_drawdown``, the signed ``max_drawdown_pct`` (:func:`signed_drawdown`: one drawdown, one
+    sign). A number matches by its magnitude to 9 significant digits, so a sign the summary added is the same fact.
+    Every other member stays verbatim, so the two blocks together are still every stored metric. Off (or anything
+    that is not a dict), the same object: today's bytes."""
+    from ._toolsets import level1_on
+
+    if not isinstance(metrics, dict) or not isinstance(summary, dict) or not level1_on():
+        return metrics
+
+    def fact(value: Any) -> Any:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return ("s", value) if isinstance(value, str) else None
+        return ("n", float(f"{abs(float(value)):.9g}"))
+
+    renames = _ERA_KEYS[trade_era(metrics)]
+    kept: dict[str, Any] = {}
+    for key, value in metrics.items():
+        said = fact(value)
+        names = renames.get(key, ()) if key in _TRADE_FAMILY else (key,)
+        if key == "max_drawdown":
+            names = (*names, "max_drawdown_pct")
+        if said is not None and any(n in summary and fact(summary[n]) == said for n in names):
+            continue
+        kept[key] = value
+    return kept
+
+
+def fee_share_block(metrics: Any) -> dict | None:
+    """What a run's fee share is a share of (L2-25), at level 1: ``fees_pct_of_net_profit`` is fees over the
+    profit left after them (it can pass 100%), so "fees ate 73% of the net profit" misreads it; the part of the
+    profit fees took is ``fees_pct_of_gross_profit``. Both as stored; ``None`` when neither is or level 1 is
+    off."""
+    from ._toolsets import level1_on
+
+    if not isinstance(metrics, dict) or not level1_on():
+        return None
+    gross = _number(metrics.get("fees_pct_of_gross_profit"))
+    net = _number(metrics.get("fees_pct_of_net_profit"))
+    if gross is None and net is None:
+        return None
+    parts = []
+    if gross is not None:
+        parts.append(f"Fees took {gross:.2f}% of the gross profit (fees_pct_of_gross_profit)")
+    if net is not None:
+        parts.append(
+            f"fees_pct_of_net_profit {net:.2f}% is fees over the profit left after them, so it is not a share "
+            "of the profit and can pass 100%"
+        )
+    line = "; ".join(parts)
+    return {
+        "line": line[0].upper() + line[1:] + ".",
+        "fees_pct_of_gross_profit": gross,
+        "fees_pct_of_net_profit": net,
+    }
+
+
+# ── Round L2 (lane C1): optional reads as `more`, never as the next call ──────────────────────────────────────
+
+#: What ``keel_backtest_summarize`` adds to a finished run's own answer (L2-21, the words 3D-32 gave its next call).
+SUMMARIZE_ADDS = (
+    "its P&L by source (price and carry), its volatility, the measure behind each number, and with `periods` "
+    "its return by month or quarter"
+)
+
+
+#: R8W item 4 (host walk 2026-12-16b, claude.ai P1): a run's answer offered the Check's plan call in ``more`` with
+#: what it adds, and Opus closed with "Want me to plan one and show you what it would use from your allowance before
+#: running it?": the entry said nothing of what a plan call spends, and the hosted words beside it (the RESEARCH
+#: instruction, the plan tool's description) say a plan states "what it spends" before the run. The fact rides every
+#: study plan a ``more`` entry offers, said once, here.
+PLAN_SPENDS_WORDS = (
+    "planning spends nothing; only a run of the plan counts toward the studies allowance"
+)
+
+
+def more_entry(tool: str, args: dict[str, Any], adds: str) -> dict[str, Any]:
+    """One optional read an answer offers (the level 2 plan's ``more``): the call, filled in, and what it adds. An
+    answer's ``next_call`` names only what its own state needs (Opus follows a ``next_call``, audit F-1), so a read
+    that only adds goes here. A study plan's entry also says what planning spends (:data:`PLAN_SPENDS_WORDS`)."""
+    if tool == "keel_research_plan":
+        adds = f"{adds} ({PLAN_SPENDS_WORDS})"
+    return {"tool": tool, "args": dict(args), "adds": adds}
+
+
+#: L2-22 (T15, W16): what the by-coin and by-period reads add to a summary.
+POSITIONS_ADDS = "positions and P&L by coin, with the five best and five worst positions"
+PERIODS_ADDS = "return, max drawdown and positions opened by month (`quarterly`: by quarter)"
+#: Skill test 2 (``level-2-runs/SCORES-skills2.md`` §1.3, W16): the read that turned W16 from partial to pass on both
+#: models was one summarize with ``series="totals"`` and ``periods="monthly"``; the summary's own period entry named
+#: the month table only, and backtest-and-analyze, which names the pair, was never opened when offered.
+TOTALS_ADDS = "P&L by coin and by side over the run, the parts summing to the whole"
+
+
+def breakdown_more(backtest_id: Any, args: dict) -> dict[str, Any] | None:
+    """The ``more`` entry for a finished run's breakdown: ONE ``keel_backtest_summarize`` with ``series="totals"``
+    (P&L by coin, by side) where the service lists ``series`` and this call did not ask for totals, and
+    ``periods="monthly"`` where this call asked for no period table. ``None`` when this call asked for both."""
+    call: dict[str, Any] = {"backtest_id": backtest_id}
+    adds: list[str] = []
+    if args.get("series") != "totals" and level1_on_for(SERIES_CAPABILITY):
+        call["series"] = "totals"
+        adds.append(TOTALS_ADDS)
+    if not args.get("periods"):
+        call["periods"] = "monthly"
+        adds.append(PERIODS_ADDS)
+    if not adds:
+        return None
+    return more_entry("keel_backtest_summarize", call, "; ".join(adds))
+
+
+def activity_block(series: Any, metrics: Any, conditions: Any = None) -> dict | None:
+    """L2-22 (A-25, W23): the days a run placed an order on, and its orders a day, as one line.
+
+    The days with an order are the series days whose ``turnover`` (traded value over cash, that day) is above
+    zero, read from the series a summary already reads; only when the series answered every day of the run (no
+    ``next_start``) and kept turnover. The orders are the run's stored ``total_orders``; a day is a covered day
+    (the series' days, else the record's). Nothing is asked for: ``None`` when neither count can be read. W23 read
+    a 113 KB year of days to count them."""
+    rows = series.get("days") if isinstance(series, dict) else None
+    complete = isinstance(rows, list) and bool(rows) and not series.get("next_start")
+    days: Any = len(rows) if complete else None
+    if days is None and isinstance(conditions, dict) and isinstance(conditions.get("days"), dict):
+        days = conditions["days"].get("count")
+    days = int(days) if isinstance(days, int) and not isinstance(days, bool) and days > 0 else None
+    turnovers = [_number(r.get("turnover")) if isinstance(r, dict) else None for r in rows or []]
+    traded = (
+        sum(1 for t in turnovers if t is not None and t > 0)
+        if complete and turnovers and all(t is not None for t in turnovers)
+        else None
+    )
+    orders = _number(metrics.get("total_orders")) if isinstance(metrics, dict) else None
+    if days is None or (traded is None and orders is None):
+        return None
+    block: dict[str, Any] = {"days": days}
+    if traded is not None:
+        block["trading_days"] = traded
+    if orders is not None:
+        block["orders"] = int(orders) if float(orders).is_integer() else orders
+        block["orders_a_day"] = round(orders / days, 2)
+    count = f"{block['orders']:,}" if orders is not None else None
+    if traded is not None and orders is not None:
+        line = f"Orders on {traded} of {days} days; {count} orders, {orders / days:.1f} a day."
+    elif traded is not None:
+        line = f"Orders on {traded} of {days} days."
+    else:
+        line = f"{count} orders over {days} days, {orders / days:.1f} a day."  # type: ignore[operator]
+    return {"line": line, **block}
+
+
+def _tried_configs(tried: Any) -> int | None:
+    """The configs tried of a run's ``tried`` block, as served (``family.configs``) or as cut (``configs``)."""
+    if not isinstance(tried, dict):
+        return None
+    family = tried.get("family") if isinstance(tried.get("family"), dict) else {}
+    for value in (tried.get("configs"), family.get("configs")):
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            return value
+    return None
+
+
+def check_more(
+    strategy_id: Any, sequence: Any, *, tried: Any = None, varied: Any = False
+) -> dict | None:
+    """L2-23 (T16; W28, W25, J06): the Check a run's tried count and cost block point to, as a ``more`` entry: its
+    plan call on the run's own version (planning spends nothing). The Check discounts the Sharpe for the configs
+    tried and runs the result under higher costs and delay, with where costs break it even. ``None`` where Research
+    is not served, or with no version a study can name.
+
+    A variation (``varied``: the run's served ``variation`` block, or the inputs that made it) is not a saved
+    version, and a study names a saved version (L2-9). F119 (open list L3-08): its entry is the save of the settings
+    it applied (``variation.applied``) on its base version, the one call that makes a version a Check can read;
+    ``None`` for a variation that applied no settings (a pick day alone)."""
+    from ._toolsets import research_served
+
+    if not research_served():
+        return None
+    if varied:
+        return _save_variation_more(strategy_id, sequence, varied)
+    from .strategy_get import study_ref
+
+    subject = study_ref(strategy_id, sequence)
+    if subject is None:
+        return None
+    configs = _tried_configs(tried)
+    tries = f"the {configs} configs tried" if configs else "the configs tried"
+    adds = (
+        f"the Sharpe discounted for {tries}, and the result under higher costs and delay, with where costs "
+        "break it even"
+    )
+    return more_entry("keel_research_plan", {"template": "check", "subjects": [subject]}, adds)
+
+
+#: F119 (L3-08): what saving a variation's settings adds, on a variation run's answer.
+SAVE_VARIATION_ADDS = (
+    "this run's settings saved as a new version on its base (nothing is run), the version a Check, a map or a "
+    "paper run can then name"
+)
+
+
+def _save_variation_more(strategy_id: Any, sequence: Any, varied: Any) -> dict | None:
+    """F119: the save of a variation's applied settings as a ``more`` entry, or None (nothing applied, no base)."""
+    applied = None
+    if isinstance(varied, dict):
+        applied = (
+            varied.get("applied") if isinstance(varied.get("applied"), dict) else varied.get("set")
+        )
+    if not isinstance(applied, dict) or not applied:
+        return None
+    if not isinstance(strategy_id, str) or not strategy_id:
+        return None
+    if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence < 1:
+        return None
+    return more_entry(
+        "keel_strategy_compose",
+        {"strategy_id": strategy_id, "base": sequence, "settings": dict(applied)},
+        SAVE_VARIATION_ADDS,
+    )
+
+
+#: L2-23 (T16, J06): what the entries study adds to a positions read.
+ENTRIES_ADDS = "what returns did around its entries and exits, against random dates"
+
+
+def entries_more(client: Any, backtest_id: str) -> dict | None:
+    """L2-23 (T16; J06, all three tiers): the entries study of the run's own version, as a ``more`` entry on a
+    positions summary ("what does price do after my entries"). The positions read names no strategy, so the run's
+    row is read ONCE, and only where level 1 is on and Research is served; a read that fails, a variation, or a run
+    with no version a study can name offers nothing."""
+    from ._toolsets import level1_on, research_served
+
+    if client is None or not level1_on() or not research_served():
+        return None
+    from keel.errors import KeelError
+
+    from .strategy_get import study_ref
+
+    try:
+        detail = client.get(f"/v1/backtests/{seg(backtest_id)}", **detail_params())
+    except KeelError:
+        return None
+    if not isinstance(detail, dict) or detail.get("variation"):
+        return None
+    subject = study_ref(detail.get("strategy_id"), detail.get("sequence_number"))
+    if subject is None:
+        return None
+    return more_entry(
+        "keel_research_plan", {"template": "entries", "subjects": [subject]}, ENTRIES_ADDS
+    )
+
+
+def add_more(extra: dict, *entries: dict[str, Any] | None) -> None:
+    """Append ``entries`` (each :func:`more_entry`, ``None`` skipped) to ``extra["more"]``, level 1 only: with it
+    off nothing is added, so the answer is today's."""
+    from ._toolsets import level1_on
+
+    kept = [entry for entry in entries if entry is not None]
+    if kept and level1_on():
+        extra.setdefault("more", []).extend(kept)
+
+
+def funding_words(metrics: Any) -> str | None:
+    """L2-24 (T5; J08 Haiku read a carry received as a cost): the run's stored ``funding.cumulative_funding`` in
+    words, beside the block, level 1 only. The worker writes it plus when carry was paid and minus when it was
+    received (``portfolio_result.funding_stats``); ``view.metrics.carry`` serves the same money with the other sign
+    (:func:`_carry`), so one answer held one quantity with two signs and no word. ``None`` when the run stored no
+    figure or level 1 is off. No number changes."""
+    from ._toolsets import level1_on
+
+    if not isinstance(metrics, dict) or not isinstance(metrics.get("funding"), dict):
+        return None
+    cumulative = _number(metrics["funding"].get("cumulative_funding"))
+    if cumulative is None or not level1_on():
+        return None
+    if cumulative > 0:
+        said = f"Carry paid ${cumulative:,.2f}"
+    elif cumulative < 0:
+        said = f"Carry received ${-cumulative:,.2f}"
+    else:
+        said = "No carry paid or received"
+    return (
+        f"{said}: funding.cumulative_funding is plus when carry was paid and minus when it was received; "
+        "view.metrics.carry is the same money as P&L, plus when received."
+    )
+
+
+# ── Round L2, L2-26 (audit A-5): restatements and internal hashes leave the run and summarize answers ──────────
+
+#: What the tried count's breakdown read adds (L2-26: the breakdowns leave the run's answer, one read away).
+TRIED_BREAKDOWN_ADDS = (
+    "the tried count by who ran each config (you or your agent, Keel's grids, the source) and runs apart from "
+    "configs, for this strategy and the account"
+)
+#: A run's conditions members that restate another member or name the build (A-5): ``line`` is ``words`` and
+#: ``first_trading_day_line`` joined; ``build`` and ``output_hash`` are the run read's (``keel_get`` of the run).
+_CONDITIONS_CUT = ("line", "build", "output_hash")
+#: What a variation's change says once it names its address, its values and its words.
+_CHANGE_KEPT = ("address", "from", "to", "words")
+
+
+def _carried_as_applied(setting: Any, applied: Any) -> bool:
+    """A setting row everything of which another key says: carried as asked (``status: carried``, from ``set``), at
+    the address it was named by, with the value ``variation.applied`` holds there."""
+    return (
+        isinstance(setting, dict)
+        and isinstance(applied, dict)
+        and setting.get("status") == "carried"
+        and setting.get("source") == "set"
+        and setting.get("address") is not None
+        and setting.get("named") == setting.get("address")
+        and setting.get("address") in applied
+        and applied[setting["address"]] == setting.get("value")
+    )
+
+
+#: F118 (open list L1-40; Q-10235): A-5's other internal copies a variation's answer carried: the varied text's hash,
+#: the compiled program's hash and the stored blob's id. No tool takes them and no card reads them; the version and
+#: the run read name the variation (``ref``, ``identity.config_identity``).
+_VARIATION_INTERNALS = ("source_hash", "program", "blob_id")
+
+
+def _variation_cut(variation: dict, coins: Any) -> dict:
+    out = {k: v for k, v in variation.items() if k not in _VARIATION_INTERNALS}
+    identity = out.get("identity")
+    if isinstance(identity, dict) and identity.get("config_identity"):
+        out["identity"] = {"config_identity": identity["config_identity"]}
+    settings = out.get("settings")
+    if isinstance(settings, list):
+        kept = [s for s in settings if not _carried_as_applied(s, out.get("applied"))]
+        if kept:
+            out["settings"] = kept
+        else:
+            out.pop("settings")
+    changes = out.get("changes")
+    if isinstance(changes, list):
+        out["changes"] = [
+            {k: c[k] for k in _CHANGE_KEPT if k in c} if isinstance(c, dict) else c for c in changes
+        ]
+    if isinstance(coins, list) and coins:
+        picked = out.get("coins")
+        if isinstance(picked, dict) and picked.get("names") == coins:
+            out["coins"] = {k: v for k, v in picked.items() if k != "names"}
+        resolution = out.get("universe_resolution")
+        if isinstance(resolution, dict) and resolution.get("resolved") == coins:
+            out["universe_resolution"] = {k: v for k, v in resolution.items() if k != "resolved"}
+    return out
+
+
+def _tried_cut(tried: dict) -> tuple[dict, dict | None]:
+    """``(tried as its sentence, ref and configs; the breakdown read as a more entry or None)``."""
+    out: dict[str, Any] = {"ref": tried.get("ref"), "sentence": tried.get("sentence")}
+    configs = _tried_configs(tried)
+    if configs is not None:
+        out["configs"] = configs
+    for key in ("chosen", "frozen"):
+        if tried.get(key) is not None:
+            out[key] = tried[key]
+    cut = {k for k in tried if k not in out and tried.get(k) is not None}
+    entry = None
+    if cut and tried.get("ref"):
+        entry = more_entry(
+            "keel_find", {"question": "tried", "ref": tried["ref"]}, TRIED_BREAKDOWN_ADDS
+        )
+    return {k: v for k, v in out.items() if v is not None}, entry
+
+
+def without_restatements(envelope: Any) -> Any:
+    """L2-26 (audit A-5, F-11): a run's or a summary's answer with what restates another key, or names an internal
+    hash, left out, while level 1 is on; off (or for anything that is not a dict) the same object, so the answer is
+    today's bytes. About 4,100 characters of a level 1 run answer (20%) were these, and in Claude Code the model
+    reads the whole JSON, so a restatement is removed, never moved (QD-91). Every fact stays where the model reads
+    it, or one named read away (QD-94):
+
+    * ``variation.identity`` keeps ``config_identity``; its other hashes name the computation's parts (the full
+      identity is the run's own read); ``source_hash``, ``program`` and ``blob_id`` leave (F118);
+    * ``variation.settings`` keeps the rows another key does not already say (:func:`_carried_as_applied`);
+    * ``variation.changes[]`` keeps address, from, to and words (the label is in the words);
+    * the coins once: ``variation.coins.names`` and ``variation.universe_resolution.resolved`` leave when
+      ``conditions.coins.names`` holds the same list;
+    * ``conditions`` drops ``line`` (its ``words`` and ``first_trading_day_line`` joined), ``build`` and
+      ``output_hash``;
+    * ``tried`` keeps its sentence, ``ref`` and ``configs``; the breakdowns are the ``keel_find`` tried read, named
+      in ``more``;
+    * ``fee_share``'s line says the gross share, and what ``fees_pct_of_net_profit`` is, without restating the
+      numbers its own members hold.
+
+    A copy: the caller's dict is not changed in place."""
+    from ._toolsets import level1_on
+
+    if not isinstance(envelope, dict) or not level1_on():
+        return envelope
+    out = dict(envelope)
+    conditions = out.get("conditions")
+    coins = None
+    if isinstance(conditions, dict):
+        out["conditions"] = {k: v for k, v in conditions.items() if k not in _CONDITIONS_CUT}
+        if isinstance(conditions.get("coins"), dict):
+            coins = conditions["coins"].get("names")
+    if isinstance(out.get("variation"), dict):
+        out["variation"] = _variation_cut(out["variation"], coins)
+    tried = out.get("tried")
+    if isinstance(tried, dict) and isinstance(tried.get("sentence"), str):
+        out["tried"], entry = _tried_cut(tried)
+        if entry is not None:
+            out["more"] = [*(out.get("more") or []), entry]
+    fee_share = out.get("fee_share")
+    if isinstance(fee_share, dict):
+        out["fee_share"] = fee_share_cut(fee_share)
+    return out
+
+
+def fee_share_cut(fee_share: dict) -> dict:
+    """L2-26: a fee share block whose ``line`` says the gross share and what ``fees_pct_of_net_profit`` is, without
+    restating the numbers its own members hold; the block unchanged when it serves no gross share. The run's answer
+    and each row of a compare's ``fee_share_by_run`` (F117, open list L1-13) say it the same way."""
+    gross = _number(fee_share.get("fees_pct_of_gross_profit"))
+    net = _number(fee_share.get("fees_pct_of_net_profit"))
+    if gross is None:
+        return fee_share
+    line = f"Fees took {gross:.2f}% of the gross profit (fees_pct_of_gross_profit)"
+    if net is not None:
+        line += (
+            "; fees_pct_of_net_profit is fees over the profit left after them, not a share of it"
+        )
+    return {**fee_share, "line": line + "."}
+
+
+def tried_cut(tried: dict) -> tuple[dict, dict | None]:
+    """:func:`_tried_cut` for a compare's ``tried`` rows (F117): the run's cut, one row at a time."""
+    return _tried_cut(tried)
+
+
+#: The unit of each return field a run's answer may serve (3C-25): the worker stores its returns in percent
+#: (``Total Return [%]`` → ``total_return``, 3.179 is 3.18%), keel-api's slice and period tables say ``_pct``, and
+#: the series and totals reads serve a fraction (0.0318 is 3.18%). No value changes; the unit is said beside it.
+PERCENT = "percent (3.18 means 3.18%)"
+RETURN_UNITS: tuple[tuple[str, str], ...] = (
+    ("summary_metrics.total_return", PERCENT),
+    ("summary_metrics.total_return_pct", PERCENT),
+    ("metrics_raw.total_return", PERCENT),
+    ("metrics_raw.total_return_pct", PERCENT),
+    ("slice.return_pct", PERCENT),
+    ("periods.rows[].return_pct", PERCENT),
+    ("periods.run.return_pct", PERCENT),
+    (
+        "by_source.whole.return",
+        "fraction of the equity at the stretch's start (0.0318 means 3.18%)",
+    ),
+    ("totals.whole.return", "fraction of the equity at the stretch's start (0.0318 means 3.18%)"),
+    (
+        "series.days[].return",
+        "fraction of the equity at the end of the day before (0.0012 means 0.12%)",
+    ),
+)
+
+
+def _served_at(envelope: Any, path: str) -> bool:
+    node = envelope
+    for part in path.split("."):
+        if part.endswith("[]"):
+            node = node.get(part[:-2]) if isinstance(node, dict) else None
+            if not isinstance(node, list):
+                return False
+            node = next((row for row in node if isinstance(row, dict)), None)
+            continue
+        if not isinstance(node, dict) or part not in node:
+            return False
+        node = node[part]
+    return True
+
+
+def return_units(envelope: Any) -> dict[str, str] | None:
+    """``{field path: unit}`` for each return field ``envelope`` serves, while level 1 is on (3C-25); ``None``
+    otherwise, so off the answer is today's. Two returns of one run in two units (3.179 and 0.0318) then read as
+    one number."""
+    from ._toolsets import level1_on
+
+    if not isinstance(envelope, dict) or not level1_on():
+        return None
+    units = {path: unit for path, unit in RETURN_UNITS if _served_at(envelope, path)}
+    return units or None
+
+
+# ── Round L2, L2-27 (audit A-6): one clause for each pair that differs, then the read that defines them ─────
+
+#: L2-27 (A-6): the read that defines every measure id, named once after the clauses.
+MEASURES_READ_LINE = 'Each id is defined by keel_find(question="measures").'
+#: A served definition's three parts, in order (``research.measures.Measure.definition``: what it reads; which days
+#: it counts; how it annualises), and the verb a clause says each with.
+_DEFINITION_VERBS = ("reads", "counts", "annualises as")
+#: Where a part's distinguishing words end: the next clause boundary after the words its family shares.
+_CLAUSE_END = re.compile(r"[,;:]\s")
+
+
+def _definition_parts(definition: str) -> list[str] | None:
+    """``[reads, counts, annualised]`` of one served definition, or ``None`` when it does not read as three parts.
+    Split from the right: what it reads may hold "; ", the other two never do (``research.measures``)."""
+    parts = definition.strip().rstrip(".").rsplit("; ", 2)
+    return parts if len(parts) == 3 and all(parts) else None
+
+
+def _distinguishing(texts: list[str]) -> list[str] | None:
+    """Each text from its first word that differs from the others to the next clause boundary, with the words all
+    share before it left out; ``None`` when what is left does not tell every text apart."""
+    words = [t.split(" ") for t in texts]
+    shared = 0
+    while all(len(w) > shared + 1 for w in words) and len({w[shared] for w in words}) == 1:
+        shared += 1
+    start = len(" ".join(words[0][:shared])) + (1 if shared else 0)
+    cut = []
+    for text in texts:
+        end = _CLAUSE_END.search(text, start)
+        cut.append(text[start : end.start() if end else len(text)])
+    return cut if all(cut) and len(set(cut)) == len(cut) else None
+
+
+def _pair_clause(members: list[str], defined: dict[str, Any]) -> str:
+    """One clause for a family's members in one answer: the first part of their definitions that tells them apart,
+    each member with its distinguishing words (``sharpe.engine.window counts every bar of the window;
+    sharpe.engine.active counts the bars from the first produced weight on``). A definition that does not read as
+    three parts is said whole."""
+    parts = [_definition_parts(str(defined[m])) for m in members]
+    if all(p is not None for p in parts):
+        for index, verb in enumerate(_DEFINITION_VERBS):
+            texts = [p[index] for p in parts]  # type: ignore[index]
+            if len(set(texts)) == 1:
+                continue
+            cut = _distinguishing(texts)
+            if cut is not None:
+                return "; ".join(f"{m} {verb} {c}" for m, c in zip(members, cut, strict=True)) + "."
+    return "; ".join(f"{m}: {str(defined[m]).strip().rstrip('.')}" for m in members) + "."
+
+
+def measure_lines(client: Any, ids: Any) -> list[str] | None:
+    """For each family with two or more of ``ids`` in one answer (two win rates, two Sharpes), one line saying how
+    they differ (L2-14), read from the definitions ``GET /v1/measures`` serves; the last line ends with the read that
+    defines every id in full (:data:`MEASURES_READ_LINE`). ``None`` when no family meets, the service does not list
+    ``measures``, or the read fails (an addition, never the result). One read at most.
+
+    L2-27 (audit A-6, F-12): the lines were each family's whole definitions, 2,380 characters on every summarize;
+    now one clause a family (:func:`_pair_clause`), so the distinction is in the answer and the full definitions one
+    named read away (QD-94)."""
+    if client is None or not level1_on_for(MEASURES_CAPABILITY):
+        return None
+    families: dict[str, list[str]] = {}
+    for measure_id in ids or ():
+        if isinstance(measure_id, str) and "." in measure_id:
+            members = families.setdefault(measure_id.split(".", 1)[0], [])
+            if measure_id not in members:
+                members.append(measure_id)
+    met = {family: members for family, members in families.items() if len(members) >= 2}
+    if not met:
+        return None
+    from keel.errors import KeelError
+
+    try:
+        answer = client.get("/v1/measures")
+    except KeelError:
+        return None
+    rows = answer.get("measures") if isinstance(answer, dict) else None
+    defined = {
+        row["id"]: row.get("definition")
+        for row in rows or []
+        if isinstance(row, dict) and isinstance(row.get("id"), str)
+    }
+    lines = []
+    for members in met.values():
+        said = [m for m in members if defined.get(m)]
+        if len(said) >= 2:
+            lines.append(_pair_clause(said, defined))
+    if not lines:
+        return None
+    lines[-1] = f"{lines[-1]} {MEASURES_READ_LINE}"
+    return lines
+
+
+# ── Round L2, L2-30 (T19, A-7): a daily series is paged by size, so the answer stays under the host's cut ───────
+
+#: The bound on what the model reads, in characters (the level 2 plan's §3.6): the smallest answer a host cut in
+#: wave 1 was 74,552 characters (W31 Haiku); 60,000 leaves room. W17 Opus's two-year ``series="daily"`` answered
+#: 149 KB on hosted and was cut whole.
+ANSWER_BOUND_CHARS = 60_000
+#: Room kept under the bound for the page's own words and the members they change.
+_PAGE_ROOM_CHARS = 400
+
+
+def _chars(value: Any) -> int:
+    import json
+
+    return len(json.dumps(value, separators=(",", ":"), default=str))
+
+
+def page_series_to_fit(result: Any) -> None:
+    """L2-30: when a summary's daily ``series`` makes its answer longer than :data:`ANSWER_BOUND_CHARS`, keep the
+    first days that fit and say where the next page starts, in place, level 1 only. ``series.days`` (and the
+    ``weights`` rows of those days) hold the page; ``first``, ``last`` and ``count`` describe it, as keel-api's own
+    members describe what it served; ``next_start`` is the first day left out (the same call with ``start`` set to
+    it reads on); ``page`` says it in words: "Days A to B of C; the next page starts at D." The series' other
+    members (volatility, warm-up, ``by_coin``) are the stretch read, as served. An answer that fits is not
+    touched, so a short series is today's."""
+    from ._toolsets import level1_on
+
+    extra = getattr(result, "extra", None)
+    series = extra.get("series") if isinstance(extra, dict) else None
+    days = series.get("days") if isinstance(series, dict) else None
+    if not isinstance(days, list) or len(days) < 2 or not level1_on():
+        return
+    size = _chars(result.to_envelope())
+    if size <= ANSWER_BOUND_CHARS:
+        return
+    weights = series.get("weights") if isinstance(series.get("weights"), dict) else None
+    weight_rows = (
+        weights.get("days") if weights is not None and isinstance(weights.get("days"), list) else []
+    )
+    by_day: dict[Any, int] = {}
+    for row in weight_rows:
+        if isinstance(row, dict):
+            by_day[row.get("day")] = by_day.get(row.get("day"), 0) + _chars(row) + 1
+    budget = ANSWER_BOUND_CHARS - _PAGE_ROOM_CHARS - (size - _chars(days) - _chars(weight_rows) + 4)
+    kept = 0
+    used = 0
+    for row in days:
+        cost = _chars(row) + 1 + by_day.get(row.get("day") if isinstance(row, dict) else None, 0)
+        if kept and used + cost > budget:
+            break
+        used += cost
+        kept += 1
+    if kept >= len(days):
+        return
+    page = days[:kept]
+    first = page[0].get("day") if isinstance(page[0], dict) else None
+    last = page[-1].get("day") if isinstance(page[-1], dict) else None
+    next_start = days[kept].get("day") if isinstance(days[kept], dict) else None
+    total = series.get("count") if not series.get("next_start") else None
+    of = f" of {total}" if isinstance(total, int) else ""
+    series["days"] = page
+    series["first"], series["last"], series["count"] = first, last, kept
+    series["next_start"] = next_start
+    if weights is not None:
+        # The weights rows of the page's days; their own next page (keel-api's 92-day bound) stays where it was
+        # inside the page, and is the page's next day otherwise.
+        own = weights.get("next_start")
+        weights["days"] = [
+            r for r in weight_rows if isinstance(r, dict) and str(r.get("day")) <= str(last)
+        ]
+        if not (own is not None and str(own) <= str(last)):
+            weights["next_start"] = next_start
+    series["page"] = (
+        f"Days {first} to {last}{of}; the next page starts at {next_start}: the same call with start={next_start}."
+    )

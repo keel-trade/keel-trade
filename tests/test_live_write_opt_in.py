@@ -15,6 +15,7 @@ on that file. Count: the copies list is non-empty and each file exists.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,8 @@ COPIES = (
     REPO_ROOT / "services/keel-site/content/docs/sdk/cli-reference.mdx",
     REPO_ROOT / "services/keel-site/content/docs/sdk/tool-reference.mdx",
     SDK_ROOT / "scripts/check_surface_routing.py",
+    # The package readme typed the pre-paper set until Q-3095's sweep reached it (lane LN4B).
+    SDK_ROOT / "AGENTS.md",
 )
 
 
@@ -68,3 +71,16 @@ def test_every_copy_matches_the_owner(path):
     assert "share,live-read,live-write" not in text.replace(value, ""), (
         f"{path.name} still types the pre-paper set"
     )
+
+
+#: The public overlay README states the default set in prose, not as the opt-in value (Q-3095, lane LN4B).
+OVERLAY_README = REPO_ROOT / "packages/keel-trade/public-overlay/README.md"
+
+
+def test_the_overlay_readme_names_every_default_toolset():
+    if not OVERLAY_README.exists():  # pragma: no cover - the SDK published alone
+        pytest.skip("monorepo only")
+    lists = re.findall(r"default local toolsets \(([^)]*)\)", OVERLAY_README.read_text())
+    assert len(lists) == 1, lists  # non-vacuity: the arm reads the one list
+    named = re.findall(r"`([a-z-]+)`", lists[0])
+    assert set(named) == set(default_toolsets()), named

@@ -6,7 +6,18 @@ Replaces: `sharing_fork`, `sharing_fork_by_id`, and the write portion of
 The single positional `source` arg auto-detects: values that look like a
 Keel strategy id (`str_*`) hit `POST /v1/strategies/{id}/fork`; everything
 else is treated as a share-link id and goes through
-`POST /v1/strategies/fork-with-edits`.
+`POST /v1/strategies/fork-with-edits`. An id no strategy share link has is
+read as a screen's share id (Keel's screens, a screen shared with the caller)
+and copied through `POST /public/screener-shares/{id}/fork` (Q-8395: a host
+lists no other copy tool, and the founder ruled on 2026-11-24 that a copy is
+this tool's work, "it should use fork and same approach there").
+
+A copy is fitted to the caller's plan in one call (Q-8395, founder 2026-11-24,
+replacing D-40's refuse-then-repeat for copies): `narrow_to_plan` defaults to
+true here, so a screen over the plan's coins per screen is copied with the
+most traded coins the plan covers, and the result says what was kept and which
+plans screen more (`plan_narrowed_notice`, keel-api's own words). False keeps
+the refusal.
 
 `description` (optional, ≤2000 chars) is the fork's thesis in the user's
 own words, written onto the NEW strategy through the update endpoint after
@@ -21,7 +32,7 @@ from __future__ import annotations
 from typing import Any
 
 from keel.api_path import seg
-from keel.errors import KeelError
+from keel.errors import KeelError, NotFoundError
 
 from . import register
 from ._base import (
@@ -33,15 +44,36 @@ from ._base import (
     present_choice,
     present_param_schema,
 )
-from ._plan_fit import NARROW_PARAM, apply_narrow_recovery, narrowed_fields
+from ._plan_fit import COPY_NARROW_PARAM, apply_narrow_recovery, narrow_asked, narrowed_fields
+from ._screener_commands import screen_copy_next
 
 
 #: This tool's `present` default, as its parameter description states it.
 PRESENT_DEFAULT = "`view`"
 
+#: keel-api's code for "no shared screen has this id" (`screeners.copy.REFUSAL_WORDS`).
+SCREEN_SHARE_NOT_FOUND = "SCREENER_SHARE_NOT_FOUND"
+
 
 def _looks_like_strategy_id(value: str) -> bool:
     return value.startswith("str_")
+
+
+def copy_shared_screen(client: Any, share_id: str, body: dict[str, Any]) -> dict[str, Any] | None:
+    """The caller's own copy of a shared screen, or ``None`` when no shared screen has this id.
+
+    A screen's share id is its own key (Keel's screens and a followed screen: the `share_id` `keel_screener_list`
+    and `keel_screener_view` give); the strategy share-link route does not know it. The route takes a name and
+    `narrow_to_plan` and nothing else (`ForkScreenerRequest` is closed). Any refusal but "no such shared screen"
+    is the caller's answer and is raised as served."""
+    payload = {k: body[k] for k in ("name", "narrow_to_plan") if k in body}
+    try:
+        return client.post(f"/public/screener-shares/{seg(share_id)}/fork", json=payload)
+    except KeelError as e:
+        detail = e.detail if isinstance(getattr(e, "detail", None), dict) else {}
+        if detail.get("code") == SCREEN_SHARE_NOT_FOUND:
+            return None
+        raise
 
 
 def fork_note(result: Any, *, source: str) -> dict[str, Any] | None:
@@ -77,6 +109,45 @@ def fork_next(note: dict[str, Any]) -> str:
     )
 
 
+#: What a fork never takes from its source: it starts as one version, and the source keeps its own
+#: history (``strategy_registry.fork.fork_strategy`` writes one strategy row and one commit).
+NOT_CARRIED: tuple[str, ...] = ("earlier versions", "backtests", "studies", "books", "notes")
+
+
+def fork_family_fields(client: Any, new_sid: Any, carried: dict[str, Any]) -> dict[str, Any]:
+    """Which family a fork is in, and what it carried from its source (level 1, T18).
+
+    The family is derivation and nothing else (lane C4's card of the new strategy, ``POST /v1/get``): a
+    fork of the account's own strategy joins its family; a fork from the library, a share or another
+    account's public strategy starts a new family that records its source. ``carried`` is what the fork
+    route answered about the source. Only when level 1 is on and the service lists ``find``; ``{}``
+    otherwise. Advisory: the fork has happened, so a failed read is said under ``family_error``."""
+    from ._toolsets import level1_on
+
+    if not new_sid or not (level1_on() and level1_on("find")):
+        return {}
+    from .strategy_get import graph_card
+
+    try:
+        card = graph_card(client, str(new_sid))
+    except KeelError as e:
+        return {"family_error": f"The fork's family was not read ({e})."}
+    if card.get("found") is False:
+        return {"family_error": str(card.get("detail") or f"{new_sid} was not found.")}
+    family = card.get("family")
+    return {
+        "family": {
+            "ref": family,
+            # A family named after the fork itself is a new one: its source is outside the account's tree.
+            "new": family == f"fam:{new_sid}",
+            "forked_from": card.get("forked_from"),
+            "library": card.get("library"),
+        },
+        "carried": {k: v for k, v in carried.items() if v is not None},
+        "not_carried": list(NOT_CARRIED),
+    }
+
+
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     source: str = (args.get("source") or "").strip()
     if not source:
@@ -95,16 +166,22 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     target_workspace_id: str | None = args.get("target_workspace_id")
 
     client = ctx.get_client()
+    #: The source was a screen's share id: the copy is a screen, read and run by the screen tools.
+    shared_screen = False
 
     body: dict[str, Any] = {}
     if name:
         body["name"] = name
     if target_workspace_id:
         body["target_workspace_id"] = target_workspace_id
-    if args.get("narrow_to_plan"):
+    if narrow_asked(args):
         # A screen over the plan's coins per screen (spec 02 §C4.3a): the copy's first version keeps the most
-        # traded coins the plan covers. Absent, nothing narrows.
+        # traded coins the plan covers. On unless the call says false (Q-8395); a strategy carries no coin cap, so
+        # keel-api reads it for a screen and for nothing else.
         body["narrow_to_plan"] = True
+    # The call as it was made, default included: a coin-cap refusal's "same call, narrowed" is the next step only
+    # for a call that said false. A copy that asked and was still refused has no such step to repeat.
+    asked = {**args, "narrow_to_plan": narrow_asked(args)}
 
     if _looks_like_strategy_id(source):
         try:
@@ -115,7 +192,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             # entirely. {} is accepted (all fields optional).
             result = client.post(f"/v1/strategies/{seg(source)}/fork", json=body)
         except KeelError as e:
-            apply_narrow_recovery(e, "keel_strategy_fork", args)
+            apply_narrow_recovery(e, "keel_strategy_fork", asked)
             raise
         except Exception as e:  # noqa: BLE001
             raise KeelError(
@@ -136,8 +213,33 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             payload = dict(body)
             payload["share_id"] = source
             result = client.post("/v1/strategies/fork-with-edits", json=payload)
+        except NotFoundError as not_a_strategy_share:
+            # No strategy share link has this id. A screen's share id is a different key with its own route
+            # (Q-8395), tried second so a strategy share link's fork sends exactly what it sent before.
+            try:
+                result = copy_shared_screen(client, source, body)
+            except KeelError as e:
+                apply_narrow_recovery(e, "keel_strategy_fork", asked)
+                raise
+            except Exception as e:  # noqa: BLE001
+                raise KeelError(
+                    f"Failed to copy shared screen {source}: {e}",
+                    suggestion="Verify the screen's share id; `keel_screener_view` reads a shared screen by it.",
+                )
+            if result is None:
+                # Neither key space knows the id. keel-api answers a shared screen whose owner hides its
+                # source the same way it answers an unknown id, so the words cover both.
+                raise NotFoundError(
+                    f"No strategy share link has the id {source}, and no shared screen with its source shown does.",
+                    suggestion=(
+                        "Verify the id: a strategy's is the token in its `usekeel.io/share/<id>` URL, a "
+                        "screen's is the `share_id` `keel_screener_list` gives. A shared screen whose owner "
+                        "hides its source is read with `keel_screener_view` and cannot be copied."
+                    ),
+                ) from not_a_strategy_share
+            shared_screen = True
         except KeelError as e:
-            apply_narrow_recovery(e, "keel_strategy_fork", args)
+            apply_narrow_recovery(e, "keel_strategy_fork", asked)
             raise
         except Exception as e:  # noqa: BLE001
             raise KeelError(
@@ -163,6 +265,31 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     if note is not None:
         extra["fork_note"] = note
         extra["next"] = fork_next(note)
+    if shared_screen:
+        extra["next"] = screen_copy_next(result, new_sid)
+    else:
+        # Level 1 (RW-52; round 3b item 22; Q-10684): the backtest of the copy, and the paper slots. A copied screen
+        # is run, never started on paper: its `next` says how.
+        from ._handoff import fork_next_call
+
+        nxt, slots = fork_next_call(ctx, new_sid)
+        if nxt is not None:
+            extra["next_call"] = nxt
+        if slots is not None:
+            extra["paper_slots"] = slots
+    extra.update(
+        fork_family_fields(
+            client,
+            new_sid,
+            {
+                "source": source if _looks_like_strategy_id(source) else f"share/{source}",
+                # The source's version as forked (the fork's first version), and the name it was given.
+                "version_hash": result.get("forked_from_version_hash"),
+                "name": result.get("name"),
+                "edits": result.get("has_edits"),
+            },
+        )
+    )
 
     # The thesis line (Q-1617). Neither fork endpoint takes a description
     # (`ForkStrategyRequest` / `ForkWithEditsRequest` carry none), so it is
@@ -182,10 +309,21 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # link say nothing (Q-1619), so the fork reads its new strategy back
     # and carries the view. Advisory — the fork has already happened.
     from .open_in_app import app_url_for
-    from .strategy_get import view_for_strategy
+    from .strategy_get import _is_screen, view_for_strategy
 
     if new_sid:
         view = view_for_strategy(client, new_sid, ctx)
+        if (
+            not shared_screen
+            and isinstance(view, dict)
+            and (view.get("outputs") or _is_screen(view.get("structure")))
+        ):
+            # R3b-int:266 (open list L1-47): a screen forked by its strategy id (not through a
+            # share) is a screen too: it is run, never started on paper, so the paper start and the slots give way
+            # to the screen's own next step, as a copied shared screen's do.
+            extra.pop("next_call", None)
+            extra.pop("paper_slots", None)
+            extra["next"] = screen_copy_next(result, new_sid)
         if view is not None:
             # A fork is a thing the user now HAS, so the default is the
             # whole structure (BUILD §2.4). `present="receipt"` is the
@@ -212,6 +350,16 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     )
 
 
+#: `source`, where no screen can be named (the listed profile with the screens flag off).
+SOURCE_COPY = "Strategy id (`str_*`) or share-link id (the token in a `usekeel.io/share/<id>` URL)."
+
+#: `source`, where screens are served: a screen's share id is a source too (Q-8395).
+SCREENS_SOURCE_COPY = (
+    "Strategy id (`str_*`), share-link id (the token in a `usekeel.io/share/<id>` URL), or a screen's "
+    "`share_id` from `keel_screener_list` or `keel_screener_view` (Keel's screens, or one shared with the "
+    "user): that copy is the user's own screen."
+)
+
 FORK_INPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "required": ["source"],
@@ -219,10 +367,7 @@ FORK_INPUT_SCHEMA: dict[str, Any] = {
         "source": {
             "type": "string",
             "x-cli-positional": True,
-            "description": (
-                "Strategy id (`str_*`) or share-link id (the token in a "
-                "`usekeel.io/share/<id>` URL)."
-            ),
+            "description": SCREENS_SOURCE_COPY,
         },
         "name": {
             "type": "string",
@@ -239,7 +384,7 @@ FORK_INPUT_SCHEMA: dict[str, Any] = {
             ),
         },
         "present": present_param_schema(PRESENT_DEFAULT),
-        "narrow_to_plan": NARROW_PARAM,
+        "narrow_to_plan": COPY_NARROW_PARAM,
         "description": {
             "type": "string",
             "maxLength": 2000,
@@ -254,9 +399,43 @@ FORK_INPUT_SCHEMA: dict[str, Any] = {
 }
 
 
+# Q-1961: facts about what a fork IS, never a purpose to reach for —
+# "or one to develop apart from the original" read as "fork to keep
+# the original clean for comparison", which versions already do.
+_DESCRIPTION_BASE = (
+    "Copy a strategy into this account as a separate strategy with its own "
+    "history; the original's source and versions are unchanged (saving a new "
+    "version of a strategy is `keel_strategy_compose`). The copy starts with one "
+    "version and no backtests; the original keeps its versions and their "
+    "backtests. `source` is a strategy id (`str_*`) or the id in a "
+    "`usekeel.io/share/<id>` URL showing its source, any organisation's; "
+    "forking one adds to its public fork count. Sharing is `keel_share_create`."
+)
+
+#: The one sentence that names a screen as a source (Q-8395): the full profile always
+#: carries it. The listed profile publishes the base's bytes (its descriptions are at
+#: their character ceiling) and names the screen source in the `source` parameter.
+SCREEN_SOURCE_SENTENCE = (
+    "`source` is also a screen's `share_id` from `keel_screener_list` or "
+    "`keel_screener_view` (Keel's screens, or one shared with the user): the copy is the "
+    "user's own screen, which `keel_screener_run` runs by its strategy id."
+)
+
+
+#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
+#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_STRATEGY_FORK = (
+    "Copies a strategy into this account as a separate strategy with its own history (a new version "
+    "of a strategy is `keel_strategy_compose`). Starts with one version and no backtests; the "
+    "original, its versions and their backtests are unchanged. `source` is a strategy id (`str_*`) or"
+    " the id in a `usekeel.io/share/<id>` URL showing its source, any organisation's; forking one "
+    "adds to its public fork count. Sharing is `keel_share_create`."
+)
+
 STRATEGY_FORK = register(
     OutcomeTool(
         name="keel_strategy_fork",
+        listed_level1_description=_LISTED_LEVEL1_STRATEGY_FORK,
         required_action="strategy.create",
         rate_tier="mutation",
         cli_path=("strategy", "fork"),
@@ -266,24 +445,26 @@ STRATEGY_FORK = register(
         # strategy without asking); system/chat/tool_usage.md:21-25 (discovery applies
         # to every edit); context-architecture-design Part F (fork to
         # iterate on a copy).
-        # Q-1961: facts about what a fork IS, never a purpose to reach for —
-        # "or one to develop apart from the original" read as "fork to keep
-        # the original clean for comparison", which versions already do.
-        description=(
-            "Copy a strategy into the caller's org as a separate strategy with its own "
-            "history; the original's source and versions are unchanged (saving a new "
-            "version of a strategy is `keel_strategy_compose`). The copy starts with one "
-            "version and no backtests; the original keeps its versions and their "
-            "backtests. `source` is a strategy id (`str_*`) or the id in a "
-            "`usekeel.io/share/<id>` URL showing its source, any organisation's; "
-            "forking one adds to its public fork count. Sharing is `keel_share_create`."
-        ),
+        # The full profile always serves screens, so its copy names one as a source.
+        description=_DESCRIPTION_BASE + " " + SCREEN_SOURCE_SENTENCE,
+        # The listed profile publishes the base's bytes under either flag: with screens on
+        # the listed descriptions are at their 15,000-character ceiling (F4,
+        # tests/test_listed_screens.py), so a host reads the screen source in the `source`
+        # parameter, which that budget does not count.
+        listed_description=_DESCRIPTION_BASE,
         input_schema=FORK_INPUT_SCHEMA,
         # The listed twin omits `target_workspace_id` (`_base.LISTED_SCHEMA_OMISSIONS`):
         # the share-link route never reads it, and the hosted server has no workspace.
-        listed_input_schema=listed_schema("keel_strategy_fork", FORK_INPUT_SCHEMA),
+        # With the screens flag off its `source` names no screen (it lists no screen tool).
+        listed_input_schema=listed_schema(
+            "keel_strategy_fork", FORK_INPUT_SCHEMA, descriptions={"source": SOURCE_COPY}
+        ),
+        # The listed screens flag's `source` (Q-8395): a screen's share id, so a host's agent
+        # makes a Keel screen or a screen shared with the user their own here (a host lists
+        # no other copy tool).
+        listed_screens_input_schema=listed_schema("keel_strategy_fork", FORK_INPUT_SCHEMA),
         annotations={
-            "title": "Fork Strategy",
+            "title": "Copy a Strategy",
             "readOnlyHint": False,
             "destructiveHint": False,
             # Every call creates a NEW strategy (Q-1748) — calling it twice

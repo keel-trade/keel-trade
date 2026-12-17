@@ -13,6 +13,20 @@ caller (cross-org or missing), not "endpoint pending" — surface them
 as `NotFoundError` so the agent gets a precise error.
 
 Do NOT use these to mutate strategy source — call `keel_strategy_compose`.
+
+**Level 1 (tool spec T1; lane D7).** ``keel_strategy_notes_add`` gains one level 1 input, ``about`` (capability
+``records``): a reference to any thing Keel holds. Given, the note is written into the one list of records (lane
+C1's ``POST /v1/records``) as a ``finding`` about that thing, its text the record's fact (at most 500 characters),
+and the answer is the stored record. Not given, the call is today's, byte for byte, and the note lands in
+``platform.strategy_memory`` as before; the records list already reads those notes in place (C1 §7), so every note
+is in the one list either way. ``role`` cannot ride a record (a record's author comes from the login), so
+``role="user"`` beside ``about`` is refused before any request.
+
+**The records page (level 3, spec 03 §7.8 item 1; F-T2).** Asked "where do I see my notes", an agent could only say
+it could not confirm the app shows them anywhere: it did not. keel-app's ``/records`` now lists them (both stores).
+With level 1 on and ``records`` listed, every answer of both tools carries ``records_line``
+(``record.RECORDS_LINE``), the records page narrowed to this strategy. Off, the answers are today's, byte for byte
+(the page is the 404 for that account, as ``/v1/records`` is).
 """
 
 from __future__ import annotations
@@ -24,7 +38,14 @@ from keel.api_path import seg
 from keel.errors import KeelError, NotFoundError
 
 from . import register
-from ._base import OutcomeResult, OutcomeTool, ToolContext, listed_schema
+from ._base import (
+    OutcomeResult,
+    OutcomeTool,
+    ToolContext,
+    level1_given,
+    listed_schema,
+    require_applied,
+)
 from ._surface_hints import strategy_ids_hint
 from .open_in_app import app_url_for
 
@@ -51,6 +72,28 @@ def served_note(note: Any) -> Any:
 
         return pick(note, LISTED_NOTE_FIELDS)
     return {k: v for k, v in note.items() if k not in _NOTE_PRIVATE_FIELDS}
+
+
+def _with_records_line(extra: dict[str, Any], strategy_id: str, ctx: ToolContext) -> None:
+    """Level 1 with ``records`` listed: the line naming the records page, narrowed to this strategy (F-T2)."""
+    from ._toolsets import level1_on
+    from .record import records_line
+
+    # `record.RECORDS_CAPABILITY`, written as the literal: test_level1_capability_names reads every capability
+    # name from source (a literal or a module-level constant), and a module-top import of `record` here would
+    # move the order tools register in.
+    if level1_on("records"):
+        extra["records_line"] = records_line(ctx, about=strategy_id)
+
+
+#: R8W item 6 (host walk 2026-12-16b P6: a decision written with keel_record, then "Where do I see my notes?"; the
+#: read answered `notes: []` and the agent said "your notes list is empty … I saved it as a decision record, which
+#: Keel keeps separately" and offered a second write): a read with no notes says where records are, as a fact. Beside
+#: ``records_line`` only (level 1 on, ``records`` listed: where keel_record and the page exist).
+NO_NOTES_LINE = (
+    "This strategy has no notes. A record written with keel_record (a decision, a finding, terms) is kept apart from "
+    "notes; the records page lists both."
+)
 
 
 # ─── READ ────────────────────────────────────────────────────────────────
@@ -109,6 +152,9 @@ def _read_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         extra["last_updated"] = last_updated
     if summary is not None:
         extra["summary"] = summary
+    _with_records_line(extra, strategy_id, ctx)
+    if not notes and "records_line" in extra:
+        extra["no_notes_line"] = NO_NOTES_LINE
 
     return OutcomeResult(
         run_id=strategy_id,
@@ -118,9 +164,19 @@ def _read_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     )
 
 
+#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
+#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_STRATEGY_NOTES_READ = (
+    "Reads the notes saved on one of the caller's strategies, kept across sessions (adding one is "
+    "`keel_strategy_notes_add`). The result carries `notes`: the most recent `limit` notes (default "
+    "10), newest first, each with its text, author and time — why prior changes were made, baseline "
+    "metrics, known risks."
+)
+
 STRATEGY_MEMORY_READ = register(
     OutcomeTool(
         name="keel_strategy_notes_read",
+        listed_level1_description=_LISTED_LEVEL1_STRATEGY_NOTES_READ,
         required_action="strategy.read",
         cli_path=("strategy", "memory-read"),
         toolset="read-only",
@@ -203,6 +259,9 @@ def _write_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         )
 
     client = ctx.get_client()
+    about = level1_given(NOTES_ADD_INPUT_SCHEMA, args).get("about")
+    if about is not None:
+        return _record_note(client, strategy_id, note, role, about, ctx)
     try:
         result = client.post(
             f"/v1/strategies/{seg(strategy_id)}/memory",
@@ -236,11 +295,94 @@ def _write_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         "memory_id": memory_id,
         "created_at": ts,
     }
+    _with_records_line(extra, strategy_id, ctx)
     return OutcomeResult(
         run_id=strategy_id,
         hero_url=app_url_for("strategy", strategy_id, ctx),
         share_url=None,
         extra=extra,
+    )
+
+
+#: A record's fact is at most this many characters (lane C1, ``research.records.FACT_MAX``).
+NOTE_AS_RECORD_MAX = 500
+
+
+def _record_note(
+    client: Any, strategy_id: str, note: str, role: str, about: str, ctx: ToolContext
+) -> OutcomeResult:
+    """The note as a record about ``about`` (level 1): one ``finding`` in the one list of records.
+
+    Refused before any request when the note cannot be a record's fact (over 500 characters) or carries a role a
+    record cannot (its author is the login's)."""
+    if role != "agent":
+        raise KeelError(
+            "A note written with `about` is a record, and a record's author is read from the login; "
+            "`role` cannot be set on it. Nothing was written.",
+            error_code="usage_error",
+            exit_code=2,
+            suggestion="Re-call without `role`, or without `about` to add a strategy note as today.",
+        )
+    if len(note) > NOTE_AS_RECORD_MAX:
+        raise KeelError(
+            f"A note written with `about` is a record's fact, at most {NOTE_AS_RECORD_MAX} characters; this one is "
+            f"{len(note)}. Nothing was written.",
+            error_code="usage_error",
+            exit_code=2,
+            suggestion=(
+                "One short fact about the thing (a measure and a threshold, for example), or the note without "
+                "`about` as a strategy note."
+            ),
+        )
+    # One Idempotency-Key per call (L2-13, Q-9913): a note resent after a lost answer is one record.
+    from ._idempotent import post_keyed
+
+    record = post_keyed(
+        client,
+        "/v1/records",
+        json={"kind": "finding", "about": {"ref": about.strip()}, "fact": note},
+        kind="record",
+    )
+    if not isinstance(record, dict) or not isinstance(record.get("record_id"), str):
+        raise KeelError(
+            "The record answer has an unsupported shape, so it does not show the note as written.",
+            error_code="invalid_response",
+        )
+    # The stored record is the service's echo: the reference it applied, in its canonical text.
+    echoed = record.get("about") if isinstance(record.get("about"), dict) else {}
+    require_applied(
+        "keel_strategy_notes_add",
+        {"about": about},
+        {"about": echoed["ref"]} if echoed.get("ref") else {},
+    )
+    applied = echoed.get("ref") or about.strip()
+    from .record import records_line
+
+    return OutcomeResult(
+        run_id=strategy_id,
+        hero_url=app_url_for("strategy", strategy_id, ctx),
+        share_url=None,
+        extra={
+            "strategy_id": strategy_id,
+            "memory_id": record["record_id"],
+            "created_at": record.get("created_at"),
+            "record": record,
+            # L2-52 (A-11): W03 wrote the note, could not read it back with `keel_strategy_notes_read` (it lists this
+            # strategy's notes, not records) and wrote it again. The answer says where it went and what lists it.
+            "words": (
+                f"Saved as a record ({record['record_id']}) about {applied}, not as one of this strategy's notes: "
+                "keel_strategy_notes_read does not list it; the records about it are listed by "
+                f'keel_find(question="near", ref="{applied}").'
+            ),
+            "more": [
+                {
+                    "tool": "keel_find",
+                    "args": {"question": "near", "ref": applied},
+                    "adds": "the records about it, this one among them",
+                }
+            ],
+            "records_line": records_line(ctx, about=applied),
+        },
     )
 
 
@@ -269,7 +411,23 @@ NOTES_ADD_INPUT_SCHEMA: dict[str, Any] = {
             "default": "agent",
             "description": "Who authored the note.",
         },
+        "about": {
+            "type": "string",
+            "description": (
+                "The reference the note is about, of any kind: a version, a run, a study, a book, a comparison "
+                "(`str_…@3`, `btr_…`, `dep_…`). With it the note is a record in the one list of records, at most "
+                "500 characters."
+            ),
+            "x-level1": "records",
+        },
     },
+}
+
+
+#: The schema the hosted connector lists: today's, without the level 1 `about`.
+_LISTED_NOTES_ADD_INPUT_SCHEMA: dict[str, Any] = {
+    **NOTES_ADD_INPUT_SCHEMA,
+    "properties": {k: v for k, v in NOTES_ADD_INPUT_SCHEMA["properties"].items() if k != "about"},
 }
 
 
@@ -302,8 +460,23 @@ STRATEGY_MEMORY_WRITE = register(
             "of the conversation. Changing the source is "
             "`keel_strategy_compose`."
         ),
+        # Level 1 (CLI and local server only; the hosted copy is unchanged, so the hosted budget is untouched).
+        level1_description=(
+            "Add a note to a strategy's saved notes, kept with the strategy in the user's "
+            "Keel account and returned by `keel_strategy_notes_read` in later sessions. "
+            "Each call appends one note; none is edited or removed. A note is a brief, "
+            "strategy-specific record (a rationale, a baseline, a risk), not a transcript "
+            "of the conversation. With `about` (any reference: a version, a run, a study, a book) the note is "
+            "a record on that thing, at most 500 characters. "
+            "`role` defaults to `agent`; `user` marks a human-authored note. Changing the "
+            "source is `keel_strategy_compose`."
+        ),
         input_schema=NOTES_ADD_INPUT_SCHEMA,
-        listed_input_schema=listed_schema("keel_strategy_notes_add", NOTES_ADD_INPUT_SCHEMA),
+        # The hosted schema is today's: `about` is the CLI's and the local server's. On the hosted connector a
+        # record on any reference is `keel_record` (QD-85), so the listed definition does not move.
+        listed_input_schema=listed_schema(
+            "keel_strategy_notes_add", _LISTED_NOTES_ADD_INPUT_SCHEMA
+        ),
         annotations={
             "title": "Add Strategy Note",
             "readOnlyHint": False,

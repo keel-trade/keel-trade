@@ -31,7 +31,7 @@
 
 ## What is Keel?
 
-[Keel](https://usekeel.io) is a quantitative crypto trading platform built around Hyperliquid — strategy development, backtesting, live execution, and portfolio management on the venue with the deepest on-chain perpetual order book. The full platform includes:
+[Keel](https://usekeel.io) is a quantitative trading platform built around Hyperliquid's perps (crypto, plus the stock, index, commodity and FX perps of the xyz markets) — strategy development, backtesting, live execution, and portfolio management on the venue with the deepest on-chain perpetual order book. The full platform includes:
 
 - A **web app** for composing strategies, running backtests, and deploying live ([app.usekeel.io](https://app.usekeel.io))
 - A **deterministic backtest engine** with real Hyperliquid funding, price and slippage
@@ -72,16 +72,24 @@ client's own OAuth flow; no API key to copy, no local install.
 <!-- agent-surface:begin -->
 <!-- GENERATED from shared/agent-surface.json + LISTED_PROFILE_TOOLS — edit there, then run
      python packages/keel-trade/keel-sdk/scripts/check_surface_routing.py --write -->
-Hosted endpoint URL: `https://mcp.usekeel.io/mcp` — one endpoint, a 33-tool research/backtest/read surface, nothing to install. Sign in or sign up on the Keel page that opens (no account needed beforehand); authentication is your MCP client's OAuth flow, never a tool call.
+Hosted endpoint URL: `https://mcp.usekeel.io/mcp` — one endpoint, a 35-tool research/backtest/read surface with simulated paper runs, nothing to install. Sign in or sign up on the Keel page that opens (no account needed beforehand); authentication is your MCP client's OAuth flow, never a tool call.
 
 - **Claude**: Add Keel from its Claude listing: https://claude.ai/directory/connectors/keel (Customize → Connectors, then search for Keel), then choose Connect. Or add it by URL: Customize → Connectors → Add custom connector. Paste https://mcp.usekeel.io/mcp and choose Connect.
 - **ChatGPT**: Add Keel from its ChatGPT listing: https://chatgpt.com/plugins/plugin_asdk_app_6abdbe58e6a481919a03773b4c124fe0 (chatgpt.com/plugins, then search for Keel), then choose Install plugin. Or add it by URL: Settings → Security and login → turn on Developer mode (in a workspace, an admin may have to allow it). Open chatgpt.com/plugins, choose +, give the connector a name and a description, and enter https://mcp.usekeel.io/mcp as the MCP server URL (the /mcp path included).
-- **Claude Code**: `claude mcp add --transport http keel https://mcp.usekeel.io/mcp`. Inside Claude Code run /mcp and choose Authenticate.
+- **Claude Code**: `claude mcp add --transport http --scope user keel https://mcp.usekeel.io/mcp`. Inside Claude Code run /mcp and choose Authenticate.
 - **Cursor**: Add the server to .cursor/mcp.json (project) or ~/.cursor/mcp.json (global): `{"mcpServers": {"keel": {"url": "https://mcp.usekeel.io/mcp"}}}`. Cursor asks you to sign in on first use.
 - **Codex**: `codex mcp add keel --url https://mcp.usekeel.io/mcp` then `codex mcp login keel`. Codex opens your browser for the sign-in.
-- **Windsurf**: Add the server to Windsurf's mcp_config.json: `{"mcpServers": {"keel": {"serverUrl": "https://mcp.usekeel.io/mcp"}}}`. Windsurf asks you to sign in on first use.
-- **VS Code**: Add the server to .vscode/mcp.json, or open the install link: `{"servers": {"keel": {"type": "http", "url": "https://mcp.usekeel.io/mcp"}}}`. VS Code asks you to sign in on first use.
-- **Other**: Use your client's own add remote / HTTP MCP server flow with https://mcp.usekeel.io/mcp. The first request answers 401 with OAuth 2.1 metadata, so a compliant client discovers the sign-in step by itself.
+- **Devin Desktop** (local server, API key): `pipx install keel-trade`, create a key at https://app.usekeel.io/settings?tab=api-keys, then add Keel to ~/.config/devin/mcp_config.json: `{"mcpServers": {"keel": {"command": "keel", "args": ["mcp", "serve"], "env": {"KEEL_API_KEY": "<your-api-key>"}}}}`.
+- **VS Code**: Add the server to ~/.copilot/mcp-config.json (Chat: Open Customizations → MCP Servers → Add Server writes the same entry), or open the install link: `{"mcpServers": {"keel": {"type": "http", "url": "https://mcp.usekeel.io/mcp"}}}`. VS Code asks you to sign in on first use.
+- **Hermes Agent**: `hermes mcp add keel --url https://mcp.usekeel.io/mcp --auth oauth` then `hermes mcp login keel`. Hermes opens your browser for the sign-in.
+- **goose**: Add the extension to ~/.config/goose/config.yaml, or in goose Desktop add a custom extension with the URL: `{extensions: {keel: {name: Keel, type: streamable_http, uri: "https://mcp.usekeel.io/mcp", enabled: true, timeout: 300}}}`. goose opens your browser for the sign-in on first use.
+- **Zed**: Add the server to Zed's settings.json, or use Settings → AI → MCP Servers → Add Server with the URL: `{"context_servers": {"keel": {"url": "https://mcp.usekeel.io/mcp"}}}`. Zed asks you to sign in on first use.
+- **Antigravity**: `agy mcp add -t http keel https://mcp.usekeel.io/mcp`. In agy, run /mcp, choose keel, then Authenticate.
+- **OpenClaw** (local server, API key): `pipx install keel-trade`, create a key at https://app.usekeel.io/settings?tab=api-keys, then add Keel to ~/.openclaw/openclaw.json: `{"mcp": {"servers": {"keel": {"command": "keel", "args": ["mcp", "serve"], "env": {"KEEL_API_KEY": "<your-api-key>"}, "requestTimeoutMs": 120000}}}}`.
+- **Gemini CLI** (local server, API key): `pipx install keel-trade`, create a key at https://app.usekeel.io/settings?tab=api-keys, then `gemini mcp add -s user -e KEEL_API_KEY=<your-api-key> keel keel mcp serve`.
+- **Cline** (local server, API key): `pipx install keel-trade`, create a key at https://app.usekeel.io/settings?tab=api-keys, then add Keel to cline_mcp_settings.json: `{"mcpServers": {"keel": {"command": "keel", "args": ["mcp", "serve"], "env": {"KEEL_API_KEY": "<your-api-key>"}, "disabled": false}}}`.
+- **LibreChat** (local server, API key): `pipx install keel-trade`, create a key at https://app.usekeel.io/settings?tab=api-keys and set KEEL_API_KEY to it where the host reads its environment, then add Keel to librechat.yaml: `{mcpServers: {keel: {command: keel, args: [mcp, serve], env: {KEEL_API_KEY: "${KEEL_API_KEY}"}, timeout: 120000, serverInstructions: true}}}`.
+- **Other**: Use your client's own add remote / HTTP MCP server flow with https://mcp.usekeel.io/mcp. The first request answers 401 with OAuth 2.1 metadata: a client that supports Client ID Metadata Documents finds the sign-in by itself, and one that only registers dynamically cannot sign in, so it runs the local server with an API key instead.
 
 The agent builds, tests and reads. When you want to run a strategy on your account, it hands it to the Keel app and you take it from there.
 
@@ -104,7 +112,7 @@ the default; this package is the CLI + local MCP path.
 | Using Claude/ChatGPT on web or phone | Official listing in Claude or ChatGPT (one click), or paste the hosted URL | CLI + local MCP |
 | Working in Claude Code / Cursor / terminal | Hosted endpoint — one command, or paste the URL | CLI + local MCP |
 | Running a strategy from the Keel app | Keel web app (connect an account, review sizing, start it there) | reads on every surface |
-| Trying a strategy forward without a connected exchange account | Paper run (simulated) — Keel web app, or `keel paper` on the CLI | in-app chat, local MCP |
+| Trying a strategy forward without a connected exchange account | Paper run (simulated) — Keel web app, or `keel paper` on the CLI | hosted endpoint, in-app chat, local MCP |
 | Building your own agent/scripts | SDK + API key | CLI |
 | Just browsing/running strategies | Web app + library | hosted endpoint |
 <!-- surface-routing:end -->
@@ -123,7 +131,7 @@ Download `keel-trade-<version>.mcpb` from the [latest release](https://github.co
 
 The MCPB bundle requires system Python 3.11+ (same prerequisite as the terminal install path below). First launch takes ~10-30 seconds while the bundle pip-installs runtime deps to `~/.keel/mcpb-lib/py3.X/`; subsequent launches are instant.
 
-The bundle runs this package's local MCP server: your assistant composes and validates strategies, backtests them on real Hyperliquid history, browses the strategy library, compares runs, and shares results. Sign in once with `keel_auth_login`. By default it cannot place orders or move funds — running a strategy with real capital happens in the Keel web app, and the local tools that act on a live account stay off unless you enable them and arm them on your machine ([details below](#what-the-mcp-exposes)). Prefer nothing to install? Claude Desktop also works with the hosted connector in the [quick start](#quick-start--the-hosted-mcp-nothing-to-install).
+The bundle runs this package's local MCP server: your assistant composes and validates strategies, backtests them on real Hyperliquid history, browses the strategy library, compares runs, and shares results. Sign in once with `keel_auth_login`. Running a strategy with real capital happens in the Keel web app; the local tools that act on a live account are opt-in and armed per machine ([details below](#what-the-mcp-exposes)). Prefer nothing to install? Claude Desktop also works with the hosted connector in the [quick start](#quick-start--the-hosted-mcp-nothing-to-install).
 
 ### Terminal — pipx / uv (Claude Code, Codex, Cursor, Windsurf, etc.)
 
@@ -137,7 +145,7 @@ Then register the stdio MCP command with your agent host:
 
 ```bash
 # Claude Code
-claude mcp add keel -- keel mcp serve
+claude mcp add --scope user keel -- keel mcp serve
 
 # Codex
 codex mcp add keel -- keel mcp serve
@@ -163,7 +171,7 @@ Concrete example: [this share URL](https://app.usekeel.io/share/gDXjURKqWPs8CZ4e
 
 ## What the MCP exposes
 
-The default local toolsets (`always`, `read-only`, `backtest`, `share`, `live-read`) span status, auth, components, strategy lifecycle, backtest, audit, accounts, sharing, and read-only live monitoring.
+The default local toolsets (`always`, `read-only`, `backtest`, `share`, `live-read`, `paper`) span status, auth, components, strategy lifecycle, backtest, audit, accounts, sharing, read-only live monitoring and simulated paper runs.
 
 **Live-write tools** (`keel_live_deploy`, `keel_live_control`, `keel_live_update`) are off unless you opt in with `KEEL_TOOLSETS`. Even then, going live is a hand-off: `keel_live_deploy` places no orders and returns a link into the Keel web app, where you choose the account, review sizing, and start the strategy. Acting on a live account from your machine (`keel_live_control`, or the operator-only direct deploy) also requires local arming (`keel arm live set`). The hosted connector at `mcp.usekeel.io` has no live-write tools at all.
 

@@ -27,9 +27,9 @@ shape — every host keeps working) and no ``keel/card`` key is emitted; on,
 they move. ``drop`` rows leave in both states (they are duplicates). The
 other two probe-gated changes — non-view tools as one text block with no
 ``structuredContent`` (:data:`NONVIEW_TEXT_ENV`) and retiring the ``card:``
-line (:data:`CARD_LINE_RETIRED_ENV`) — are flags here too, each default OFF,
-each fully built and tested both ways. The probe flips them; nothing else
-may.
+line (:data:`CARD_LINE_RETIRED_ENV`) — are flags here too, each fully built and
+tested both ways. The first defaults OFF; the card line's arm defaults ON since
+R10A item 3 (the instructions head already says its fact once).
 """
 
 from __future__ import annotations
@@ -49,14 +49,21 @@ __all__ = [
     "CHANNEL_MAP",
     "ERROR_FIELDS",
     "KIND_BY_TOOL",
+    "LEVEL1_ERROR_FIELDS",
+    "LEVEL1_TEXT_LINES",
+    "LEVEL1_TEXT_ONLY_WITH",
     "NONVIEW_TEXT_ENV",
     "ChannelSpec",
     "card_line_retired",
     "card_meta_move",
+    "card_meta_unread",
     "is_error_envelope",
+    "is_plan_issues_envelope",
     "kind_for_tool",
+    "level1_lines",
     "nonview_text_only",
     "partition",
+    "study_issue_codes",
     "unassigned_paths",
 ]
 
@@ -90,9 +97,18 @@ def nonview_text_only() -> bool:
     return _flag(NONVIEW_TEXT_ENV)
 
 
+_FALSE = frozenset({"0", "false", "no", "off"})
+
+
 def card_line_retired() -> bool:
-    """Probe arm 2 — default OFF."""
-    return _flag(CARD_LINE_RETIRED_ENV)
+    """Probe arm 2 — default ON since R10A item 3 (QD-117; guidelines audit P3, the 2026-12-16 claude.ai walk).
+
+    ``CARD_SHOWN_LINE`` opened every card answer, about 40 tokens a call, to say what the head of the server
+    instructions already says once ("When a result carries `view`, the card the host draws already shows names, ids
+    and links — explain it rather than repeat it."). ``KEEL_CARD_LINE_RETIRED=0`` serves the line again (the probe's
+    other arm). The dry run's own line (``DRAFT_CHECK_LINE``) is not this arm: it says what THAT answer's card leaves
+    out, which no instruction can."""
+    return os.environ.get(CARD_LINE_RETIRED_ENV, "").strip().lower() not in _FALSE
 
 
 @dataclass(frozen=True)
@@ -125,10 +141,29 @@ class ChannelSpec:
     #: keel-api for its card (``card=full``) on every profile, so with the flag off (its default, the local full
     #: profile) card_data rode into model context: 12,743 B a study read against 13 §3.5's 8,000.
     always_move_card: bool = False
+    #: F43 (open list L1-11, Q-10231): card rows that leave structuredContent for ``_meta["keel/card"]`` while level 1
+    #: is on for the caller, whatever the probe flag says: data only the card draws (a compare's run curves; an
+    #: eight-run answer sat at 24,847 of its 25,000 pin with them). Not the stored-metrics blocks, whose facts a
+    #: model that reads structuredContent keeps (ChatGPT; the no-card cut keeps their unrestated members). Off, the
+    #: answer is today's bytes (QD-86). Every card merges ``_meta["keel/card"]`` back where it reads.
+    level1_card: frozenset[str] = frozenset()
     #: MCP-FINAL S2 (13 §3.5): a structuredContent bound in bytes, kept at RUNTIME: past it, ``fit_steps`` move members to
     #: the card in order until it fits (``_fit``), never failing the call. 0: unbounded.
     structured_max: int = 0
     fit_steps: tuple[tuple[str, ...], ...] = ()
+    #: Level 1 (quant-direction-and-plans lane D8): paths a tool serves only while level 1 is on for the caller. Their
+    #: home is ``structured``, the answer the model reads (tool spec T16: never only the card's side block). Kept apart
+    #: from ``structured`` because that set is also the kind's PUBLISHED output schema (``test_channel_schemas``), which
+    #: must stay today's bytes while level 1 is off; ``_output_schemas.output_schema_for`` declares these only when
+    #: level 1 is on. Partitioning needs nothing more: a key no row moves stays structured, and with level 1 off no
+    #: envelope carries one.
+    level1_structured: frozenset[str] = frozenset()
+    #: Round L2 (I-1, L2-32): the fit order for a caller level 1 is on for, when it differs from ``fit_steps``.
+    level1_fit_steps: tuple[tuple[str, ...], ...] = ()
+    #: Round L2 (I-1, W11): members the caller asked for by name, never counted against ``structured_max`` and never
+    #: moved by a fit step (a plan's ``document``, asked for with ``show_source``): the bound keeps what the answer
+    #: adds readable, it does not cut what the caller asked to read.
+    fit_exempt: frozenset[str] = frozenset()
 
 
 def _without_nulls(value: Any) -> Any:
@@ -172,6 +207,12 @@ ERROR_FIELDS: frozenset[str] = frozenset(
         "talking_points",
     }
 )
+
+#: Level 1's one refusal shape (lane D2, ``keel.errors.refusal_shape``): added beside :data:`ERROR_FIELDS` on every
+#: refusal while level 1 is on for the caller. A refusal rides whole in ``structuredContent`` and, as JSON, in the
+#: text block, so the model reads all four wherever it reads the refusal. Apart from :data:`ERROR_FIELDS` because that
+#: set is every kind's published error schema, today's bytes while level 1 is off.
+LEVEL1_ERROR_FIELDS: frozenset[str] = frozenset({"cause", "refused", "allowed", "next_call"})
 
 #: Every envelope may carry these (`OutcomeResult.to_envelope`).
 _BASE = frozenset({"share_url", "run_id", "hero_url", "url_line", "resource_uri", "next"})
@@ -218,6 +259,8 @@ _BACKTEST = ChannelSpec(
             "quota_notice",
             # The paper/live timeframe heads-up (doc 07 §5, D-14).
             "floor_notice",
+            # What one study runs, on the fifth run of a strategy in 30 minutes (Q-8761 part 1).
+            "sweep_note",
             "remaining",
             "good_result",
             "realism",
@@ -226,6 +269,9 @@ _BACKTEST = ChannelSpec(
             "capital_guide",
             "reference",
             "few_fills_note",
+            # The basket's coverage (founder ruling 2026-12-07): the worker's
+            # BASKET_PARTIAL note as one line; `window.full_basket` is its rerun.
+            "basket",
             "exposure",
             # Which way the positions went (R-003).
             "sides",
@@ -260,6 +306,8 @@ _BACKTEST = ChannelSpec(
             "view.window_note",
             "view.exposure_line",
             "view.sides_line",
+            # Q-10632: which way the run's carry went, in words (view.metrics.carry has the P&L sign).
+            "view.carry_line",
             # What the counts are, and why a win rate is not measured (R-009).
             "view.count_basis",
             "view.markdown",
@@ -279,6 +327,55 @@ _BACKTEST = ChannelSpec(
         }
     ),
     drop=frozenset({"period", "nudge"}),
+    # Level 1 (lanes D4, B-5, B-4, C3; handoffs/D4.md "for lane D8"): a completed run's conditions and coverage, its
+    # volatility and where trading starts, its P&L by source, the measure behind each number, what was tried, the
+    # series or totals asked for, the reads that failed, and a run's echo of the inputs it applied. `series` is asked
+    # for by name and paged by `start`/`end`, so it is never bounded off to the card (T16 names "a backtest's daily
+    # series" among what an agent must not lose there).
+    level1_structured=frozenset(
+        {
+            "conditions",
+            "volatility",
+            "by_source",
+            "measures",
+            "tried",
+            "series",
+            "totals",
+            "level1_not_read",
+            "applied",
+            "applied_line",
+            "variation",
+            "view.counts_line",
+            # Round 3b (lane R3b-B, L2-14, L2-25): fees as a share of gross P&L, in Keel's words; where two measures
+            # of one family meet, each one's definition.
+            "fee_share",
+            "measure_lines",
+            # Round 3c (lane R3c-C): the unit of each return served (3C-25), a run that repeats a stored result
+            # (3C-8), why the signed results link is not served (3C-26), the window a slice applied (3C-33: served
+            # for every account, declared here so today's published schema keeps its bytes), and the before-live
+            # count beside the blockers (3C-28).
+            "units",
+            "repeat_of",
+            # D-04 (Q-2439): an identical re-run answered from the stored run (served to every account).
+            "reused",
+            "results_url_note",
+            "window_line",
+            "readiness_line",
+            # Round 3d (integrator, I-3): a finished run's next call (3D-32: the summarize that adds its funding
+            # split; 3D-16: the same run on its source's pick day, from a variation's echo), and a variation run's
+            # own reference and words in the view's detail (round 3b item 3; the local server warned on it).
+            "next_call",
+            "view.variation",
+            # Round L2 (integrator, I-1): the optional reads (L2-21 to L2-23, L2-26: `more`, each `{tool, args, adds}`,
+            # never a next call), the carry in words beside the metrics (L2-24), the orders a day (L2-22), a finished
+            # run's settings (L2-90), and for a client that draws no card what its answer leaves out (L2-93, I-13).
+            "more",
+            "funding_words",
+            "activity",
+            "settings",
+            "left_out",
+        }
+    ),
 )
 
 _COMPARISON = ChannelSpec(
@@ -343,6 +440,37 @@ _COMPARISON = ChannelSpec(
             "cost_profile_by_run",
         }
     ),
+    # Level 1 (lanes D4, B-6, C6b; handoffs/D4.md and C6b.md "for lane D8"): the service's "comparable" verdict per
+    # run, the pairs lined up over their shared days, each run's P&L by source, what was tried, the reads that failed;
+    # and a read of books and results together (`mode`, `together`, `lines`). The read together is asked for by its
+    # inputs (`members`), so `together` is never bounded off to the card either.
+    level1_structured=frozenset(
+        {
+            "comparable",
+            "lined_up",
+            "by_source_by_run",
+            "tried",
+            "level1_not_read",
+            "mode",
+            "together",
+            "lines",
+            # Round 3b (lane R3b-B, L2-14): each run's fees as a share of its gross P&L.
+            "fee_share_by_run",
+            # Round 3c (lane R3c-C): what a set of three or more runs leaves out and where it is read (3C-23), and
+            # Keel's compare study of the versions (3C-24; its `next_call` is the refusal shape's key).
+            "left_out",
+            "study_compare",
+            # Round 3d (lane D, 3D-29): the different-windows warning a period-on-purpose verdict supersedes.
+            "comparability_superseded",
+            # Round L2 (integrator, I-1): the optional reads (L2-57: the set read of runs of two or more strategies).
+            "more",
+            # Fix round 3 (lane P3, Q-9758): where a decision about the compared strategy is kept.
+            "decision_home",
+            # Level 3 (lane L3B, F-C1): the coins the runs trade, which the compare card draws.
+            "coins",
+        }
+    ),
+    level1_card=frozenset({"view.runs[].curve"}),
 )
 
 
@@ -417,6 +545,8 @@ _STRATEGY = ChannelSpec(
             "source_error",
             "versions",
             "versions_error",
+            # Q-8741: the version as a study subject (strategy_get).
+            "study_ref",
             # fork / library fork / library get / diff / restore facts.
             "description_error",
             "name",
@@ -468,6 +598,9 @@ _STRATEGY = ChannelSpec(
             "view.outputs",
             "view.size",
             "view.status_text",
+            # Q-10630: the strategy's running paper books (strategy get), in one line and as rows.
+            "view.paper_line",
+            "paper",
             "view.previous_version",
             "view.head_version",
             "head_summary",
@@ -493,6 +626,52 @@ _STRATEGY = ChannelSpec(
     | _STRATEGY_METADATA_PLUMBING,
     drop=frozenset({"metadata.graph", "metadata.source"}),
     conditional_card={"view.source": _source_requested},
+    # Round 3b (lane R3b-H, items 24, 32, 33): where a version's addresses are read (strategy get), the paper slots
+    # a fork or library read leaves (`paper_slots`), and the curves a library entry read left out (`curves`). Each
+    # only while level 1 is on; today's published schema does not move.
+    # Round 3c (lane R3c-C, 3C-28): the before-live count beside the blockers.
+    level1_structured=frozenset(
+        {
+            "addresses",
+            "paper_slots",
+            "curves",
+            "readiness_line",
+            # Round 3d (integrator, I-3): the keys round 3b gave text lines (RW-60) and no home, so the local
+            # server warned on each: a save of settings' change, the similar-strategy hint, where a version stands
+            # (strategy get) and a fork's family and what it carried (strategy fork), and the reads that failed.
+            "variation",
+            "similar",
+            "stage",
+            "books",
+            "had_book",
+            "family",
+            "carried",
+            "not_carried",
+            "parts",
+            "standing_error",
+            "family_error",
+            # Round L2 (integrator, I-1): a failed dry run's contracts of what failed and its read (K3, L2-72), a
+            # save's next call (L2-6, and round 3b's run of the version made), what absent declarations mean (K6,
+            # L2-75), a source save's built_from not recorded (L2-5), a version's settings (L2-90), and a Keel
+            # library block read in place of a strategy (L2-86: the block read's keys and its one line).
+            "contracts",
+            "next_call",
+            "declarations_absent",
+            "built_from_note",
+            "settings",
+            "words",
+            "block",
+            "kind",
+            "scope",
+            "share_id",
+            "outputs",
+            "lineage",
+            # Fix round 3 (lane P3, Q-9757): what a clean dry run's save and backtest do and spend.
+            "dry_run_note",
+            # Q-10663: a save at 0 backtests left: the count and the reset in place of the backtest call.
+            "backtests_left",
+        }
+    ),
 )
 
 _STATUS = ChannelSpec(
@@ -527,6 +706,9 @@ _STATUS = ChannelSpec(
     drop=frozenset(
         {"tools_visible", "surface_hints", "live_monitoring_allowed", "live_trading_allowed"}
     ),
+    # Round 3b (lane R3b-H, item 32): the backtest allowance and the paper slots, in keel_plan_usage's own words.
+    # Q-10634: `left_off`, the overview read a return visit opens with.
+    level1_structured=frozenset({"limits", "left_off"}),
 )
 
 _LIVE = ChannelSpec(
@@ -564,7 +746,20 @@ def _study_reduce(envelope: dict) -> dict:
     if isinstance(view, dict):
         reduced["view"] = dict(view)  # view.markdown leaves by the drop row
     _drop_uniform_results(reduced)
+    _drop_read_tried_why(reduced)
     return reduced
+
+
+def _drop_read_tried_why(reduced: dict) -> None:
+    """Q-10946 (lane WORDS2): a read's served ``counts.versions_tried.why`` (keel-api ``run_set_counts``, level 1 on)
+    leaves structuredContent: the model read that reason with the plan (``versions_tried.why``, printed after the
+    work line), and repeating it on every read would spend about 330 B of the 8,000 B bound on each. The envelope
+    (CLI ``--json``, the app) keeps it. An empty ``why`` (level 1 off, an older keel-api) stays: today's bytes."""
+    counts = reduced.get("counts")
+    vt = counts.get("versions_tried") if isinstance(counts, dict) else None
+    if isinstance(vt, dict) and vt.get("why"):
+        kept = {k: v for k, v in vt.items() if k != "why"}
+        reduced["counts"] = {**counts, "versions_tried": kept}
 
 
 def _drop_uniform_results(reduced: dict) -> None:
@@ -633,6 +828,13 @@ _STUDY_FIELDS = frozenset(
         "estimate",
         "allowance",
         "run_allowed",
+        # Research spec 14 §3.2 (Q-8790, Q-8791): every plan answer says `ready`; `scope` is what the account's
+        # plan runs (it names no plan); `plan_fit` is the finding when the plan does not fit.
+        "ready",
+        "scope",
+        "plan_fit",
+        # Q-8754: a chart read of a step that is still running answers the study with `done: false`
+        "done",
         "limits",
         "locked",
         "versions_tried",
@@ -710,6 +912,24 @@ _LIST_ROW_CARD = frozenset(
     )
 )
 
+#: F123 (open list L1-57; Q-10237): the list row facts a client that draws no card keeps in structuredContent (I-13):
+#: its state, version, when it finished, whether it is set aside, archived or stale, who made it, and its headline. For
+#: such a client the card block is never sent (``card_meta_unread``), so these rode nowhere a model reads; the row
+#: cards themselves (``card_summary``, about 2.4 KB a row) still leave.
+_LIST_ROW_NO_CARD_KEPT = frozenset(
+    f"studies[].{field}"
+    for field in (
+        "state",
+        "version",
+        "finished_at",
+        "set_aside",
+        "archived",
+        "stale",
+        "maker",
+        "headline",
+    )
+)
+
 #: D-363 (2b) (ENGINE 910e68d3fd): a check row's "Your bars: stricter · looser" lens and the template default's words
 #: are the app's and the card's (the bar editor), never the model's: a reply quotes the row's bar and value words. In
 #: structuredContent they put five real fixtures back over 13 §3.5's 8,000 B (chk_v3 reads 8,029, run-partial 8,491).
@@ -739,6 +959,10 @@ _PLAN_CARD = frozenset(
         "words.card_line",
         "words.card_allowance",
         "words.card_limit",
+        # Level 3 (lane L3B, F-C9): the plan card's runs-without line; the text writes the same sentence.
+        "words.card_runs_without",
+        # Card audit F3 (lane L3E, Q-9792): what does not count, drawn in the plan card's Show steps.
+        "words.card_free_actions",
         "words.strip",
         # each step's run words, for the plan card's step list (the text writes the counts itself)
         "steps[].words",
@@ -753,8 +977,11 @@ _STUDY = ChannelSpec(
     # subject key, so an agent makes a signal by the mix subject's key, never
     # by this, and its up-to-50 refs stay out of the budget. `coin_choices` is
     # New study's Coins row (06 §3.10): the app's, never an agent's. `runs_on` (WL-SV-31) is the home's per-template
-    # capability line on a list read, the app's too.
-    drop=frozenset({"headline", "view.markdown", "mix", "coin_choices", "runs_on", "source"}),
+    # capability line on a list read, the app's too. `holds_words` (L2-21, Q-10361) is said once, leading the
+    # finished study's `next_call.reason` (`_research_commands.study_next_call`).
+    drop=frozenset(
+        {"headline", "view.markdown", "mix", "coin_choices", "runs_on", "source", "holds_words"}
+    ),
     # D-332 (6), 13 §3.1, §3.8 (WL-AG-09): the card's own data rides `_meta["keel/card"]`, read by no model: the
     # thumb (up to 3,000 B; a real chk_v3 read was 8,051 B of structuredContent with it), `card_data` on its own
     # top-level key (RI-612: the adapter's merge drops array items past the structured array's length, so 40 card
@@ -778,12 +1005,44 @@ _STUDY = ChannelSpec(
     # Least read first; each step's members move to the card (the card draws them as before), the text block is
     # untouched (built from the envelope), and the model keeps the study, its counts, links, can_run and the bars'
     # count and met.
+    # Q-8999 item 4: `checks.rows_note` (one sentence saying the text lists every check row) goes first, so the
+    # note never costs a study a member it kept before; `checks.rows_total` stays whatever moves.
+    # Q-8999 item 5 (lane P1's finding, Q-8990 B): a row's `withheld_reason` is the only place structuredContent
+    # says WHY a check has no number ("not measured" beside nothing, on the journeys' Free Check). It used to leave
+    # first, with the row's raw `bar` and `op`. Those two repeat `bar_words` and still go first; the card's top rows
+    # and its tiles' samples (which repeat the check rows and their `sample_words`) go next; the reason goes after.
     fit_steps=(
-        ("checks.rows[].withheld_reason", "checks.rows[].bar", "checks.rows[].op"),
+        ("checks.rows_note",),
+        ("checks.rows[].bar", "checks.rows[].op"),
         ("card_summary.numbers[].sample", "card_summary.top5"),
+        ("checks.rows[].withheld_reason",),
         ("footing", "words", "progress"),
         ("checks.rows", "card_summary.numbers"),
     ),
+    # Round L2 (I-1, L2-32; lane C2): with level 1 every check row stays (``structured_study``), so the rows go last
+    # and the reason a check has no number is kept past the footing: W40's eight rows fit at 7,986 B this way, where
+    # today's order moves ``withheld_reason`` first and loses it.
+    # Q-10581: level 1's view rows (L2-91, ~80 B a view; a Check has 13) leave before the reasons and the rows. The
+    # text block says each view by what it holds and keel_research_get(view=) reads one; a real 9-check Check read
+    # (11.5 KB with Q-10361's next call) otherwise gave up every check row, so Claude Code's model read none.
+    level1_fit_steps=(
+        ("checks.rows_note",),
+        ("checks.rows[].bar", "checks.rows[].op"),
+        ("card_summary.numbers[].sample", "card_summary.top5"),
+        ("card_summary.numbers",),
+        ("footing", "words", "progress"),
+        ("views.rows",),
+        ("checks.rows[].withheld_reason",),
+        ("checks.rows",),
+    ),
+    # Round L2 (I-1; T41, the local warning on a level 1 study read): the study's set of configs, what was tried and
+    # its families, the views that had no data, the settings a version applied (keel-api's level 1 keys, served when
+    # asked), and the document a plan was built from when ``show_source`` asks for it (W11: ``source`` is the text
+    # block's, so Claude Code, which reads the structured answer, never had it).
+    level1_structured=frozenset(
+        {"tried", "config_set", "versions_tried_by_family", "no_data", "applied", "document"}
+    ),
+    fit_exempt=frozenset({"document"}),
 )
 
 #: kind → its channel spec (spec 02 §3).
@@ -823,6 +1082,8 @@ CHANNEL_MAP: dict[str, ChannelSpec] = {
             }
         ),
         card=frozenset({"latest", "hero", "graphs"}),
+        # Level 1 (lane S2): a screen's rows by page (`rows`: columns, rows, total, cursor) and the plan's meter.
+        level1_structured=frozenset({"rows", "meter"}),
     ),
     "backtest": _BACKTEST,
     "comparison": _COMPARISON,
@@ -865,6 +1126,265 @@ KIND_BY_TOOL: dict[str, str] = {
     "keel_paper_deploy": "live",
     "keel_paper_control": "live",
 }
+
+
+#: Level 1 (lane D8; tool spec T16): the keys a level 1 answer adds, as lines of the TEXT block, in this order. On
+#: claude.ai the text block is the only thing the model reads (``_mcp_adapter.view_tool_result``: Part C probe (e)),
+#: and a view tool's text is ``view.markdown`` plus the catalogue lines, so a key that rides only in
+#: ``structuredContent`` is not read there. ``(key, label, covered_by)``: ``covered_by`` names a key whose line
+#: already says this one (``applied_line`` words ``applied`` and ``variation``). A key no level 1 answer carries
+#: yields no line, so with level 1 off the text is today's bytes. ``series`` and ``together`` are last: long, and
+#: asked for by name.
+LEVEL1_TEXT_LINES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
+    "backtest": (
+        ("applied_line", "applied", None),
+        ("applied", "applied", "applied_line"),
+        ("variation", "variation", "applied_line"),
+        ("conditions", "conditions", None),
+        ("tried", "tried", None),
+        ("by_source", "by source", None),
+        ("totals", "totals", None),
+        ("volatility", "volatility", None),
+        # Round L2 (integrator, I-1): the orders a day (L2-22).
+        ("activity", "orders", None),
+        ("measures", "measures", None),
+        ("level1_not_read", "not read", None),
+        ("fee_share", "fee share", None),
+        # Round L2 (integrator, I-1): the carry in words (L2-24).
+        ("funding_words", "carry", None),
+        ("measure_lines", "measures defined", None),
+        # Round 3c (lane R3c-C): the keys whose words the model must read (3C-25, 3C-8, 3C-26, 3C-28), and the
+        # window a slice applied (3C-33), which the lane served for every account: a slice's text says it off too.
+        ("window_line", "window", None),
+        ("units", "units", None),
+        ("repeat_of", "repeat", None),
+        # D-04 (Q-2439): an identical re-run answered from the stored run, in keel-api's words.
+        ("reused", "reused", None),
+        ("results_url_note", "results link", None),
+        ("readiness_line", "readiness", None),
+        # Round 3d (integrator): a finished run's next call (3D-32, 3D-16).
+        ("next_call", "next", None),
+        # Round L2 (integrator, I-1): a finished run's settings (L2-90), the optional reads (L2-21 to L2-23, L2-26)
+        # and, for a client that draws no card, what the answer leaves out (L2-93).
+        ("settings", "settings", None),
+        ("more", "more", None),
+        ("left_out", "left out", None),
+        ("series", "series", None),
+    ),
+    "comparison": (
+        ("comparable", "comparable", None),
+        ("lined_up", "lined up", None),
+        ("by_source_by_run", "by source", None),
+        ("tried", "tried", None),
+        # Level 3 (lane L3B, F-C1): the coins the runs trade, the words the compare card draws.
+        ("coins", "coins", None),
+        ("level1_not_read", "not read", None),
+        ("fee_share_by_run", "fee share", None),
+        # Round 3c (lane R3c-C, 3C-23, 3C-24).
+        ("study_compare", "compare study", None),
+        ("left_out", "left out", None),
+        # Round 3d (lane D, 3D-29): said by the `comparable` line ("on purpose"), never as the warning it replaces.
+        ("comparability_superseded", "superseded", "comparable"),
+        # Round L2 (integrator, I-1): the optional reads (L2-57).
+        ("more", "more", None),
+        # Fix round 3 (lane P3, Q-9758).
+        ("decision_home", "decision", None),
+    ),
+    # Round 3b item 27 (RW-60): the strategy kind's level 1 keys. A config diff's verdict and its settings that
+    # differ (`summary_text`, only beside `level`: see LEVEL1_TEXT_ONLY_WITH), a save of settings' change
+    # (`variation`), the similar-strategy hint (`similar`), where a version stands (`stage`, `books`, `had_book`,
+    # `family`, `parts`, from strategy get), a fork's family and what it carried, and a standing or family read that
+    # failed. Each is served only while level 1 is on (strategy_diff.config_diff_wanted, strategy_compose,
+    # strategy_get.standing_fields, strategy_fork.fork_family_fields).
+    "strategy": (
+        ("summary_text", "diff", None),
+        ("variation", "variation", None),
+        ("similar", "similar", None),
+        ("stage", "stage", None),
+        ("books", "books", None),
+        ("had_book", "had a book", "books"),
+        ("family", "family", None),
+        ("carried", "carried", None),
+        ("not_carried", "not carried", None),
+        ("parts", "parts", None),
+        ("standing_error", "not read", None),
+        ("family_error", "not read", None),
+        # Round 3b (lane R3b-H): where addresses are read, the paper slots left, the curves left out.
+        ("addresses", "addresses", None),
+        ("paper_slots", "paper slots", None),
+        ("curves", "curves", None),
+        ("readiness_line", "readiness", None),
+        # Round L2 (integrator, I-1): a failed dry run's contracts (K3), what absent declarations mean (K6), a source
+        # save's built_from not recorded (L2-5), a version's settings (L2-90), and a save's next call (L2-6, K3).
+        ("contracts", "contracts", None),
+        ("declarations_absent", "declarations", None),
+        ("built_from_note", "built from", None),
+        # A config diff's `settings` are the rows its `diff` line already says (beside `level`).
+        ("settings", "settings", "level"),
+        ("next_call", "next", None),
+        # Q-10663: a save at 0 backtests left offers no backtest; the count and the reset in its place.
+        ("backtests_left", "backtests left", None),
+        # Fix round 3 (lane P3, Q-9757).
+        ("dry_run_note", "dry run", None),
+    ),
+    # Round 3b (lane R3b-H, item 32): the allowance and the paper slots.
+    "status": (
+        ("limits", "limits", None),
+        # Q-10634: where things stood, the overview read a return visit opens with.
+        ("left_off", "left off", None),
+    ),
+}
+
+#: ``(kind, key) → a level 1 key``: a row whose key today's answer carries too, said only beside that level 1 key.
+#: The step diff (level 1 off) carries `summary_text` already drawn in its view; the config diff's verdict is the same
+#: key beside `level`, which only the level 1 diff serves (strategy_diff._config_diff), and its view draws no change.
+LEVEL1_TEXT_ONLY_WITH: dict[tuple[str, str], str] = {("strategy", "summary_text"): "level"}
+
+#: ``(kind, key) → members``: a block whose text line is these members joined, in order (lane C1, round L2: L2-26 left
+#: the joined ``line`` out of a run's ``conditions``, which said its ``words`` and its ``first_trading_day_line``; the
+#: text block, claude.ai's only channel, keeps both sentences). A block without the first member takes the usual rule.
+LEVEL1_TEXT_JOINED: dict[tuple[str, str], tuple[str, ...]] = {
+    ("backtest", "conditions"): ("words", "first_trading_day_line"),
+}
+
+#: The member a level 1 block says itself in, first found wins: Keel's own words, never re-worded here.
+_WORDS_MEMBERS = ("line", "words", "sentence")
+
+
+def _variation_text(value: Any) -> str | None:
+    """R3b-int:198 (open list L1-45): a save of settings' ``variation`` in one sentence, from its served words: the
+    change (``description``), then each setting named and what became of it. Compact JSON was twice as long."""
+    if not isinstance(value, dict):
+        return None
+    parts = [str(value.get("description") or "").strip().rstrip(".")]
+    if value.get("unchanged") is True:
+        parts.append("the same as its base, so no version was saved")
+    said = [
+        f"{s.get('named')} {s.get('status')}"
+        for s in value.get("settings") or []
+        if isinstance(s, dict) and s.get("named") and s.get("status")
+    ]
+    if said:
+        parts.append("settings: " + ", ".join(said))
+    text = "; ".join(p for p in parts if p)
+    return f"{text}." if text else None
+
+
+_MATCH_WORDS = {"same_shape": "same shape", "one_part_different": "one part different"}
+
+
+def _similar_text(value: Any) -> str | None:
+    """R3b-int:198 (open list L1-45): the similar-strategy hint in one sentence: each strategy's reference, how it
+    matches and how many settings differ, then how many of the account's strategies were looked at."""
+    if not isinstance(value, dict):
+        return None
+    rows = []
+    for item in value.get("strategies") or []:
+        if not isinstance(item, dict) or not item.get("ref"):
+            continue
+        bits = [
+            _MATCH_WORDS.get(str(item.get("match")), str(item.get("match") or "").replace("_", " "))
+        ]
+        if item.get("part"):
+            bits.append(f"its {item['part']} differs")
+        differ = item.get("settings_differ")
+        if isinstance(differ, int) and not isinstance(differ, bool):
+            bits.append(
+                f"{differ} setting{'' if differ == 1 else 's'} differ{'s' if differ == 1 else ''}"
+            )
+        rows.append(f"{item['ref']} ({', '.join(b for b in bits if b)})")
+    looked, bound = value.get("looked_at"), value.get("bound")
+    scope = (
+        f"all {looked} of the account's other strategies looked at"
+        if value.get("complete") and isinstance(looked, int)
+        else f"the newest {looked} of the account's other strategies looked at (at most {bound})"
+        if isinstance(looked, int)
+        else ""
+    )
+    if not rows:
+        return f"None alike; {scope}." if scope else None
+    return "; ".join(rows) + (f"; {scope}." if scope else ".")
+
+
+#: ``(kind, key) → renderer``: a level 1 block said in a sentence of its own served members, where the block has no
+#: words member of its own (L1-45).
+LEVEL1_TEXT_RENDER: dict[tuple[str, str], Any] = {
+    ("strategy", "variation"): _variation_text,
+    ("strategy", "similar"): _similar_text,
+}
+
+
+def _compact(value: Any) -> str:
+    import json
+
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False, default=str)
+
+
+def _level1_text(value: Any) -> str | None:
+    """One level 1 value as its line's text: a string as served; a block by its own words (``line``, ``words``,
+    ``sentence``, or its ``lines`` joined); a list item by item, a result's id before its words; anything else as
+    compact JSON (every number as served). ``None`` for an empty value."""
+    if value is None or value == [] or value == {}:
+        return None
+    if isinstance(value, str):
+        return value.strip() or None
+    if isinstance(value, dict):
+        for member in _WORDS_MEMBERS:
+            words = value.get(member)
+            if isinstance(words, str) and words.strip():
+                return words.strip()
+        lines = value.get("lines")
+        if isinstance(lines, list) and lines and all(isinstance(x, str) for x in lines):
+            return " ".join(x.strip() for x in lines)
+        return _compact(value)
+    if isinstance(value, list):
+        if all(isinstance(x, str) for x in value):
+            return ", ".join(value)
+        parts = []
+        for item in value:
+            text = _level1_text(item)
+            if text is None:
+                continue
+            ref = item.get("backtest_id") if isinstance(item, dict) else None
+            has_words = isinstance(item, dict) and any(
+                isinstance(item.get(m), str) for m in _WORDS_MEMBERS
+            )
+            parts.append(f"{ref}: {text}" if ref and has_words else text)
+        return "; ".join(parts) or None
+    return _compact(value)
+
+
+def level1_lines(envelope: Any, kind: str | None) -> list[str]:
+    """The text block's level 1 lines for one success envelope of ``kind`` (:data:`LEVEL1_TEXT_LINES`), each
+    ``"<label>: <text>"``. Empty for an error envelope, a kind with no level 1 lines, and every envelope a caller level
+    1 is off for (none of its keys is there; a key today's answer carries too is said only beside its level 1 key,
+    :data:`LEVEL1_TEXT_ONLY_WITH`). The view's own markdown already carries ``view.counts_line``."""
+    rows = LEVEL1_TEXT_LINES.get(kind or "")
+    if not rows or not isinstance(envelope, dict) or is_error_envelope(envelope):
+        return []
+    lines = []
+    for key, label, covered_by in rows:
+        if key not in envelope or (covered_by is not None and envelope.get(covered_by)):
+            continue
+        beside = LEVEL1_TEXT_ONLY_WITH.get((kind or "", key))
+        if beside is not None and beside not in envelope:
+            continue
+        joined = LEVEL1_TEXT_JOINED.get((kind or "", key))
+        value = envelope[key]
+        render = LEVEL1_TEXT_RENDER.get((kind or "", key))
+        if render is not None and render(value):
+            text = render(value)
+        elif joined and isinstance(value, dict) and isinstance(value.get(joined[0]), str):
+            text = " ".join(
+                str(value[m]).strip()
+                for m in joined
+                if isinstance(value.get(m), str) and str(value[m]).strip()
+            )
+        else:
+            text = _level1_text(value)
+        if text:
+            lines.append(f"{label}: {text}")
+    return lines
 
 
 def kind_for_tool(tool_name: str | None) -> str | None:
@@ -919,6 +1439,40 @@ def is_plan_limit_envelope(envelope: Any) -> bool:
     return False
 
 
+#: Every code of the study validator's catalog (``libs/research/rules.py``, pinned to research spec 01 §7.2).
+STUDY_CODE_PREFIX = "STUDY_"
+
+
+def study_issue_codes(detail: Any) -> list[str]:
+    """The study catalog codes of a refusal's error issues (``detail.issues``), in the order served, each once.
+    Empty for a refusal that carries no such issue: a note (``severity`` other than ``error``) is not one."""
+    issues = detail.get("issues") if isinstance(detail, dict) else None
+    codes: list[str] = []
+    for issue in issues if isinstance(issues, list) else []:
+        if not isinstance(issue, dict) or issue.get("severity", "error") != "error":
+            continue
+        code = issue.get("code")
+        if isinstance(code, str) and code.startswith(STUDY_CODE_PREFIX) and code not in codes:
+            codes.append(code)
+    return codes
+
+
+def is_plan_issues_envelope(envelope: Any) -> bool:
+    """A study plan the checker or the planner did not accept (research spec 14 SC-2, Q-8790): a compile that found
+    issues in what the caller wrote, which is a RESULT, not a failed call, as a strategy dry run that finds issues
+    is. The MCP adapter leaves ``isError`` off for it and records ``validation_ok: false`` with the issue codes
+    (``_mcp_adapter.error_outcome``); the envelope, its code, its words and ``retryable`` are unchanged.
+
+    The envelope says so itself: ``ready`` is ``false`` at its top level (stamped for a plan tool's call and
+    ``keel_research_run``'s direct form by ``_research_commands.plan_not_ready``, on the MCP wire only) AND
+    ``detail.issues`` carries at least one error issue of the study catalog. Both halves are required, so a
+    malformed request (``usage_error``), an uncoded 422 (``validation_failed``), a plan limit and every outage are
+    not this."""
+    if not is_error_envelope(envelope) or envelope.get("ready") is not False:
+        return False
+    return bool(study_issue_codes(envelope.get("detail")))
+
+
 # ── Path helpers ──────────────────────────────────────────────────────
 
 
@@ -967,7 +1521,7 @@ def unassigned_paths(envelope: dict, kind: str) -> list[str]:
     spec = CHANNEL_MAP[kind]
     if spec.open or is_error_envelope(envelope):
         return []
-    declared = spec.structured | spec.card | spec.drop
+    declared = spec.structured | spec.level1_structured | spec.card | spec.drop
     tops = {p.split(".")[0].removesuffix("[]") for p in declared}
     views = {p for p in declared if p.startswith("view.")}
     missing = []
@@ -985,7 +1539,7 @@ def unassigned_paths(envelope: dict, kind: str) -> list[str]:
                     ):
                         missing.append(f"view.{member}")
             continue
-        if key not in tops and key not in ERROR_FIELDS:
+        if key not in tops and key not in ERROR_FIELDS and key not in LEVEL1_ERROR_FIELDS:
             missing.append(key)
     return missing
 
@@ -996,26 +1550,161 @@ def _bytes(value: Any) -> int:
     return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False, default=str).encode())
 
 
-def _fit(structured: dict, card: dict, spec: ChannelSpec, kind: str) -> None:
+def _fit(
+    structured: dict,
+    card: dict,
+    spec: ChannelSpec,
+    kind: str,
+    extra_steps: tuple[tuple[str, ...], ...] = (),
+) -> None:
     """MCP-FINAL S2 (13 §3.5): structuredContent past ``spec.structured_max`` (a 200-character title, its subject's
     name on every row, a linked study and a Draft) gives members to the card step by step (``spec.fit_steps``) until it
     fits; a step that moves nothing is skipped. Never raises: a call never fails on its size. Logged with what moved."""
-    size = _bytes(structured)
+
+    def measured() -> int:
+        if not spec.fit_exempt:
+            return _bytes(structured)
+        return _bytes({k: v for k, v in structured.items() if k not in spec.fit_exempt})
+
+    size = measured()
     if size <= spec.structured_max:
         return
+    steps = spec.fit_steps
+    if spec.level1_fit_steps:
+        from ._toolsets import level1_on
+
+        if level1_on():
+            steps = spec.level1_fit_steps
     moved: list[str] = []
-    for step in spec.fit_steps:
+    for step in steps + extra_steps:
         for path in step:
             taken = _pop_path(structured, _split(path))
             if taken is not None:
                 _merge(card, taken)
                 moved.append(path)
-        if _bytes(structured) <= spec.structured_max:
+        if measured() <= spec.structured_max:
             break
     _log.warning(
         "channel map: %s structuredContent %s B over %s B; moved %s to the card (now %s B)",
-        kind, size, spec.structured_max, moved, _bytes(structured),
+        kind, size, spec.structured_max, moved, measured(),
     )  # fmt: skip
+
+
+# ── A client that draws no card (round L2, I-13: L2-31, L2-93; audit A-15, A-16) ──────────────────────────────────────
+
+#: The one sentence a no-card answer's ``left_out`` opens with (L2-93).
+NO_CARD_LEFT_OUT_LINE = (
+    "This answer leaves out what only a card draws (fields), for a client that declares no MCP Apps support; a "
+    "client that draws cards gets them."
+)
+
+#: L2-93: where a left-out block's facts are read, added to its words (the series read holds each day's equity).
+NO_CARD_READS: dict[str, str] = {
+    "curve.points": 'each day\'s equity is in the daily series: keel_backtest_summarize with series="daily"',
+}
+
+#: L2-93: the blocks whose members are kept where no other part of the answer says them (a stored metric with no
+#: twin in ``summary_metrics``, ``view.metrics``, ``fee_share`` and the rest); the whole block rides the card.
+_TRIMMED_BLOCKS = frozenset({"metrics_raw", "metrics_raw_a", "metrics_raw_b", "metrics_raw_by_run"})
+
+
+def no_card_blocks(kind: str) -> tuple[tuple[str, str], ...]:
+    """``(path, words)`` of what only a card draws in a ``kind`` answer: the CLI's compact cut of the kind's tools
+    (3D-27, ``_cli_adapter.CLI_COMPACT_CUTS``), one list for both surfaces. Empty for a kind with no such list."""
+    from ._cli_adapter import CLI_COMPACT_CUTS
+
+    tool = {"backtest": "keel_backtest_run", "comparison": "keel_backtest_compare"}.get(kind)
+    return CLI_COMPACT_CUTS.get(tool, ()) if tool else ()
+
+
+def _leaves(value: Any) -> list[Any]:
+    """Every scalar inside ``value`` (dict values and list items, recursively); a None is no fact and is skipped."""
+    if isinstance(value, dict):
+        return [leaf for v in value.values() for leaf in _leaves(v)]
+    if isinstance(value, list):
+        return [leaf for v in value for leaf in _leaves(v)]
+    return [] if value is None else [value]
+
+
+def _fact_key(leaf: Any) -> Any:
+    """One scalar as a comparable fact: a number by its magnitude to 9 significant digits (a drawdown is served
+    signed in one block and unsigned in another), a bool and a string as served."""
+    if isinstance(leaf, bool) or not isinstance(leaf, (int, float)):
+        return ("s", str(leaf))
+    return ("n", float(f"{abs(float(leaf)):.9g}"))
+
+
+def unrestated(block: Any, elsewhere: Any) -> Any:
+    """``block`` (a stored-metrics dict, or a list of them) with each member left out whose every fact
+    ``elsewhere`` already says (L2-93: a fact leaves only when the answer keeps it in another member). A member that
+    carries any fact said nowhere else is kept whole. None when nothing is left."""
+    said = {_fact_key(leaf) for leaf in _leaves(elsewhere)}
+    if isinstance(block, list):
+        kept_list = [unrestated(item, elsewhere) for item in block]
+        return kept_list if any(item is not None for item in kept_list) else None
+    if not isinstance(block, dict):
+        return None if block is None or _fact_key(block) in said else block
+    kept = {
+        key: value
+        for key, value in block.items()
+        if any(_fact_key(leaf) not in said for leaf in _leaves(value))
+    }
+    return kept or None
+
+
+def card_meta_unread() -> bool:
+    """FR3 item 35 (W40-w2 Sonnet ``36``): whether this call's ``_meta["keel/card"]`` is left out of the result. True
+    only on the LOCAL server for a no-card client (level 1 on, and the client's ``initialize`` declared capabilities
+    without the MCP Apps extension, :func:`._toolsets.no_card_client`): such a session draws no card, and no model
+    reads ``_meta``, so the card's data was bytes nobody read (17.6 KB of a 49.8 KB backtest receipt on the wire: the
+    curve's points, the stored metrics, the render and view blocks).
+
+    The hosted server keeps the card for the same reading. There the capabilities ride each request, and a claude.ai
+    chat's main conversation omits the extension while it still draws the card of a tool whose listing names one
+    (host-features research A12): the no-card cut moves blocks to the card exactly so that card still finds them."""
+    from keel.hosting import is_hosted
+
+    from ._toolsets import no_card_client
+
+    return no_card_client() and not is_hosted()
+
+
+def _no_card_cut(structured: dict, card: dict, kind: str) -> None:
+    """L2-93 (A-16), a no-card client with level 1 on: the blocks only a card draws leave the structured answer for
+    the card (where a card client that read as no-card still finds them: hosted only, the local server sends no card
+    to a no-card session, :func:`card_meta_unread`), each named in ``left_out`` with where its
+    facts are read; a stored-metrics block keeps the members no other part of the answer says. A compare that
+    already left fields out (3C-23) keeps its own ``left_out`` and gains these."""
+    left: dict[str, str] = {}
+    taken_blocks: dict[str, Any] = {}
+    for path, words in no_card_blocks(kind):
+        taken = _pop_path(structured, _split(path))
+        if taken is None:
+            continue
+        _merge(card, deepcopy(taken))
+        if path in _TRIMMED_BLOCKS:
+            taken_blocks[path] = taken[path]
+        read = NO_CARD_READS.get(path)
+        left[path] = f"{words}; {read}" if read else words
+    for path, block in taken_blocks.items():
+        kept = unrestated(block, structured)
+        if kept is not None:
+            structured[path] = kept
+            left[path] += "; its members no other part of this answer says are kept here"
+    if not left:
+        return
+    before = structured.get("left_out")
+    if isinstance(before, dict) and isinstance(before.get("fields"), dict):
+        line = before.get("line")
+        structured["left_out"] = {
+            **before,
+            "line": f"{line} {NO_CARD_LEFT_OUT_LINE}"
+            if isinstance(line, str)
+            else NO_CARD_LEFT_OUT_LINE,
+            "fields": {**before["fields"], **left},
+        }
+    else:
+        structured["left_out"] = {"line": NO_CARD_LEFT_OUT_LINE, "fields": left}
 
 
 def partition(
@@ -1038,6 +1727,18 @@ def partition(
     spec = CHANNEL_MAP[kind]
     if move_card is None:
         move_card = card_meta_move()
+    # I-13: a client that declared it draws no card, with level 1 on (``_toolsets.no_card_client``); every other
+    # caller's answer is today's.
+    no_card = False
+    if kind in ("study", "backtest", "comparison"):
+        from ._toolsets import no_card_client
+
+        no_card = no_card_client()
+    # L2-31: for that client a data page's rows stay in the structured answer (the last thing a fit moves).
+    card_rows = (
+        spec.card - {"data"} - _LIST_ROW_NO_CARD_KEPT if no_card and kind == "study" else spec.card
+    )
+    extra_steps: tuple[tuple[str, ...], ...] = (("data",),) if no_card and kind == "study" else ()
     structured = deepcopy(envelope)
     if spec.reduce is not None:
         structured = spec.reduce(structured)
@@ -1045,17 +1746,32 @@ def partition(
         _pop_path(structured, _split(path))
     card: dict = {}
     if move_card or spec.always_move_card:
-        for path in sorted(spec.card):
+        for path in sorted(card_rows):
             predicate = spec.conditional_card.get(path)
             if predicate is not None and predicate(envelope):
                 continue
             taken = _pop_path(structured, _split(path))
             if taken is not None:
                 _merge(card, taken)
+    elif spec.level1_card:
+        from ._toolsets import level1_on
+
+        if level1_on():
+            for path in sorted(spec.level1_card):
+                taken = _pop_path(structured, _split(path))
+                if taken is not None:
+                    _merge(card, taken)
+    if no_card and kind == "study" and "data" in structured:
+        from ._research_view import no_card_data
+
+        # each row trimmed to its axes, values and reference; the facts without what the rows restate (lane C2)
+        structured = no_card_data(structured)
+    elif no_card and kind in ("backtest", "comparison"):
+        _no_card_cut(structured, card, kind)
     if spec.omit_nulls:
         structured = _without_nulls(structured)
     if spec.structured_max:
-        _fit(structured, card, spec, kind)
+        _fit(structured, card, spec, kind, extra_steps)
     if not spec.open:
         for path in unassigned_paths(structured, kind):
             _log.warning("channel map: %s field %r has no declared home", kind, path)

@@ -17,9 +17,9 @@ and the claim discriminator runs before the quota builder:
    which is wrong for a simulated action (T1). On hosted, ``_translate_403``'s
    hosted arm already names neither a re-login nor live consent, so it stands.
 3. **Quota** — ``cap_exceeded`` with ``limit ≥ 1``: HEAD's neutral
-   ``maybe_quota_handoff`` wall (D-12) plus one ask-first line,
-   ``_paper_strings.PAPER_WALL_SLOT_LINE``: on the full profile "Ask the user
-   which paper run to stop before stopping one; a stop ends its record." (no
+   ``maybe_quota_handoff`` wall (D-12) plus one slot line,
+   ``_paper_strings.PAPER_WALL_SLOT_LINE``: on the full profile "Stopping a
+   paper run frees its slot and ends that run's record." (QD-110 (2); no
    tool named, R-59); on the listed profile, only with the listed flag on for
    the caller's host, the form that names `keel_paper_control` `stop` (S10 §5,
    PT2-90). Neither names a plan; both pass the D-12 scan.

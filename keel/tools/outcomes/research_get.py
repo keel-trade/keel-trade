@@ -8,29 +8,40 @@
 # the served JSON bounded by CHANNEL_MAP["study"] (07 §3.3).
 
 import json
+import time
 
 from keel.api_path import seg
+from keel.errors import KeelError
 
 from ._base import present_choice, present_param_schema
 from ._output_schemas import RESEARCH_INPUT_SCHEMAS
 from ._research_commands import (
     CARD_FULL,
+    asked_fields,
     call,
     invalid,
     read_base,
     register_research,
     study_result,
 )
-from ._research_view import LIST_ROWS_MAX, _day, data_text, next_call, project_text, study_text
+from ._research_view import (
+    LIST_ROWS_MAX,
+    _day,
+    data_text,
+    next_call,
+    project_text,
+    rows_that_fit,
+    study_text,
+)
 
 
 REQUIRED_ACTION = "backtest.research.read"
 #: 07 §8.5's budget is 230 characters (D-344 (4) trimmed it to pay for run's allowance clause; the list and library
 #: forms are said by the `study_id` and `library` parameter descriptions).
 LISTED_DESCRIPTION = (
-    "Use when the user asks about a study's results; not for one backtest "
-    "(keel_backtest_summarize). Returns each measurement against the user's bars with its "
-    "sample, or the progress; with view, that chart's rows by cursor."
+    "Reads a study's results: each measurement against the user's bars with its sample, or "
+    "the progress; with view, that chart's rows by cursor. Use when asked about a "
+    "study; not for one backtest (keel_backtest_summarize)."
 )
 DESCRIPTION = LISTED_DESCRIPTION
 
@@ -43,12 +54,28 @@ def _study_path(args: dict) -> str:
     return f"/v1/research/studies/{seg(args['study_id'])}"
 
 
-def read_study(args: dict, ctx) -> dict:
-    """GET the study (or the share) the arguments name."""
+def read_study(args: dict, ctx, *, include: list[str] | None = None) -> dict:
+    """GET the study (or the share) the arguments name. ``include``: the level 1 fields asked of a study read
+    (:func:`_research_commands.asked_fields`); a share read takes none."""
     if args.get("share_id"):
         return call(ctx, "get", f"/v1/research/shares/{seg(args['share_id'])}", params=CARD_FULL)
     params = {"version": args.get("version"), "revision": args.get("revision"), **CARD_FULL}
+    if include:
+        params["include"] = include
     return call(ctx, "get", _study_path(args), params=params)
+
+
+def _level1_read(args: dict, ctx) -> tuple[dict, bool]:
+    """Tool spec §3.1 (``keel_research_get``), level 1: a study read asks for the set's table (lane R2's
+    ``config_set``: each config's reference and its return, Sharpe, drawdown, turnover and cost) and what was tried
+    (lane C3's ``tried``, whose sentence replaces "tried by Keel", Q-9633), each only when ``/v1/me`` lists its
+    capability. Returns the read and whether level 1 is on for this caller (the text then says what the version ran
+    without)."""
+    from ._toolsets import level1_on
+
+    # Lane R3b-G2: and the study's next call, served by keel-api (L2-15, L2-27), where it lists `study_next_calls`.
+    asked = asked_fields("config_set", "tried", "next_call")
+    return read_study(args, ctx, include=asked), level1_on()
 
 
 def _is_view(row: dict, view) -> bool:
@@ -172,12 +199,27 @@ def _data(args: dict, ctx, *, limit: int = LIST_ROWS_MAX):
         # D9 (SERVE 63cc77014e): each row's measures in the one served string, written in the table's cells.
         "words": "true",
     }
-    page = call(
-        ctx,
-        "get",
-        f"{_study_path(args)}/versions/{seg(str(int(version)))}/data",
-        params=params,
-    )
+    # Q-9645 (X12), level 1: a read with no rows says why (lane R2's ``cause``), asked only when /v1/me lists it
+    # Lane R3b-G2 (RW-47): each map row's reference, the string `settings_from` takes.
+    cause = asked_fields("cause", "reference")
+    if cause:
+        params["include"] = cause
+    data_path = f"{_study_path(args)}/versions/{seg(str(int(version)))}/data"
+    try:
+        page = call(ctx, "get", data_path, params=params)
+    except KeelError as err:
+        running = still_running(err, study, args)
+        if running is None:
+            raise  # every other refusal is what it was, byte for byte
+        return running
+    if limit == LIST_ROWS_MAX and model_sized_pages():
+        # L2-31 (A-15): a page holds the rows its structured content can carry under 8,000 bytes; when fewer than
+        # the page read, the page is read again at that size, so keel-api's own cursor names the rest. Q-9724
+        # (W39-w2 `08`, `09`): an explicit ``limit`` too is held to that size. A 25-row page read past the bound
+        # moved its rows to the card, which a no-card client never sees: the answer carried no row at all.
+        fit = rows_that_fit(page)
+        if fit < len(page.get("data") or []):
+            page = call(ctx, "get", data_path, params={**params, "limit": fit})
     title = str(args.get("output") or args.get("view"))
     for row in study.get("views") or []:
         if _is_view(row, args.get("view")):
@@ -192,6 +234,63 @@ def _data(args: dict, ctx, *, limit: int = LIST_ROWS_MAX):
     text = f"{text}\nView in Keel: {link}" if link else text
     env = {**page, "links": study.get("links") or {}}
     return study_result(env, text, size="view", mode="chart")
+
+
+def model_sized_pages() -> bool:
+    """L2-31 (A-15): whether a chart's page is read at the size a model's structured content holds: level 1 on and a
+    client that declared it draws no card (I-13, ``_toolsets.no_card_client``). A card client's page stays 25 rows,
+    and so does the CLI's and a client's that said nothing."""
+    from ._toolsets import no_card_client
+
+    return no_card_client()
+
+
+def _target_step(study: dict, args: dict) -> str | None:
+    """The step a chart or output read is about: an output's part before the dot (``map.grid`` -> ``map``), or the
+    step the named view reads (``views[].of``)."""
+    output = args.get("output")
+    if isinstance(output, str) and output:
+        return output.split(".", 1)[0]
+    for row in study.get("views") or []:
+        if isinstance(row, dict) and _is_view(row, args.get("view")):
+            of = row.get("of")
+            return of.split(".", 1)[0] if isinstance(of, str) and of else None
+    return None
+
+
+def still_running(err: KeelError, study: dict, args: dict):
+    """Q-8754 part 2 (research spec 14 SC-12, §3.8): a chart or output read answered 409 ``RESEARCH_NOT_RUN_YET``
+    while its step is RUNNING is progress, not a refusal. The study read made just before (it serves each step's
+    ``run_state``) is the answer: the study as it stands, ``done: false`` and the next read
+    (``keel_research_get(study_id=…)``). None for anything else, so the refusal is raised as it was: another code,
+    or a step that failed, was not run, is not in the plan, or is a Draft's (``run_state.state`` is not
+    ``running``)."""
+    from ._research_commands import refusal_code
+
+    if refusal_code(err) != "RESEARCH_NOT_RUN_YET":
+        return None
+    detail = err.detail if isinstance(getattr(err, "detail", None), dict) else {}
+    cause = detail.get("cause")
+    if isinstance(cause, dict) and cause.get("cause") and cause.get("cause") != "running":
+        # Q-9645 (X12): a served cause other than running is the answer, in its own words (apply_cause)
+        return None
+    step = _target_step(study, args)
+    state = next(
+        (
+            (row.get("run_state") or {}).get("state")
+            for row in study.get("steps") or []
+            if isinstance(row, dict) and row.get("id") == step
+        ),
+        None,
+    )
+    if step is None or (
+        state != "running" and not (isinstance(cause, dict) and cause.get("cause") == "running")
+    ):
+        return None
+    read = {"study_id": args.get("study_id"), "version": args.get("version")}
+    nxt = next_call("keel_research_get", {k: v for k, v in read.items() if v is not None})
+    env = {**study, "done": False, "next": f"{nxt} reads it as it fills in."}
+    return study_result(env, study_text(env), size=present_choice(args) or "view", mode="study")
 
 
 #: MCP-FINAL r2: the address read's ``by_reason`` counts in words, never the keys ("3 inert, 15 settable, 2 wiring"),
@@ -209,6 +308,28 @@ ADDRESS_REASON_WORDS: dict[str, str] = {
 }
 
 
+#: Research spec 14 §3.7 (Q-8791): the settings read's lead on a plan with no Settings map. It names no plan: the
+#: read serves `scope`, which names none (SC-6).
+MAPS_NOT_ON_PLAN = "Settings maps are not on this account's plan."
+
+
+def maps_lead(page: dict, subject: str) -> list[str]:
+    """Research spec 14 §3.7: a strategy's settings are read to map them, so when the served ``scope`` says the
+    account's plan includes no Settings map the read leads with that fact and the Check call of the same subject
+    (a plan call, which spends nothing); the settings follow as before. Nothing when ``scope`` is not served (an
+    older keel-api, an anonymous reader) or the plan includes maps."""
+    scope = page.get("scope")
+    types = scope.get("study_types") if isinstance(scope, dict) else None
+    included = types.get("included") if isinstance(types, dict) else None
+    if not isinstance(included, list) or "map" in included:
+        return []
+    lead = [MAPS_NOT_ON_PLAN]
+    if "check" in included and subject.lstrip().startswith("Strategy("):
+        made = next_call("keel_research_plan", {"template": "check", "subjects": [subject]})
+        lead.append(f"A Check of the same strategy runs on it: {made} plans it.")
+    return lead
+
+
 def _addresses(args: dict, ctx):
     """A subject's address list (07 §4.12): STEP-A's rows, verbatim."""
     params = {
@@ -222,6 +343,7 @@ def _addresses(args: dict, ctx):
     by_reason = page.get("by_reason") or {}
     total = int(page.get("rows_total") or len(rows))
     lines = [
+        *maps_lead(page, str(args["subject"])),
         f"Addresses of {args['subject']}: {len(rows)} shown of {total}"
         + (
             " ("
@@ -229,7 +351,7 @@ def _addresses(args: dict, ctx):
             + ")"
             if by_reason
             else ""
-        )
+        ),
     ]
     for row in rows:
         # AG-18 (07 §4.12, over keel-api's address read): why a row cannot be set reads its served words
@@ -331,22 +453,28 @@ def _list(args: dict, ctx, *, most: int | None = None):
     pagination = page.get("pagination") or {}
     if pagination.get("has_more") and pagination.get("cursor"):
         lines.append("More: " + next_call("keel_research_get", {"cursor": pagination["cursor"]}))
+    start = None
     if not rows and not int(page.get("studies_total") or 0) and not args.get("cursor"):
         # STG-SURFACES #25: an org with no study is told how to start one (a Check of one of its strategies).
         # AUDIT S3 #12: the list of the reader's strategies comes first, so the placeholder is one it can fill
-        lines.append(
-            "Start one: "
-            + next_call("keel_strategy_search", {})
+        start = (
+            next_call("keel_strategy_search", {})
             + " lists your strategies; "
             + next_call(
                 "keel_research_plan", {"template": "check", "subjects": ['Strategy("str_…@3")']}
             )
             + " checks one, with its id and version in place of str_…@3."
         )
+        lines.append("Start one: " + start)
     from ._research_commands import research_url
 
     lines.append(f"View in Keel: {research_url(ctx)}")
     env = {**page, "studies": rows, "links": {"app": research_url(ctx)}}
+    if start:
+        # Q-8430: the way to start rides structuredContent too. ChatGPT keeps only that channel when the study card
+        # renders, and this empty list was the first research answer in every ChatGPT session (prod 2026-11-23..26);
+        # its agents then sent the whole study to keel_research_run instead of planning it.
+        env["next"] = start
     env.pop("data", None)
     return study_result(env, "\n".join(lines), size="view", mode="list")
 
@@ -384,6 +512,28 @@ _LIBRARY = {
     "strategies": ("strategies", "strategy"),
     "benchmarks": ("strategies", "benchmark"),
 }
+
+#: Q-9643 (X11): which studies take the add. An add to a one-subject signal study turns it into a Compare of signals
+#: (``research.study.templates.added_as_compare``, D-411 (5)); that Compare's ``Correlations`` and ``PairOverTime``
+#: read scores from every subject and a market state gives labels or a mask, so both refuse STUDY_STEP_ARITY; a
+#: benchmark (a strategy) beside a signal is refused by the Compare's own rule (all returns or all scores). A market
+#: state added to a Check or to a Compare of strategies validates.
+_ADD_TAKES = {"market state": ", on a Check or a Compare of strategies.", "benchmark": "."}
+_ADD_NOT_SIGNAL = " A signal study takes none: an add turns it into a Compare of signals, which reads scores only."
+
+
+def _state_split_line(noun: str, call_words: str) -> str:
+    """Q-9731 (W09-w2 `16`): with level 1 on, a market state's line also says the one way a signal study does take it,
+    RankIC's level 1 ``regime=`` (spec 01 T12), and the part that split is read as. W09 read "a signal study takes
+    none" beside a RankIC(regime=...) it had planned, and concluded the split was never computed. Off: today's line."""
+    from ._toolsets import level1_on
+
+    if noun != "market state" or not level1_on():
+        return ""
+    return (
+        f" A signal study's RankIC(regime={call_words}) splits its ranking skill by the state; that split is read as"
+        " <step id>.states."
+    )
 
 
 def _library_call(item: dict) -> str:
@@ -493,12 +643,21 @@ def _library(args: dict, ctx):
         f"Keel's library, {args['library'].replace('_', ' ')}: {len(shown)} shown of {len(items)}"
     ]
     for item in shown:
-        lines.append(f"- {item.get('label')} · {item.get('universe')} · {_library_call(item)}")
+        line = f"- {item.get('label')} · {item.get('universe')} · {_library_call(item)}"
+        # L2-30 (F49, 3C-31; Q-10088): a signal's direction in its Fifths' words, as keel-api serves it ("Top fifth:
+        # the lowest 7-day funding. …"), so the plan's table is read the right way up before it runs.
+        ends = item.get("ends")
+        if isinstance(ends, str) and ends.strip():
+            line += f" · {ends.strip()}"
+        lines.append(line)
     if shown and noun in ("benchmark", "market state"):
         # A benchmark or a market state is added to a study (07 §4.12.4), never studied alone.
         call_words = _library_call(shown[0])
         lines.append(
             f"Add one to a study: keel_research_plan(study_id=<its id>, add=['{call_words}'])"
+            + _ADD_TAKES[noun]
+            + _ADD_NOT_SIGNAL
+            + _state_split_line(noun, call_words)
         )
     elif shown:
         template = "signal" if noun == "signal" else "check"
@@ -527,12 +686,12 @@ def _source(args: dict, ctx):
         )
     if args.get("subject") or args.get("view") is not None or args.get("output"):
         invalid('include="source" is read with study_id (and version) alone.')
-    env = read_study({k: args.get(k) for k in ("study_id", "version", "revision")}, ctx)
+    env, level1 = _level1_read({k: args.get(k) for k in ("study_id", "version", "revision")}, ctx)
     base = read_base(env)
     if base is not None:
         env = {**env, "base": base}
     source = env.get("source")
-    text = study_text(env)
+    text = study_text(env, level1=level1)
     if isinstance(source, str) and source:
         study = env.get("study") or {}
         edit = next_call(
@@ -553,6 +712,12 @@ def _source(args: dict, ctx):
 
 
 def _handler(args, ctx):
+    if isinstance(args.get("share_id"), str):
+        # Round 3b item 14 (T14): a pasted share link is read as its id while level 1 is on (`share_argument`; a bare
+        # id, today's call, never reads the switch), so every read below takes the id.
+        from ._share_ref import share_argument
+
+        args = {**args, "share_id": share_argument(args["share_id"])}
     if args.get("library"):
         return _library(args, ctx)
     if args.get("project_id"):
@@ -569,7 +734,16 @@ def _handler(args, ctx):
         return _list(args, ctx)
     if args.get("study_id") and args.get("share_id"):
         invalid("Send study_id or share_id, not both.")
-    env = read_study(args, ctx)
+    if args.get("share_id"):
+        env, level1 = read_study(args, ctx), False
+    else:
+        env, level1 = _level1_read(args, ctx)
+        if level1:
+            running = _while_running(args, ctx, env)
+            if isinstance(running, dict):
+                env = running  # it finished inside the call: today's answer of the finished study
+            elif running is not None:
+                return running
     # RI-483 (D-301): the read an edit of this source is made on, beside the source (keel_research_plan's edit form
     # sends it; a stale or missing base is refused rather than planned over a Draft).
     base = read_base(env)
@@ -578,8 +752,45 @@ def _handler(args, ctx):
     if never_ran(env):
         # 13 §5's Planned row (D-381 (2)): a saved Draft that never ran has nothing to draw as a study; its card is
         # the plan receipt with the Draft's served words, never an empty study frame
-        return study_result(env, study_text(env), size="receipt", mode="plan")
-    return study_result(env, study_text(env), size=present_choice(args) or "view", mode="study")
+        return study_result(env, study_text(env, level1=level1), size="receipt", mode="plan")
+    return study_result(
+        env, study_text(env, level1=level1), size=present_choice(args) or "view", mode="study"
+    )
+
+
+def _while_running(args: dict, ctx, env: dict):
+    """L2-81 (A-18), level 1: a plain read of a study still running waits for it inside the call, up to the surface's
+    bound (``research_run.study_wait_s``: 50 s on the hosted connector), polling its state only (no card); then the
+    finished study's read, as today (returned as a dict, the read), or the short still-running answer (state,
+    progress, estimate and the read that waits for it, ``research_run.running_result``). It does not wait when the
+    served estimate of what is left is past the bound: it answers at once, and the served next call names when to
+    read again. None when the study is not running (the read stands as it is). J05 polled a queued study 20 times,
+    each read the whole study, every 30 s."""
+    from ._research_view import still_running
+    from .research_run import TERMINAL, running_result, state_of, study_wait_s
+
+    if not still_running(env):
+        return None
+    bound = study_wait_s(ctx)
+    left = (env.get("progress") or {}).get("estimate_left_s")
+    started = time.monotonic()
+    if not (isinstance(left, (int, float)) and not isinstance(left, bool) and left > bound):
+        version = (env.get("study") or {}).get("version")
+        light = env
+        try:
+            while state_of(light) not in TERMINAL and time.monotonic() - started < bound:
+                time.sleep(2)
+                light = call(ctx, "get", _study_path(args), params={"version": version})
+            if state_of(light) in TERMINAL:
+                return _level1_read({**args, "version": version}, ctx)[0]
+            env = _level1_read({**args, "version": version}, ctx)[0]
+        except KeelError:
+            pass  # a failed read keeps what was read: the answer below is the last one
+    waited = time.monotonic() - started
+    size = present_choice(args) or "progress"
+    return running_result(env, waited_s=waited, size=size, mode="study") or (
+        env if state_of(env) in TERMINAL else None
+    )
 
 
 def never_ran(env: dict) -> bool:
@@ -601,3 +812,28 @@ TOOL = register_research(
     title="Read Study",
     listed_description=LISTED_DESCRIPTION,
 )
+
+
+def _share_link_first(handler):
+    """3D-31 (c 101, W33): ``keel research get --share-id=<the link>`` was refused "`share_id` must be at most 23
+    characters (got 67)". The declared length (23, in ``RESEARCH_INPUT_SCHEMAS``) is checked by the bounds wrapper
+    ``OutcomeTool`` puts around the handler, before the handler's own reading of a link as its id could run. This
+    wrapper sits outside it: a pasted link (``https://…/share/<id>?ref=…`` or ``share/<id>``) is cut to its id
+    (``_share_ref.share_id_of``, the one parser, as ``keel share end`` uses it) and the id is then held to its
+    length. For every account and surface: a link was refused before any request, and an id or any other value
+    passes through unchanged (QD-86). ``functools.wraps`` carries the bounds and level 1 markers, so the tool is
+    never wrapped twice."""
+    import functools
+
+    from ._share_ref import share_id_of
+
+    @functools.wraps(handler)
+    def cut(args, ctx):
+        if isinstance(args, dict) and isinstance(args.get("share_id"), str):
+            args = {**args, "share_id": share_id_of(args["share_id"])}
+        return handler(args, ctx)
+
+    return cut
+
+
+object.__setattr__(TOOL, "handler", _share_link_first(TOOL.handler))

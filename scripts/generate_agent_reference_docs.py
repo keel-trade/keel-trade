@@ -27,17 +27,38 @@ if str(SDK_ROOT) not in sys.path:
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from keel.cli.main import cli as KEEL_CLI  # noqa: E402
+# Level 1 (handoffs/D1.md §9): the reference is today's surface, the one a caller with level 1 off is served. The
+# Click tree is built when keel.cli.main is first imported, from that process's own /v1/me block, so it is built
+# here as an off caller's: no level 1 command, and a level 1 flag on an existing command hidden.
+#
+# Q-7804: and as a caller Research is served, as the reference's research rows are (``_today()`` lists the research
+# tools). Run standalone, no login means Research off (``_research_local``), so the CLI had no ``keel research``
+# verb and every research row's arguments and options read "-"; the drift test passed only because the suite's
+# conftest pins Research on before this import. The generator now pins it the same way itself (the local read
+# answers True, nothing bound: ``research_served_bound()`` stays None, as in the suite, D-358).
 from keel.tools.outcomes import (  # noqa: E402
     OUTCOMES,
     _bootstrap,
+    _research_local,  # noqa: E402
     _toolsets,  # noqa: E402
 )
+from keel.tools.outcomes._base import without_level1_inputs  # noqa: E402
 from keel.tools.outcomes._toolsets import (  # noqa: E402
+    LEVEL1_OFF,
     default_toolsets,
     is_tool_loaded,
+    level1_context,
     live_write_opt_in,
 )
+
+
+_local_research_served = _research_local.local_research_served
+_research_local.local_research_served = lambda: True
+try:
+    with level1_context(LEVEL1_OFF):
+        from keel.cli.main import cli as KEEL_CLI  # noqa: E402
+finally:
+    _research_local.local_research_served = _local_research_served
 from release_date import keel_trade_release_date  # noqa: E402
 
 
@@ -51,6 +72,13 @@ SITE_REFERENCE = (
 DEFAULT_TOOLSETS = default_toolsets()
 # The hosted endpoint URL comes from the agent-surface source, never typed.
 AGENT_SURFACE = REPO_ROOT / "shared" / "agent-surface.json"
+
+
+def _today() -> dict:
+    """The registry without its level 1 tools, from its one owner (check_surface_routing.today_outcomes)."""
+    import check_surface_routing
+
+    return check_surface_routing.today_outcomes()
 
 
 def _hosted_tools() -> frozenset[str]:
@@ -95,10 +123,11 @@ def _param_label(prop: str, schema: dict) -> str:
 
 def _full_schema(tool) -> dict:
     """The local full surface's schema: an existing tool's paper form once the
-    paper SDK is released (the CLI and local MCP server publish it; PT2-91)."""
+    paper SDK is released (the CLI and local MCP server publish it; PT2-91),
+    without its level 1 inputs (today's schema, handoffs/D1.md §9)."""
     if _toolsets.PAPER_SDK_RELEASED and tool.paper_input_schema is not None:
-        return tool.paper_input_schema
-    return tool.input_schema
+        return without_level1_inputs(tool.paper_input_schema)
+    return without_level1_inputs(tool.input_schema)
 
 
 def _full_description(tool) -> str:
@@ -109,7 +138,7 @@ def _full_description(tool) -> str:
 
 
 def _schema_args(tool_name: str) -> tuple[str, str]:
-    schema = _full_schema(OUTCOMES[tool_name])
+    schema = _full_schema(_today()[tool_name])
     properties = schema.get("properties", {})
     required = set(schema.get("required", []))
 
@@ -157,18 +186,25 @@ def _annotation_summary(annotations: dict) -> str:
 def _option_names(command: click.Command) -> str:
     names: list[str] = []
     for param in command.params:
-        if isinstance(param, click.Option):
+        if isinstance(param, click.Option) and not param.hidden:
             visible = [opt for opt in param.opts + param.secondary_opts if opt != "--help"]
             names.extend(visible)
     return ", ".join(f"`{name}`" for name in names) or "-"
 
 
 def _argument_names(command: click.Command) -> str:
-    names = [
-        f"`{param.name}`" if param.nargs != -1 else f"`{param.name}...`"
-        for param in command.params
-        if isinstance(param, click.Argument)
-    ]
+    names: list[str] = []
+    for param in command.params:
+        if not isinstance(param, click.Argument):
+            continue
+        if param.metavar:
+            # F152: a positional that stands for inputs (L2-80's scalars, RW-55's array) carries their names in its
+            # metavar (``[REF_A] [REF_B]``, ``[QUERY]...``); its Click name is an internal destination.
+            for token in param.metavar.split():
+                word = token.rstrip(".").strip("[]").lower()
+                names.append(f"`{word}...`" if token.endswith("...") else f"`{word}`")
+        else:
+            names.append(f"`{param.name}`" if param.nargs != -1 else f"`{param.name}...`")
     return ", ".join(names) or "-"
 
 
@@ -200,7 +236,7 @@ def _outcome_table() -> str:
         ),
         _table_row(["---", "---", "---", "---", "---", "---", "---", "---"]),
     ]
-    for name, tool in sorted(OUTCOMES.items()):
+    for name, tool in sorted(_today().items()):
         required, optional = _schema_args(name)
         cli = _cli_command_label(tool.cli_path)
         if tool.mcp_only:
@@ -223,8 +259,9 @@ def _outcome_table() -> str:
 
 
 def _tool_descriptions(*, mdx: bool) -> str:
+    today = _today()
     by_toolset: dict[str, list[str]] = {}
-    for name, tool in sorted(OUTCOMES.items()):
+    for name, tool in sorted(today.items()):
         by_toolset.setdefault(tool.toolset, []).append(name)
 
     sections: list[str] = []
@@ -242,7 +279,7 @@ def _tool_descriptions(*, mdx: bool) -> str:
             continue
         sections.append(f"### `{toolset}`")
         for name in names:
-            tool = OUTCOMES[name]
+            tool = today[name]
             description = _one_line(_full_description(tool))
             if mdx:
                 description = _mdx_escape(description)
@@ -253,6 +290,7 @@ def _tool_descriptions(*, mdx: bool) -> str:
 
 def _cli_only_table() -> str:
     leaves = _all_leaf_commands(KEEL_CLI)
+    # Every registered tool's path, level 1 included: a level 1 command is an outcome tool, never a CLI-only one.
     outcome_paths = {tool.cli_path for tool in OUTCOMES.values()}
     lines = [
         _table_row(["CLI command", "Positional args", "Options"]),
@@ -278,7 +316,7 @@ def _cli_outcome_table() -> str:
         _table_row(["CLI command", "MCP tool", "Positional args", "Options"]),
         _table_row(["---", "---", "---", "---"]),
     ]
-    for name, tool in sorted(OUTCOMES.items()):
+    for name, tool in sorted(_today().items()):
         command = _command_for_path(tool.cli_path)
         if command is None:
             args = "-"
@@ -301,13 +339,14 @@ def _cli_outcome_table() -> str:
 
 def render_reference(*, mdx: bool) -> str:
     _bootstrap()
-    total_tools = len(OUTCOMES)
+    today = _today()
+    total_tools = len(today)
     default_tools = sum(
         1
-        for tool in OUTCOMES.values()
+        for tool in today.values()
         if is_tool_loaded(tool.toolset, DEFAULT_TOOLSETS, cli_only=tool.cli_only)
     )
-    live_write_tools = sum(1 for tool in OUTCOMES.values() if tool.toolset == "live-write")
+    live_write_tools = sum(1 for tool in today.values() if tool.toolset == "live-write")
     hosted_tools = len(_hosted_tools())
     hosted_endpoint = json.loads(AGENT_SURFACE.read_text())["endpoint"]["hosted"]
 

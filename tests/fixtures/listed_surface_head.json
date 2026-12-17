@@ -4,7 +4,7 @@
     {
       "contents": [
         {
-          "length": 177419,
+          "length": 196234,
           "meta": {
             "ui": {
               "csp": {
@@ -15,7 +15,7 @@
             }
           },
           "mime_type": "text/html;profile=mcp-app",
-          "sha256": "b74b79110d65590568e5194295740e6f002ad5538ab86cee4d5b2ceb7a7612d3"
+          "sha256": "4abe43bddcada00db294459f7b93e481df19f48a9126439379b65177a6644bb2"
         }
       ],
       "resource": {
@@ -31,7 +31,7 @@
             "prefersBorder": false
           }
         },
-        "description": "Keel Backtest card (MCP Apps widget).",
+        "description": "A card the user sees: the run's headline metrics, its window, the equity and drawdown curve, and a link to the tearsheet.",
         "mimeType": "text/html;profile=mcp-app",
         "name": "keel-card-backtest",
         "title": "Backtest card",
@@ -42,7 +42,7 @@
     {
       "contents": [
         {
-          "length": 177419,
+          "length": 196234,
           "meta": {
             "openai/widgetCSP": {
               "connect_domains": [],
@@ -52,11 +52,12 @@
               ],
               "resource_domains": []
             },
+            "openai/widgetDescription": "A card the user sees: the run's headline metrics, its window, the equity and drawdown curve, and a link to the tearsheet.",
             "openai/widgetDomain": "https://app.usekeel.io",
             "openai/widgetPrefersBorder": false
           },
           "mime_type": "text/html+skybridge",
-          "sha256": "b74b79110d65590568e5194295740e6f002ad5538ab86cee4d5b2ceb7a7612d3"
+          "sha256": "4abe43bddcada00db294459f7b93e481df19f48a9126439379b65177a6644bb2"
         }
       ],
       "resource": {
@@ -72,10 +73,11 @@
             ],
             "resource_domains": []
           },
+          "openai/widgetDescription": "A card the user sees: the run's headline metrics, its window, the equity and drawdown curve, and a link to the tearsheet.",
           "openai/widgetDomain": "https://app.usekeel.io",
           "openai/widgetPrefersBorder": false
         },
-        "description": "Keel Backtest card (ChatGPT Apps SDK widget).",
+        "description": "A card the user sees: the run's headline metrics, its window, the equity and drawdown curve, and a link to the tearsheet.",
         "mimeType": "text/html+skybridge",
         "name": "keel-card-backtest-openai",
         "title": "Backtest card (Apps SDK)",
@@ -86,7 +88,7 @@
     {
       "contents": [
         {
-          "length": 173268,
+          "length": 194363,
           "meta": {
             "ui": {
               "csp": {
@@ -97,7 +99,7 @@
             }
           },
           "mime_type": "text/html;profile=mcp-app",
-          "sha256": "7ade109ac21b30522f7cbe09b1b4eb2d66599dbb29bd93d24a1361edcd6fe587"
+          "sha256": "037ed8f6c36af9cfc23664a08915e8bf614d5770242721f400b95302aec82c3a"
         }
       ],
       "resource": {
@@ -113,7 +115,7 @@
             "prefersBorder": false
           }
         },
-        "description": "Keel Comparison card (MCP Apps widget).",
+        "description": "A card the user sees: the runs side by side, deltas against the first, overlaid curves, and what differs between them.",
         "mimeType": "text/html;profile=mcp-app",
         "name": "keel-card-compare",
         "title": "Comparison card",
@@ -124,7 +126,7 @@
     {
       "contents": [
         {
-          "length": 173268,
+          "length": 194363,
           "meta": {
             "openai/widgetCSP": {
               "connect_domains": [],
@@ -134,11 +136,12 @@
               ],
               "resource_domains": []
             },
+            "openai/widgetDescription": "A card the user sees: the runs side by side, deltas against the first, overlaid curves, and what differs between them.",
             "openai/widgetDomain": "https://app.usekeel.io",
             "openai/widgetPrefersBorder": false
           },
           "mime_type": "text/html+skybridge",
-          "sha256": "7ade109ac21b30522f7cbe09b1b4eb2d66599dbb29bd93d24a1361edcd6fe587"
+          "sha256": "037ed8f6c36af9cfc23664a08915e8bf614d5770242721f400b95302aec82c3a"
         }
       ],
       "resource": {
@@ -154,10 +157,11 @@
             ],
             "resource_domains": []
           },
+          "openai/widgetDescription": "A card the user sees: the runs side by side, deltas against the first, overlaid curves, and what differs between them.",
           "openai/widgetDomain": "https://app.usekeel.io",
           "openai/widgetPrefersBorder": false
         },
-        "description": "Keel Comparison card (ChatGPT Apps SDK widget).",
+        "description": "A card the user sees: the runs side by side, deltas against the first, overlaid curves, and what differs between them.",
         "mimeType": "text/html+skybridge",
         "name": "keel-card-compare-openai",
         "title": "Comparison card (Apps SDK)",
@@ -168,7 +172,7 @@
     {
       "contents": [
         {
-          "length": 167828,
+          "length": 192524,
           "meta": {
             "ui": {
               "csp": {
@@ -179,7 +183,7 @@
             }
           },
           "mime_type": "text/html;profile=mcp-app",
-          "sha256": "24f8c170ac02b38203e113f9a4b0daea8e09c80db999b2aab2d82b61a5f18e55"
+          "sha256": "a6253850db1072633317a29455cc0344b4ef0f063cc238038eef0f7e37c559f8"
         }
       ],
       "resource": {
@@ -195,7 +199,7 @@
             "prefersBorder": false
           }
         },
-        "description": "Keel Live strategy card (MCP Apps widget).",
+        "description": "A card the user sees: the live strategy's current state and how fresh it is.",
         "mimeType": "text/html;profile=mcp-app",
         "name": "keel-card-live",
         "title": "Live strategy card",
@@ -206,7 +210,7 @@
     {
       "contents": [
         {
-          "length": 167828,
+          "length": 192524,
           "meta": {
             "openai/widgetCSP": {
               "connect_domains": [],
@@ -216,11 +220,12 @@
               ],
               "resource_domains": []
             },
+            "openai/widgetDescription": "A card the user sees: the live strategy's current state and how fresh it is.",
             "openai/widgetDomain": "https://app.usekeel.io",
             "openai/widgetPrefersBorder": false
           },
           "mime_type": "text/html+skybridge",
-          "sha256": "24f8c170ac02b38203e113f9a4b0daea8e09c80db999b2aab2d82b61a5f18e55"
+          "sha256": "a6253850db1072633317a29455cc0344b4ef0f063cc238038eef0f7e37c559f8"
         }
       ],
       "resource": {
@@ -236,10 +241,11 @@
             ],
             "resource_domains": []
           },
+          "openai/widgetDescription": "A card the user sees: the live strategy's current state and how fresh it is.",
           "openai/widgetDomain": "https://app.usekeel.io",
           "openai/widgetPrefersBorder": false
         },
-        "description": "Keel Live strategy card (ChatGPT Apps SDK widget).",
+        "description": "A card the user sees: the live strategy's current state and how fresh it is.",
         "mimeType": "text/html+skybridge",
         "name": "keel-card-live-openai",
         "title": "Live strategy card (Apps SDK)",
@@ -250,7 +256,7 @@
     {
       "contents": [
         {
-          "length": 232770,
+          "length": 249859,
           "meta": {
             "ui": {
               "csp": {
@@ -261,7 +267,7 @@
             }
           },
           "mime_type": "text/html;profile=mcp-app",
-          "sha256": "e555639428d4be98a99709033717e832e456b640986b3e8b1bd65c2c00279340"
+          "sha256": "4f0c8dde533839cf3e495e9dae9ff7134b4a1c2345975ed5c4ca4d34fdc4acba"
         }
       ],
       "resource": {
@@ -277,7 +283,7 @@
             "prefersBorder": false
           }
         },
-        "description": "Keel Strategy card (MCP Apps widget).",
+        "description": "A card the user sees: the strategy's block structure, what changed, its latest evidence, and a link to the editor.",
         "mimeType": "text/html;profile=mcp-app",
         "name": "keel-card-strategy",
         "title": "Strategy card",
@@ -288,7 +294,7 @@
     {
       "contents": [
         {
-          "length": 232770,
+          "length": 249859,
           "meta": {
             "openai/widgetCSP": {
               "connect_domains": [],
@@ -298,11 +304,12 @@
               ],
               "resource_domains": []
             },
+            "openai/widgetDescription": "A card the user sees: the strategy's block structure, what changed, its latest evidence, and a link to the editor.",
             "openai/widgetDomain": "https://app.usekeel.io",
             "openai/widgetPrefersBorder": false
           },
           "mime_type": "text/html+skybridge",
-          "sha256": "e555639428d4be98a99709033717e832e456b640986b3e8b1bd65c2c00279340"
+          "sha256": "4f0c8dde533839cf3e495e9dae9ff7134b4a1c2345975ed5c4ca4d34fdc4acba"
         }
       ],
       "resource": {
@@ -318,10 +325,11 @@
             ],
             "resource_domains": []
           },
+          "openai/widgetDescription": "A card the user sees: the strategy's block structure, what changed, its latest evidence, and a link to the editor.",
           "openai/widgetDomain": "https://app.usekeel.io",
           "openai/widgetPrefersBorder": false
         },
-        "description": "Keel Strategy card (ChatGPT Apps SDK widget).",
+        "description": "A card the user sees: the strategy's block structure, what changed, its latest evidence, and a link to the editor.",
         "mimeType": "text/html+skybridge",
         "name": "keel-card-strategy-openai",
         "title": "Strategy card (Apps SDK)",
@@ -330,7 +338,7 @@
       "uri": "ui://keel/cards/strategy.openai.html"
     }
   ],
-  "instructions": "Keel builds crypto strategies on Hyperliquid; use it for crypto strategy, backtest or portfolio tasks. keel_account_status reports identity, quota and capabilities when a task needs them. Omitted arguments take platform defaults; a run's result names its window and declarations. When a result carries `view`, the card the host draws already shows names, ids and links — explain it rather than repeat it. One run: keel_backtest_summarize; several: keel_backtest_compare once.\n\nNew strategy: keel_components_search → keel_components_get_many → keel_strategy_compose(dry_run=true) until clean → save → keel_backtest_run; an edit to it saves its next version, not a fork.\n\nPlan limits name the user's numbers, the reset and which plans include more, not prices; a plan-limit refusal is not retryable.\n\nThis connector is for research and backtests. It cannot place orders, move funds or connect wallets; strategies that are running are managed in the Keel web app (keel_app_link).",
+  "instructions": "Keel builds strategies for Hyperliquid's crypto perps. keel_account_status reports identity, quota and capabilities when a task needs them. Omitted arguments take platform defaults; a run's result names its window and declarations. When a result carries `view`, the card the host draws already shows names, ids and links. One run: keel_backtest_summarize; several: keel_backtest_compare once.\n\nNew strategy: keel_components_search → keel_components_get_many → keel_strategy_compose(dry_run=true) until clean → save → keel_backtest_run; an edit to it saves its next version, not a fork.\n\nPlan limits name the user's numbers, the reset and which plans include more, not prices; a plan-limit refusal is not retryable.\n\nThis connector is for research and backtests. It cannot place orders, move funds or connect wallets; strategies that are running are managed in the Keel web app (keel_app_link).",
   "tool_count": 29,
   "tools": [
     {
@@ -344,7 +352,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Get Account Status"
+        "title": "Check Account and Plan"
       },
       "description": "Report who is signed in to Keel, on which plan and with how much quota left — plan usage per unit is `keel_plan_usage`, a failing connection `keel_connection_check`. It carries the account and plan, the remaining quota (backtest runs, compute seconds) with the reset instant, and what this connector can do: research and backtests; it cannot place orders, move funds or connect wallets; strategies that are running are managed in the Keel web app.",
       "inputSchema": {
@@ -364,7 +372,7 @@
         "type": "object",
         "x-fastmcp-wrap-result": true
       },
-      "title": "Get Account Status"
+      "title": "Check Account and Plan"
     },
     {
       "_meta": {
@@ -424,7 +432,7 @@
         "readOnlyHint": true,
         "title": "Compare Backtests"
       },
-      "description": "Compare 2–8 completed backtests side by side — one run alone is `keel_backtest_summarize`. One table with deltas against the first id and each run's cost profile (resizes, turnover, fees), overlaid equity curves, notes when windows, engines, carry or strategies differ, and — when the sources resolve — a declaration and step diff. It takes every id in one call; saved versions of one strategy compare the same way, and `keel_strategy_restore` makes a chosen version the latest.",
+      "description": "Compare 2–8 completed backtests side by side in one table; one run alone is `keel_backtest_summarize`. Deltas against the first id and each run's cost profile (resizes, turnover, fees), overlaid equity curves, notes when windows, engines, carry or strategies differ, and — when the sources resolve — a declaration and step diff. It takes every id in one call; saved versions of one strategy compare the same way, and `keel_strategy_restore` makes a chosen version the latest.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -780,7 +788,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Get Backtest Positions"
+        "title": "Read a Backtest's Positions"
       },
       "description": "The positions of ONE completed backtest, entry to exit — what drove its result. Default: a summary (count, win rate, P&L by asset, five best, five worst). `asset` and/or `start`/`end`: one page of positions (entry/exit time and price, side, entry value, net P&L, fees) and a `cursor`. `compare_to` pairs two runs' positions for one asset.",
       "inputSchema": {
@@ -838,7 +846,7 @@
         "type": "object",
         "x-fastmcp-wrap-result": true
       },
-      "title": "Get Backtest Positions"
+      "title": "Read a Backtest's Positions"
     },
     {
       "_meta": {
@@ -860,13 +868,13 @@
         "readOnlyHint": false,
         "title": "Run Backtest"
       },
-      "description": "Submit a NEW backtest run of a strategy — a finished run's result is `keel_backtest_summarize`, a running one's wait `keel_backtest_watch`. Runs server HEAD unless `version` pins one. Defaults: the window is the platform's default for the strategy's timeframe, to today UTC (`end_date` exclusive) — and a realistic cost model (starting capital, ~4.5 bps fees + ~4.5 bps slippage); the result names the window, any start move, and the declarations and pipeline that ran. Returns `run_id`; with `wait=true` (the default) also `summary_metrics` and the tearsheet link, or `status_url` on a polling timeout. Uses one backtest from the plan's allowance; see `keel_plan_usage`.",
+      "description": "Submit a NEW backtest run of a saved strategy's newest version unless `version` pins one — a finished run's result is `keel_backtest_summarize`, a running one's wait `keel_backtest_watch`. Defaults: the window is the platform's default for the strategy's timeframe, to today UTC (`end_date` exclusive) — and a realistic cost model (starting capital, ~4.5 bps fees + ~4.5 bps slippage); the result names the window, any start move, and the declarations and pipeline that ran. Returns `run_id`; with `wait=true` (the default) also `summary_metrics` and the tearsheet link, or `status_url` on a polling timeout. Uses one backtest from the plan's allowance; see `keel_plan_usage`.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "config": {
             "additionalProperties": false,
-            "description": "Optional cost-model settings for this run: starting capital, fee rate and slippage rate. Omitted, the platform defaults apply.",
+            "description": "This run's starting capital, fee and slippage. Omitted, saved costs and cash apply, else the defaults (without Keel's fee).",
             "properties": {
               "fees": {
                 "default": 0.00045,
@@ -942,6 +950,50 @@
           "action_url": {
             "type": "string"
           },
+          "basket": {
+            "description": "Present when the run's markets were not all tradable for the whole run (late listings or delisted markets). `tradable_at_start` of `members` were tradable at the start; `full_from` is the first bar from which every one was tradable (null when that never held), `full_share` the share of the run's bars where all were; `rerun` is a window where every market is tradable (also `window.full_basket`).",
+            "properties": {
+              "best_window": {
+                "type": "object"
+              },
+              "code": {
+                "type": "string"
+              },
+              "full_from": {
+                "type": ["string", "null"]
+              },
+              "full_share": {
+                "type": "number"
+              },
+              "line": {
+                "type": "string"
+              },
+              "max_tradable": {
+                "type": "integer"
+              },
+              "members": {
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "rerun": {
+                "properties": {
+                  "end_date": {
+                    "type": "string"
+                  },
+                  "start_date": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "tradable_at_start": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
           "blocked_action": {
             "type": "string"
           },
@@ -1359,6 +1411,9 @@
             },
             "type": "object"
           },
+          "sweep_note": {
+            "type": "string"
+          },
           "talking_points": {
             "type": "array"
           },
@@ -1384,6 +1439,9 @@
             "description": "One run: status, window, metrics and the tiles in display order.",
             "properties": {
               "at": {
+                "type": "string"
+              },
+              "carry_line": {
                 "type": "string"
               },
               "config": {
@@ -1556,6 +1614,17 @@
                     "type": "integer"
                   },
                   "timeframe": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "full_basket": {
+                "properties": {
+                  "end_date": {
+                    "type": "string"
+                  },
+                  "start_date": {
                     "type": "string"
                   }
                 },
@@ -1622,9 +1691,9 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Summarize Backtest Results"
+        "title": "Show Backtest Results"
       },
-      "description": "Show ONE completed backtest run in full — several runs together are `keel_backtest_compare`, a still-running one `keel_backtest_watch`. The card carries return, max drawdown, Sharpe, win rate, turnover, carry, the window, the equity curve and the tearsheet link. Complete only at a terminal status. `exposure` says how much of the window held positions; `start` / `end` / `capital` report part of the run as `slice`.",
+      "description": "Shows one completed backtest in full, drawn as its card; several runs together are `keel_backtest_compare`, a still-running one `keel_backtest_watch`. Return, max drawdown, Sharpe, win rate, turnover, carry, the window, the equity curve and the tearsheet link. Complete only at a terminal status. `exposure` says how much of the window held positions; `start` / `end` / `capital` report part of the run as `slice`.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1662,6 +1731,50 @@
         "properties": {
           "action_url": {
             "type": "string"
+          },
+          "basket": {
+            "description": "Present when the run's markets were not all tradable for the whole run (late listings or delisted markets). `tradable_at_start` of `members` were tradable at the start; `full_from` is the first bar from which every one was tradable (null when that never held), `full_share` the share of the run's bars where all were; `rerun` is a window where every market is tradable (also `window.full_basket`).",
+            "properties": {
+              "best_window": {
+                "type": "object"
+              },
+              "code": {
+                "type": "string"
+              },
+              "full_from": {
+                "type": ["string", "null"]
+              },
+              "full_share": {
+                "type": "number"
+              },
+              "line": {
+                "type": "string"
+              },
+              "max_tradable": {
+                "type": "integer"
+              },
+              "members": {
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "rerun": {
+                "properties": {
+                  "end_date": {
+                    "type": "string"
+                  },
+                  "start_date": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "tradable_at_start": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
           },
           "blocked_action": {
             "type": "string"
@@ -2080,6 +2193,9 @@
             },
             "type": "object"
           },
+          "sweep_note": {
+            "type": "string"
+          },
           "talking_points": {
             "type": "array"
           },
@@ -2105,6 +2221,9 @@
             "description": "One run: status, window, metrics and the tiles in display order.",
             "properties": {
               "at": {
+                "type": "string"
+              },
+              "carry_line": {
                 "type": "string"
               },
               "config": {
@@ -2282,6 +2401,17 @@
                 },
                 "type": "object"
               },
+              "full_basket": {
+                "properties": {
+                  "end_date": {
+                    "type": "string"
+                  },
+                  "start_date": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
               "policy": {
                 "type": ["string", "null"]
               },
@@ -2323,7 +2453,7 @@
         },
         "type": "object"
       },
-      "title": "Summarize Backtest Results"
+      "title": "Show Backtest Results"
     },
     {
       "_meta": {
@@ -2343,9 +2473,9 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Watch Backtest Progress"
+        "title": "Wait for a Backtest to Finish"
       },
-      "description": "Wait on a running backtest (started by `keel_backtest_run`) until it finishes or the timeout elapses — a finished run in full is `keel_backtest_summarize`. It polls to a terminal status (succeeded, failed, cancelled) and returns the latest snapshot even while the run is going (`terminal=false`: watch again). Returns the status, and when complete the final metrics and the tearsheet link `hero_url`.",
+      "description": "Wait on a running backtest until it finishes or the timeout elapses — a finished run in full is `keel_backtest_summarize`; the run is started by `keel_backtest_run`. It polls to a terminal status (succeeded, failed, cancelled) and returns the latest snapshot even while the run is going (`terminal=false`: watch again). Returns the status, and when complete the final metrics and the tearsheet link `hero_url`.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2388,6 +2518,50 @@
           "action_url": {
             "type": "string"
           },
+          "basket": {
+            "description": "Present when the run's markets were not all tradable for the whole run (late listings or delisted markets). `tradable_at_start` of `members` were tradable at the start; `full_from` is the first bar from which every one was tradable (null when that never held), `full_share` the share of the run's bars where all were; `rerun` is a window where every market is tradable (also `window.full_basket`).",
+            "properties": {
+              "best_window": {
+                "type": "object"
+              },
+              "code": {
+                "type": "string"
+              },
+              "full_from": {
+                "type": ["string", "null"]
+              },
+              "full_share": {
+                "type": "number"
+              },
+              "line": {
+                "type": "string"
+              },
+              "max_tradable": {
+                "type": "integer"
+              },
+              "members": {
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "rerun": {
+                "properties": {
+                  "end_date": {
+                    "type": "string"
+                  },
+                  "start_date": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "tradable_at_start": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
           "blocked_action": {
             "type": "string"
           },
@@ -2805,6 +2979,9 @@
             },
             "type": "object"
           },
+          "sweep_note": {
+            "type": "string"
+          },
           "talking_points": {
             "type": "array"
           },
@@ -2830,6 +3007,9 @@
             "description": "One run: status, window, metrics and the tiles in display order.",
             "properties": {
               "at": {
+                "type": "string"
+              },
+              "carry_line": {
                 "type": "string"
               },
               "config": {
@@ -3007,6 +3187,17 @@
                 },
                 "type": "object"
               },
+              "full_basket": {
+                "properties": {
+                  "end_date": {
+                    "type": "string"
+                  },
+                  "start_date": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
               "policy": {
                 "type": ["string", "null"]
               },
@@ -3048,7 +3239,7 @@
         },
         "type": "object"
       },
-      "title": "Watch Backtest Progress"
+      "title": "Wait for a Backtest to Finish"
     },
     {
       "_meta": {
@@ -3061,9 +3252,9 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Get Component"
+        "title": "Read a Strategy Component"
       },
-      "description": "Fetch the full contract for ONE known pipeline component — several at once are `keel_components_get_many`. It carries the parameter list, type signature, slot reads and writes, examples and common pitfalls: the exact names, types and slots a `ComponentRef(...)` in the DSL passed to `keel_strategy_compose` has to match. `name` is case-sensitive. Discovering components is `keel_components_search`.",
+      "description": "Reads one known pipeline component in full; several at once are `keel_components_get_many`. Its parameter list, type signature, slot reads and writes, examples and common pitfalls: the exact names, types and slots a `ComponentRef(...)` in the DSL passed to `keel_strategy_compose` has to match. `name` is case-sensitive. Discovering components is `keel_components_search`.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -3086,7 +3277,7 @@
         "type": "object",
         "x-fastmcp-wrap-result": true
       },
-      "title": "Get Component"
+      "title": "Read a Strategy Component"
     },
     {
       "_meta": {
@@ -3099,7 +3290,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Get Components"
+        "title": "Read Strategy Components"
       },
       "description": "Fetch the full contract of SEVERAL components in one call — one component alone is `keel_components_get`. Each entry carries the parameter list, type signature, slot reads and writes and examples — what a pipeline's wiring is checked against. Candidates come from `keel_components_search`. The result gives each name's contract with found / missing counts; an unknown name is reported as missing, not a failed call.",
       "inputSchema": {
@@ -3128,7 +3319,7 @@
         "type": "object",
         "x-fastmcp-wrap-result": true
       },
-      "title": "Get Components"
+      "title": "Read Strategy Components"
     },
     {
       "_meta": {
@@ -3141,9 +3332,9 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Search Components"
+        "title": "Search Strategy Components"
       },
-      "description": "Search the Keel pipeline component catalog — the chosen candidates go to `keel_components_get_many`, which verifies their types and slots. It matches `keyword` (narrows), a natural-language `query` (ranks), `category`, `input_type` / `output_type`, or pipeline position (`after` / `before`); `clock_direction` filters to one re-clocking direction (resample raw data fine → coarse, project signals coarse → fine). Domain concepts (beta hedge, regime) are components, found here. Returns compact entries (name, category, description, input/output type); one component's full contract is `keel_components_get`.",
+      "description": "Search Keel's pipeline components by keyword, question, category, type or pipeline position; the chosen candidates go to `keel_components_get_many`, which verifies their types and slots. It matches `keyword` (narrows), a natural-language `query` (ranks), `category`, `input_type` / `output_type`, or `after` / `before`; `clock_direction` filters to one re-clocking direction (resample raw data fine → coarse, project signals coarse → fine). Domain concepts (beta hedge, regime) are components, found here. Returns compact entries (name, category, description, input/output type); one component's full contract is `keel_components_get`.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -3225,7 +3416,7 @@
         "type": "object",
         "x-fastmcp-wrap-result": true
       },
-      "title": "Search Components"
+      "title": "Search Strategy Components"
     },
     {
       "_meta": {
@@ -3326,9 +3517,9 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Get Help Topic"
+        "title": "Read Keel Help"
       },
-      "description": "Fetch one Keel knowledge or DSL-reference document by topic — components are `keel_components_search`, one component's contract `keel_components_get`. With no `topic` it lists the topic names. `topic=\"skills\"` lists the agent skills (also served as MCP prompts) and `topic=\"skill:<name>\"` returns one in full; `topic=\"rule:<CODE>\"` explains a validation issue code and `rules` lists them.",
+      "description": "Reads Keel help and strategy-language reference by topic or by a question in words; components are `keel_components_search`, one in full `keel_components_get`. With no `topic` it lists the topic names. `topic=\"skills\"` lists the agent skills (also MCP prompts) and `topic=\"skill:<name>\"` returns one in full; `topic=\"rule:<CODE>\"` explains a validation issue code and `rules` lists them.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -3351,7 +3542,7 @@
         "type": "object",
         "x-fastmcp-wrap-result": true
       },
-      "title": "Get Help Topic"
+      "title": "Read Keel Help"
     },
     {
       "_meta": {
@@ -3371,9 +3562,9 @@
         "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
-        "title": "Fork Library Entry"
+        "title": "Copy a Library Strategy"
       },
-      "description": "Fork a verified Keel Library entry into the caller's org as an editable strategy — a copy of a Keel strategy or a share link is `keel_strategy_fork`. The fork is a full copy with its own history; its evidence comes from its own `keel_backtest_run`, not the entry's published metrics. A `variant_id` from `keel_library_get` selects a published preset; `ma-crossover-crypto` is the simple entry new web users start from.",
+      "description": "Copies a verified Keel Library strategy into this account as an editable strategy — a copy of a Keel strategy or a share link is `keel_strategy_fork`. The fork is a full copy with its own history; its evidence comes from its own `keel_backtest_run`, not the entry's published metrics. A `variant_id` from `keel_library_get` selects a published preset; `ma-crossover-crypto` is the simple entry new web users start from.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -3511,6 +3702,9 @@
           "ownership_status": {
             "type": ["string", "null"]
           },
+          "paper": {
+            "type": "object"
+          },
           "parent": {
             "type": "string"
           },
@@ -3644,6 +3838,10 @@
           "strategy_id": {
             "type": ["string", "null"]
           },
+          "study_ref": {
+            "description": "keel_strategy_get: the version read as a study subject, `Strategy(\"str_…@N\")`. Absent for a screen or signal.",
+            "type": "string"
+          },
           "suggested_next_action": {
             "type": "object"
           },
@@ -3713,6 +3911,9 @@
               "object": {
                 "type": "string"
               },
+              "paper_line": {
+                "type": "string"
+              },
               "parse_error": {
                 "type": "boolean"
               },
@@ -3747,7 +3948,7 @@
         },
         "type": "object"
       },
-      "title": "Fork Library Entry"
+      "title": "Copy a Library Strategy"
     },
     {
       "_meta": {
@@ -3760,7 +3961,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Get Library Entry"
+        "title": "Read a Library Strategy"
       },
       "description": "Read one Keel Library entry's verified facts before a fork — forking it is `keel_library_fork`. They are its headline metrics, backtest window, data freshness and published variants (parameter presets with their own metrics), from the library's verified run; a fork's own numbers come from its own `keel_backtest_run`.",
       "inputSchema": {
@@ -3890,6 +4091,9 @@
           "ownership_status": {
             "type": ["string", "null"]
           },
+          "paper": {
+            "type": "object"
+          },
           "parent": {
             "type": "string"
           },
@@ -4023,6 +4227,10 @@
           "strategy_id": {
             "type": ["string", "null"]
           },
+          "study_ref": {
+            "description": "keel_strategy_get: the version read as a study subject, `Strategy(\"str_…@N\")`. Absent for a screen or signal.",
+            "type": "string"
+          },
           "suggested_next_action": {
             "type": "object"
           },
@@ -4092,6 +4300,9 @@
               "object": {
                 "type": "string"
               },
+              "paper_line": {
+                "type": "string"
+              },
               "parse_error": {
                 "type": "boolean"
               },
@@ -4126,7 +4337,7 @@
         },
         "type": "object"
       },
-      "title": "Get Library Entry"
+      "title": "Read a Library Strategy"
     },
     {
       "_meta": {
@@ -4139,12 +4350,22 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "List Library Entries"
+        "title": "Browse the Strategy Library"
       },
-      "description": "List the Keel Library — the verified, backtested strategy entries published in the product; the caller's own strategies are `keel_strategy_search`. Each row carries the slug, name, category, risk band and headline metrics from the entry's verified run. One entry's full facts are `keel_library_get`; starting from one is `keel_library_fork`.",
+      "description": "Lists the Keel Library's verified strategies (the caller's own are `keel_strategy_search`), each with slug, name, category, risk band and its backtest's headline metrics. `sort: \"sharpe\"` puts the highest published Sharpe first; `limit` keeps the first N. One entry's facts are `keel_library_get`; starting from one is `keel_library_fork`.",
       "inputSchema": {
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "limit": {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sort": {
+            "enum": ["sharpe"],
+            "type": "string"
+          }
+        },
         "required": [],
         "type": "object"
       },
@@ -4159,7 +4380,7 @@
         "type": "object",
         "x-fastmcp-wrap-result": true
       },
-      "title": "List Library Entries"
+      "title": "Browse the Strategy Library"
     },
     {
       "_meta": {
@@ -4179,7 +4400,7 @@
         "idempotentHint": true,
         "openWorldHint": true,
         "readOnlyHint": true,
-        "title": "Monitor Running Strategies"
+        "title": "Read Running Strategies"
       },
       "description": "Read-only monitoring of the strategies running on the caller's account; acting on one happens in the Keel web app (`keel_app_link` returns the link). `view` picks a slice (overview, positions, equity, pnl, stats, weights, portfolio, …); with no arguments it returns the portfolio summary, and `deployment_id` narrows to one. `freshness` qualifies the data: `positions` is a live read of the caller's linked Hyperliquid account, a snapshot that can include holdings beyond one running strategy; the other views are recorded backend state.",
       "inputSchema": {
@@ -4263,7 +4484,7 @@
         "type": "object",
         "x-fastmcp-wrap-result": true
       },
-      "title": "Monitor Running Strategies"
+      "title": "Read Running Strategies"
     },
     {
       "_meta": {
@@ -4276,7 +4497,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Get Plan Usage"
+        "title": "Check Plan Limits"
       },
       "description": "Report the org's own Keel plan, its limits and which plans include more — auth, identity and visible tools are `keel_account_status`. It covers backtests and compute, the paper and live timeframe, and screens and studies where served — each with its numbers and reset instant. It changes nothing and spends no quota.",
       "inputSchema": {
@@ -4296,7 +4517,7 @@
         "type": "object",
         "x-fastmcp-wrap-result": true
       },
-      "title": "Get Plan Usage"
+      "title": "Check Plan Limits"
     },
     {
       "_meta": {
@@ -4311,7 +4532,7 @@
         "readOnlyHint": false,
         "title": "Create Public Share Link"
       },
-      "description": "Publish a strategy (`str_*`) or a backtest (`btr_*`) at a public usekeel.io/share/<id> URL. The page shows the strategy's name, description, backtest metrics, fork count, live status, market count and risk settings; `include_source` (or `permission`) decides whether viewers also see and can copy the DSL source. `expires_at` ends it later. What recipients copied cannot be taken back. Returns `share_url`, `share_id` and the applied `include_source`, `permission` and `expires_at`.",
+      "description": "Publishes a strategy or a backtest at a public usekeel.io/share/<id> page (ids `str_*`, `btr_*`). The page shows the strategy's name, description, backtest metrics, fork count, live status, market count and risk settings; `include_source` (or `permission`) decides whether viewers also see and can copy the DSL source. `expires_at` ends it later. What recipients copied cannot be taken back. Returns `share_url`, `share_id` and the applied `include_source`, `permission` and `expires_at`.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -4374,7 +4595,7 @@
         "readOnlyHint": false,
         "title": "Save Strategy"
       },
-      "description": "Save a strategy from Keel DSL source — new, or with `strategy_id` its next version; components come from `keel_components_search` and `keel_components_get_many`. `dry_run=true` validates and compiles without saving. Each save of the source adds a new version to the strategy's history and makes it the latest; nothing is deleted, and its earlier versions and their backtests stay in its history.\n\nDeclarations, then one Pipeline:\nGlobals(target_timeframe='1d')\nUniverse(mode='top_volume', top_n=30, market='perp')\nExecution(rebalance='buffered', buffer_threshold=0.2, buffer_mode='relative', rebalance_method='to_edge')\nPipeline([\n    PriceDataLoader(),\n    ROC(period=20),\n    ForecastScaler(avg_abs_target=10.0),\n    ForecastCapper(limit=20.0),\n    ForecastWeightNormalizer(target_leverage=1.0),\n], name='my_strategy')\nA forecast's sign is its direction (positive long, negative short); polarity is trend-following by default, and a mean-reversion signal is the inverted one. A `1d` bar closes at 00:00 UTC; `bar_offset` moves that close, and with it every result.\n\nUnsupported Universe symbols are dropped and named in `universe.note`; HIP-3 markets (e.g. `xyz:AAPL`) are not supported yet, coming soon.",
+      "description": "Saves a strategy from Keel DSL source, new or as its next version (`strategy_id`); components come from `keel_components_search` and `keel_components_get_many`. `dry_run=true` validates and compiles without saving. Each save of the source adds a new version to the strategy's history and makes it the latest; nothing is deleted, and its earlier versions and their backtests stay in its history.\n\nDeclarations, then one Pipeline:\nGlobals(target_timeframe='1d')\nUniverse(mode='top_volume', top_n=30, market='perp')\nExecution(rebalance='buffered', buffer_threshold=0.2, buffer_mode='relative', rebalance_method='to_edge')\nPipeline([\n    PriceDataLoader(),\n    ROC(period=20),\n    ForecastScaler(avg_abs_target=10.0),\n    ForecastCapper(limit=20.0),\n    ForecastWeightNormalizer(target_leverage=1.0),\n], name='my_strategy')\nA forecast's sign is its direction (positive long, negative short); polarity is trend-following by default, and a mean-reversion signal is the inverted one. A `1d` bar closes at 00:00 UTC; `bar_offset` moves that close, and with it every result.\n\nUnsupported Universe symbols are dropped and named in `universe.note`.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -4421,6 +4642,11 @@
             "description": "How this result displays in the chat — presentation only, no effect on what the tool does. `view`: the full card, for showing the result in full or enlarged. `receipt`: a compact one-line summary row, for the one-line or short version. Omitted: `receipt` for a dry run, `view` for a save.",
             "enum": ["receipt", "view"],
             "type": "string"
+          },
+          "refresh_universe": {
+            "default": false,
+            "description": "Resolve this strategy's Universe again on this save, from its declaration. It can change every market in it, for example to accept markets a basket dropped when it was saved.",
+            "type": "boolean"
           },
           "source": {
             "description": "The strategy as Keel DSL text: declarations plus one Pipeline of named components and their parameters, as in the example above. Keel validates it and saves it to the user's Keel account; nothing runs on the user's machine.",
@@ -4550,6 +4776,9 @@
           "ownership_status": {
             "type": ["string", "null"]
           },
+          "paper": {
+            "type": "object"
+          },
           "parent": {
             "type": "string"
           },
@@ -4683,6 +4912,10 @@
           "strategy_id": {
             "type": ["string", "null"]
           },
+          "study_ref": {
+            "description": "keel_strategy_get: the version read as a study subject, `Strategy(\"str_…@N\")`. Absent for a screen or signal.",
+            "type": "string"
+          },
           "suggested_next_action": {
             "type": "object"
           },
@@ -4752,6 +4985,9 @@
               "object": {
                 "type": "string"
               },
+              "paper_line": {
+                "type": "string"
+              },
               "parse_error": {
                 "type": "boolean"
               },
@@ -4806,9 +5042,9 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Diff Strategy Versions"
+        "title": "Compare Strategy Versions"
       },
-      "description": "What changed between two strategies or two versions of one (versions: `keel_strategy_history`; several runs' results: `keel_backtest_compare`). Reports added, removed and modified steps, parameter and declaration changes (`ROC.period 20→42`) and reordering, drawn as a diff card. With `strategy_id` the refs are versions; without it each is DSL source, so two strategies diff by their sources (from `keel_strategy_get`).",
+      "description": "What changed between two strategies or two versions of one (versions: `keel_strategy_history`; several runs' results: `keel_backtest_compare`). It reports added, removed and modified steps, parameter and declaration changes (`ROC.period 20→42`) and reordering, drawn as a diff card. With `strategy_id` the refs are versions; without it each is DSL source, so two strategies diff by their sources (from `keel_strategy_get`).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -4944,6 +5180,9 @@
           "ownership_status": {
             "type": ["string", "null"]
           },
+          "paper": {
+            "type": "object"
+          },
           "parent": {
             "type": "string"
           },
@@ -5077,6 +5316,10 @@
           "strategy_id": {
             "type": ["string", "null"]
           },
+          "study_ref": {
+            "description": "keel_strategy_get: the version read as a study subject, `Strategy(\"str_…@N\")`. Absent for a screen or signal.",
+            "type": "string"
+          },
           "suggested_next_action": {
             "type": "object"
           },
@@ -5146,6 +5389,9 @@
               "object": {
                 "type": "string"
               },
+              "paper_line": {
+                "type": "string"
+              },
               "parse_error": {
                 "type": "boolean"
               },
@@ -5180,7 +5426,7 @@
         },
         "type": "object"
       },
-      "title": "Diff Strategy Versions"
+      "title": "Compare Strategy Versions"
     },
     {
       "_meta": {
@@ -5200,9 +5446,9 @@
         "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
-        "title": "Fork Strategy"
+        "title": "Copy a Strategy"
       },
-      "description": "Copy a strategy into the caller's org as a separate strategy with its own history; the original's source and versions are unchanged (saving a new version of a strategy is `keel_strategy_compose`). The copy starts with one version and no backtests; the original keeps its versions and their backtests. `source` is a strategy id (`str_*`) or the id in a `usekeel.io/share/<id>` URL showing its source, any organisation's; forking one adds to its public fork count. Sharing is `keel_share_create`.",
+      "description": "Copy a strategy into this account as a separate strategy with its own history; the original's source and versions are unchanged (saving a new version of a strategy is `keel_strategy_compose`). The copy starts with one version and no backtests; the original keeps its versions and their backtests. `source` is a strategy id (`str_*`) or the id in a `usekeel.io/share/<id>` URL showing its source, any organisation's; forking one adds to its public fork count. Sharing is `keel_share_create`.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -5218,8 +5464,8 @@
             "type": "string"
           },
           "narrow_to_plan": {
-            "default": false,
-            "description": "Keep the highest-volume coins the plan covers when the screen resolves to more, and run, save or copy that version; a coin-limit refusal or a compose finding names it. False narrows nothing.",
+            "default": true,
+            "description": "A screen that resolves to more coins than the plan covers is copied with the highest-volume coins the plan covers, and the result's `plan_narrowed_notice` says what was kept. False refuses that copy and copies nothing.",
             "type": "boolean"
           },
           "present": {
@@ -5351,6 +5597,9 @@
           "ownership_status": {
             "type": ["string", "null"]
           },
+          "paper": {
+            "type": "object"
+          },
           "parent": {
             "type": "string"
           },
@@ -5484,6 +5733,10 @@
           "strategy_id": {
             "type": ["string", "null"]
           },
+          "study_ref": {
+            "description": "keel_strategy_get: the version read as a study subject, `Strategy(\"str_…@N\")`. Absent for a screen or signal.",
+            "type": "string"
+          },
           "suggested_next_action": {
             "type": "object"
           },
@@ -5553,6 +5806,9 @@
               "object": {
                 "type": "string"
               },
+              "paper_line": {
+                "type": "string"
+              },
               "parse_error": {
                 "type": "boolean"
               },
@@ -5587,7 +5843,7 @@
         },
         "type": "object"
       },
-      "title": "Fork Strategy"
+      "title": "Copy a Strategy"
     },
     {
       "_meta": {
@@ -5607,7 +5863,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Get Strategy"
+        "title": "Show a Strategy"
       },
       "description": "Render a saved strategy as its structure card — a version's commit id alone is `keel_strategy_history`, with no card. `version` (HEAD, tag, sequence number or commit id) selects the version the card's structure, evidence and Code tab describe and `include_source=true` returns (a non-HEAD read names HEAD apart, as `head_summary`); `include_versions=true` lists recent versions; `recent_runs` lists its newest runs (up to 5) by the `run_id` `keel_backtest_summarize`, `keel_backtest_compare` and `keel_share_create` take. Changing it is `keel_strategy_compose`.",
       "inputSchema": {
@@ -5757,6 +6013,9 @@
           "ownership_status": {
             "type": ["string", "null"]
           },
+          "paper": {
+            "type": "object"
+          },
           "parent": {
             "type": "string"
           },
@@ -5890,6 +6149,10 @@
           "strategy_id": {
             "type": ["string", "null"]
           },
+          "study_ref": {
+            "description": "keel_strategy_get: the version read as a study subject, `Strategy(\"str_…@N\")`. Absent for a screen or signal.",
+            "type": "string"
+          },
           "suggested_next_action": {
             "type": "object"
           },
@@ -5959,6 +6222,9 @@
               "object": {
                 "type": "string"
               },
+              "paper_line": {
+                "type": "string"
+              },
               "parse_error": {
                 "type": "boolean"
               },
@@ -5993,7 +6259,7 @@
         },
         "type": "object"
       },
-      "title": "Get Strategy"
+      "title": "Show a Strategy"
     },
     {
       "_meta": {
@@ -6006,9 +6272,9 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Get Strategy History"
+        "title": "List Strategy Versions"
       },
-      "description": "Show a strategy's commit history — each version's commit id, the ref `keel_backtest_run` pins and `keel_strategy_diff` compares. Each entry carries the sequence number, commit id, parent, message, timestamp and tags, newest first; `limit` defaults to 50 (server maximum 200). One commit's source is `keel_strategy_get` with `version` and `include_source=true`.",
+      "description": "Lists a strategy's versions, newest first; a commit id is the ref `keel_backtest_run` pins and `keel_strategy_diff` compares. Each has its sequence number, commit id, parent, message, timestamp and tags; `limit` defaults to 50 (server maximum 200). One commit's source is `keel_strategy_get` with `version` and `include_source=true`.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -6038,7 +6304,7 @@
         "type": "object",
         "x-fastmcp-wrap-result": true
       },
-      "title": "Get Strategy History"
+      "title": "List Strategy Versions"
     },
     {
       "_meta": {
@@ -6140,7 +6406,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Get Strategy Readiness"
+        "title": "Check What a Strategy Still Needs"
       },
       "description": "Report what evidence a saved strategy has and still lacks — a brief, a baseline backtest, named failure modes — and the one next step; a backtest is `keel_backtest_run`. Returns `next_recommended_action`, `missing_evidence`, a `projection` (stage, latest run id and metrics), and `projection_available` with `unavailable_reason` when the strategy is not visible to the caller.",
       "inputSchema": {
@@ -6165,7 +6431,7 @@
         "type": "object",
         "x-fastmcp-wrap-result": true
       },
-      "title": "Get Strategy Readiness"
+      "title": "Check What a Strategy Still Needs"
     },
     {
       "_meta": {
@@ -6178,7 +6444,7 @@
         "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
-        "title": "Restore Strategy Version"
+        "title": "Restore an Earlier Version"
       },
       "description": "Add a new version of a strategy equal to an earlier one — a restore; the history is `keel_strategy_history`, the current strategy `keel_strategy_get`. `ref` is a sequence number, tag or commit id; that version's source becomes the next, latest version, labelled \"Restored from vN\" unless `message` names it. The history is kept and nothing is deleted.",
       "inputSchema": {
@@ -6322,6 +6588,9 @@
           "ownership_status": {
             "type": ["string", "null"]
           },
+          "paper": {
+            "type": "object"
+          },
           "parent": {
             "type": "string"
           },
@@ -6455,6 +6724,10 @@
           "strategy_id": {
             "type": ["string", "null"]
           },
+          "study_ref": {
+            "description": "keel_strategy_get: the version read as a study subject, `Strategy(\"str_…@N\")`. Absent for a screen or signal.",
+            "type": "string"
+          },
           "suggested_next_action": {
             "type": "object"
           },
@@ -6524,6 +6797,9 @@
               "object": {
                 "type": "string"
               },
+              "paper_line": {
+                "type": "string"
+              },
               "parse_error": {
                 "type": "boolean"
               },
@@ -6558,7 +6834,7 @@
         },
         "type": "object"
       },
-      "title": "Restore Strategy Version"
+      "title": "Restore an Earlier Version"
     },
     {
       "_meta": {
@@ -6573,7 +6849,7 @@
         "readOnlyHint": true,
         "title": "Search Strategies"
       },
-      "description": "Lists the org's strategies, the entry point for an existing one before `keel_strategy_get`. It matches `query` (name substring) and pages with `limit` and `cursor` (the prior result's `next_cursor`; none on the last page). Each result carries id, name and last-updated time. Library entries are `keel_library_list`; components are `keel_components_search`.",
+      "description": "Lists this account's strategies, the entry point for an existing one before `keel_strategy_get`. It matches `query` (name substring) and pages with `limit` and `cursor` (the prior result's `next_cursor`; none on the last page). Each result carries id, name and last-updated time. Library entries are `keel_library_list`; components are `keel_components_search`.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

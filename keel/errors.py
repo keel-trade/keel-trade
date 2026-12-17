@@ -14,6 +14,9 @@ Exit codes:
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from keel import limit_copy as _lc
@@ -60,6 +63,15 @@ class KeelError(Exception):
         #: sent. Rides the envelope as ``detail`` so an agent branches on
         #: ``detail.code`` — the code never belongs in the human ``message``.
         self.detail: dict | None = None
+        #: The refusal's cause (:data:`REFUSAL_CAUSES`) where the code that
+        #: builds it knows it; ``None`` derives it (:func:`refusal_cause`).
+        #: Served only with level 1 on (:func:`refusal_shape`).
+        self.cause: str | None = None
+        #: The call that would work, ``{"tool", "args"[, "reason", "after"]}``,
+        #: where the builder knows one that ``suggested_next_action`` does not
+        #: carry. Served as ``next_call``, level 1 on, and only for a tool the
+        #: surface lists.
+        self.next_call: dict | None = None
 
     def to_dict(self) -> dict:
         """Legacy CLI error shape — kept for any caller that still reads it.
@@ -80,9 +92,16 @@ class KeelError(Exception):
         return d
 
     def to_envelope(self) -> dict:
+        """The envelope every surface serves: :meth:`envelope_fields`, plus,
+        with level 1 on, the one refusal shape (:func:`refusal_shape`).
+        Level 1 off, it is exactly :meth:`envelope_fields`."""
+        return refusal_shape(self.envelope_fields(), cause=self.cause, next_call=self.next_call)
+
+    def envelope_fields(self) -> dict:
         """Spec §13.5 5-field error envelope. Used by both CLI and MCP
         adapters so agents get the same structured shape regardless of
-        access channel.
+        access channel. A subclass adds its own fields here, not in
+        :meth:`to_envelope`, so the refusal shape reads them.
 
         Fields:
           code                  — stable identifier
@@ -1069,10 +1088,26 @@ def _label_for_unit(unit: str) -> str:
     """Label for a unit the SERVER did not label (a keel-api older than the
     quota contract). Mechanical: the authority is
     ``platform_auth.quota.UNIT_LABELS``, served on the wire; plan-limit copy
-    reads :data:`LIMIT_UNITS` first (``_unit_label``)."""
+    reads :data:`LIMIT_UNITS` first (``_unit_label``).
+
+    One exception, level 1 only (fix round 2, item 43, W15): ``live_strategies_max`` read "live strategies max", a
+    slot of anything, and Sonnet hedged on it twice; with level 1 on it reads :func:`_live_slot_label`. Off, today's.
+    """
     if unit.startswith("feature:"):
         return unit[len("feature:") :].replace("_", " ")
+    if unit == "live_strategies_max":
+        from keel.tools.outcomes._toolsets import level1_on
+
+        if level1_on():
+            return _live_slot_label()
     return unit.replace("_", " ")
+
+
+def _live_slot_label() -> str:
+    """What a live slot holds: a strategy on real capital, and where one is started when this surface cannot start
+    one (``keel_live_deploy`` not listed here, the case on every surface but a local server with ``live-write``)."""
+    where = "" if tool_on_surface("keel_live_deploy") else ", started in the Keel web app"
+    return f"live strategies (real capital{where})"
 
 
 def quota_reset_instant(served):
@@ -1923,30 +1958,57 @@ def quota_wall_lines(info: dict, *, free_way: str | None = None) -> list[str]:
     return [assert_plan_copy(line) for line in lines]
 
 
-#: The agent's instruction at a wall on the pre-v3 fallback (doc 07 §4, D-14
-#: rule 5): what not to do, and what to tell the user. Never a pitch.
-_WAIT_FOR: dict[str, str] = {
-    CONSUMABLE: "don't retry before the reset",
-    CAP: "don't retry before a slot frees",
-    FEATURE: "retrying doesn't change it",
-    FLOOR: "resubmitting it unchanged returns the same refusal",
-    SETTING: "resubmitting it unchanged returns the same refusal",
+#: The head of a wall's suggestion per kind (doc 07 §4, D-14 rule 5), before what the message carries for the person.
+#: Round 7 W2 (QD-103 sweep 2): a fact the agent decides from, never a direction ("don't retry before the reset"
+#: read as one): when the allowance comes back and what a call before then meets. A meter's head names the reset
+#: date and what is left when the wall carries them (:func:`_wall_head`). Never a pitch.
+_WALL_HEAD: dict[str, str] = {
+    CONSUMABLE: "Plan limit; a call before the allowance resets is refused the same way.",
+    CAP: "Plan limit; a call before a slot frees is refused the same way.",
+    FEATURE: "Plan limit; on this plan the same call is refused the same way.",
+    FLOOR: "Plan limit; resubmitting it unchanged returns the same refusal.",
+    SETTING: "Plan limit; resubmitting it unchanged returns the same refusal.",
 }
 
 
-#: A row suggestion's opening ("Plan limit." or the meter's "Plan limit; don't retry before the reset."), replaced
-#: by the kind's own wait clause.
-_ROW_SUGGESTION_HEAD_RE = re.compile(r"^Plan limit(?:\.|; don't retry before the reset\.)\s*")
+def _wall_head(info: dict, kind: str) -> str:
+    """The suggestion's first sentence at a wall of ``kind`` (every one opens "Plan limit;", the shape the research
+    text keys on: ``_research_commands.PLAN_LIMIT_EXPECTED``). A meter with a served reset instant says the date and,
+    unless its unit's count is never worded (compute, R7), what is left of the period's allowance: "Plan limit; the
+    allowance resets Dec 5 and 0 of 50 are left until then; a call before the reset is refused the same way." Without
+    the instant it claims no date."""
+    if kind != CONSUMABLE:
+        return _WALL_HEAD[kind]
+    when = quota_reset_instant(info)
+    if when is None:
+        return _WALL_HEAD[kind]
+    head = f"Plan limit; the allowance resets {format_reset_date(when)}"
+    limit, used = info.get("limit"), info.get("used")
+    unit = str(info.get("unit") or "")
+    if (
+        _is_count(limit)
+        and _is_count(used)
+        and not _lc.is_silent(unit)
+        and not unit.endswith("_seconds")
+    ):
+        head += f" and {max(limit - used, 0):,} of {limit:,} are left until then"
+    return f"{head}; a call before the reset is refused the same way."
+
+
+#: A row suggestion's opening ("Plan limit." or the meter's "Plan limit; a call before the reset is refused the same
+#: way."), replaced by the kind's own head (:func:`_wall_head`).
+_ROW_SUGGESTION_HEAD_RE = re.compile(
+    r"^Plan limit(?:\.|; a call before the reset is refused the same way\.)\s*"
+)
 
 #: The plans half of a row's suggestion, dropped where no plan includes more.
 _NO_PLANS_HALF_RE = re.compile(r" and which plans (?:include more|run faster|include this)")
 
 
 def quota_suggestion(info: dict) -> str:
-    """The agent's instruction at a wall: the v3 row's suggestion
-    (``keel.limit_copy.render_suggestion``, the server's own words) for a unit
-    with a row, so a cap says to ask before stopping anything and the coin cap
-    says never to split the screen; the pre-v3 sentence otherwise."""
+    """The suggestion at a wall: the v3 row's (``keel.limit_copy.render_suggestion``, the server's own words) for
+    a unit with a row, so a cap says what stopping one of the person's ends and the coin cap that a split screen
+    goes around the plan; the pre-v3 sentence otherwise. Facts, never a direction to tell or ask (QD-103)."""
     unit = str(info.get("unit") or "")
     limit = info.get("limit")
     every_coin_cap = unit == _lc.COINS_UNIT and _lc.is_every_coin(limit)
@@ -1954,24 +2016,24 @@ def quota_suggestion(info: dict) -> str:
         if limit_kind(info) == FEATURE and _lc.kind_of_row(unit) != FEATURE:
             limit = 0  # a cap the plan does not grant at all reads as a feature's (R30)
         said = _lc.render_suggestion(unit, limit=limit if _is_count(limit) else None)
-        # One instruction shape on every kind (doc 07 §4; PT2 W1: a cap never "resets"): what not to do for THIS
-        # kind first, then the row's own words (the cap's ask-first, the coin cap's never-split).
+        # One shape on every kind (doc 07 §4; PT2 W1: a cap never "resets"): what a call meets for THIS kind first,
+        # then the row's own words (what a cap's stop ends, the coin cap's split).
         body = _ROW_SUGGESTION_HEAD_RE.sub("", said, count=1)
-        said = f"Plan limit; {_WAIT_FOR[limit_kind(info)]}. {body}"
+        said = f"{_wall_head(info, limit_kind(info))} {body}"
         if not more_plan_names(info):
             # The top plan (or a server that named none): no plan to name, so the instruction asks for none
             # (spec 02 S12: "names no plan").
             said = _NO_PLANS_HALF_RE.sub("", said)
         return assert_plan_copy(said)
     kind = limit_kind(info)
-    tell = "the floor" if kind == FLOOR else "the numbers"
+    tell = "the floor" if kind == FLOOR else "the person's numbers"
     if kind == FEATURE:
         tell = "what this plan includes"
-    tail = f"Tell the user {tell}"
+    tail = f"The message carries {tell}"
     if more_plan_names(info):
         verb = {FLOOR: "run faster", FEATURE: "include it"}.get(kind, "include more")
         tail += f" and which plans {verb}"
-    return assert_plan_copy(f"Plan limit; {_WAIT_FOR[kind]}. {tail}.")
+    return assert_plan_copy(f"{_wall_head(info, kind)} {tail}.")
 
 
 def render_quota_sentence(block: dict) -> str | None:
@@ -2131,14 +2193,32 @@ def floor_headline(info: dict) -> str:
     )
 
 
+#: Q-10631: where a version at the floor runs, by the side the floor applies to (``info["applies"]``).
+_FLOOR_RUNS_WHERE = {"paper": "on paper", "live": "live"}
+
+
 def floor_change_line(info: dict, *, card: bool = False) -> str:
-    """What to change: the DSL field for the agent (the handoff's ``message``
-    and talking points), plain words on the card's ``limit_view.reset``
-    (which draws no code)."""
+    """What runs instead, as a fact: the DSL field for the agent (the handoff's ``message`` and talking points),
+    plain words on the card's ``limit_view.note`` (which draws no code).
+
+    Q-10631 (L4-02 Opus, BASELINE-SUMMARY product defect 1): the line was "Change `target_timeframe` to 1d to deploy
+    it; the backtest stays as it is", which read as if the 4h backtest described the daily version. A slower clock
+    is a different strategy, so the line says so; the server's row (``platform_auth.limit_copy``) is the same."""
+    floor = info["floor"]
     if card:
-        return f"Change the strategy's timeframe to {info['floor']} to deploy it."
+        return (
+            f"A {floor} version runs here. It trades a different clock, so it has its own backtest."
+        )
+    where = _FLOOR_RUNS_WHERE.get(str(info.get("applies")), "on paper and live")
+    requested = info.get("requested")
+    this = (
+        f"this {requested} backtest"
+        if isinstance(requested, str) and requested
+        else "this backtest"
+    )
     return (
-        f"Change `target_timeframe` to {info['floor']} to deploy it; the backtest stays as it is."
+        f"A version with `target_timeframe` {floor} runs {where} here. It trades a different clock, so "
+        f"{this} does not describe it; its own backtest does."
     )
 
 
@@ -2147,7 +2227,8 @@ def floor_wall_lines(info: dict, *, card: bool = False) -> list[str]:
     ``render_limit(paper_clock_floor | paper_live_clock_floor, "at")``)::
 
         Paper on Free runs daily; this strategy is 4h.
-        Change `target_timeframe` to 1d to deploy it; the backtest stays as it is.
+        A version with `target_timeframe` 1d runs on paper here. It trades a different clock, so this 4h backtest
+        does not describe it; its own backtest does.
         Trader, Quant and Pro run faster. Plans are changed in the Keel web app.
 
     ``card`` renders the change line in the card's plain words.
@@ -2245,12 +2326,13 @@ RESEARCH_SIZE_UNITS = frozenset({"research_backtests_max"})
 
 def research_size_suggestion(info: dict) -> str:
     """A size wall's what-was-expected: the map-size wall read "Plan limit; don't retry before a slot frees", but no
-    slot frees; the run is larger than the plan allows, and a smaller one runs now."""
-    tail = "Tell the user the numbers"
+    slot frees; the run is larger than the plan allows, and a smaller one runs now. Round 7 W2 (QD-103): said as a
+    fact ("narrow an axis, then plan again" was a direction)."""
+    tail = "The message carries the person's numbers"
     if more_plan_names(info):
         tail += " and which plans include more"
     return assert_plan_copy(
-        f"Plan limit; this run is larger than the plan allows: narrow an axis, then plan again. {tail}."
+        f"Plan limit; this run is larger than the plan allows, and a plan with a narrower axis fits it. {tail}."
     )
 
 
@@ -2281,8 +2363,8 @@ def _research_refusal(payload: dict) -> "EntitlementError | None":
         return None
     err = EntitlementError(
         words.strip(),
-        # D-14 rule 5 (ENGINE relay, D-350): a research wall carries the mature tools' instruction ("Plan limit;
-        # don't retry before the reset. Tell the user the numbers …"), from the same quota_suggestion over the unit.
+        # D-14 rule 5 (ENGINE relay, D-350): a research wall carries the mature tools' suggestion ("Plan limit; the
+        # allowance resets Dec 3 …"), from the same quota_suggestion over the unit.
         suggestion=RESEARCH_REFUSAL_EXPECTED
         if own
         else research_size_suggestion(detail)
@@ -2291,7 +2373,11 @@ def _research_refusal(payload: dict) -> "EntitlementError | None":
     )
     if own:
         err.error_code = code
-    err.detail = {k: v for k, v in detail.items() if k != "message"}
+    err.detail = {k: v for k, v in detail.items() if k not in ("message", "higher_plans")}
+    if "higher_plans" in detail:
+        # Round 7 W2 (e): the studies wall now serves the plans that include more; the other plans ride as NAMES
+        # only, as every other wall's detail carries them (``plan_limit_detail``, founder Q1)
+        err.detail["more_plans"] = more_plan_names(detail)
     err.recovery_tool = None
     err.recovery_tool_args = None
     return err
@@ -2379,8 +2465,8 @@ def _translate_403(body: str) -> "EntitlementError":
             detail_text or "Your account is not set up yet. Complete onboarding to continue.",
             error_code="not_provisioned",
             suggestion=(
-                f"The account has no organization yet. Direct the user to finish "
-                f"onboarding at {onboarding_url}; re-authenticating will not help."
+                f"The account is not set up yet: onboarding at {onboarding_url} sets it "
+                "up, and re-authenticating will not help."
             ),
             docs_url=onboarding_url,
             input={"code": code, "onboarding_url": onboarding_url},
@@ -2394,7 +2480,7 @@ def _translate_403(body: str) -> "EntitlementError":
             error_code="account_deactivated",
             suggestion=(
                 "This account is deactivated. Re-authenticating cannot change it; "
-                "the user should contact support."
+                "Keel support (support@usekeel.io) handles a deactivated account."
             ),
             input={"code": code},
         )
@@ -2446,12 +2532,29 @@ def _translate_403(body: str) -> "EntitlementError":
     if not _local_tools_registered():
         # Hosted / listed: no live-write tool and no `keel_auth_login` is
         # registered here, so the refusal names neither (spec 05 §4 item 7).
+        suggestion = (
+            "The server refused this call for this account; `keel_account_status` "
+            "reports the session and its plan limits."
+        )
+        denied = next(
+            (r.rsplit(":", 1)[-1] for r in reasons if r.startswith("credential:scope_denied:")),
+            None,
+        )
+        if denied and not screen_refusal:
+            # Q-8373: keel-api's sentence for a missing scope sends the caller
+            # to `keel auth login`, which no host has. A connection that lacks
+            # an action gets the current set by reconnecting; if the refusal
+            # stands after that, a hosted tool calls a route the connector may
+            # not (the Q-8373 class), which is Keel's to fix.
+            detail_text = f"This connection's permissions do not include {denied}."
+            suggestion = (
+                "Reconnecting the Keel connector in the client gives it the current "
+                "permissions. If the same refusal returns after that, the fault is "
+                "Keel's: report it with `keel_feedback`."
+            )
         err = EntitlementError(
             detail_text or "403 Forbidden — the server refused this call for this account.",
-            suggestion=(
-                "The server refused this call for this account; `keel_account_status` "
-                "reports the session and its plan limits."
-            ),
+            suggestion=suggestion,
         )
         err.recovery_tool = None
         err.recovery_tool_args = None
@@ -2459,6 +2562,45 @@ def _translate_403(body: str) -> "EntitlementError":
         err.detail = coded
         if screen_refusal:
             err.error_code = machine
+        return err
+
+    # I-2 (round 3c, 3C-39's other half; level 1 only): a CLI or local credential with no `account.read` (an API
+    # key made without the account scope) was told to re-login with live scope, which an API key cannot do and which
+    # is not what it needs. It hears what it lacks and where paper books are read; its next call is the monitor.
+    if not screen_refusal and "credential:scope_denied:account.read" in reasons and _shape_served():
+        err = EntitlementError(
+            "This credential has no account scope (account.read), so it cannot read accounts. Paper books are read "
+            "with `keel live monitor` (`keel_live_monitor`).",
+            suggestion=(
+                "Read paper books with `keel_live_monitor`; reading accounts needs a key made with the account scope."
+            ),
+        )
+        err.recovery_tool = "keel_live_monitor"
+        err.recovery_tool_args = {}
+        err.server_reasons = reasons
+        err.detail = coded
+        return err
+
+    # I-1 (round 3d, 3D-14's other half; level 1 only): a 403 that names no missing scope (an owner check, a
+    # refusal across accounts, a switch that is off) was told to re-login with live scope, which fixes none of them.
+    # It now says the server's own sentence and where the session's limits are read, with no login as its next call.
+    # A refusal that names a scope (`credential:scope_denied:*`) and every caller level 1 is off for read as before.
+    if (
+        not screen_refusal
+        and not any(r.startswith("credential:scope_denied:") for r in reasons)
+        and _shape_served()
+    ):
+        err = EntitlementError(
+            detail_text or "403 Forbidden: the server refused this call for this account.",
+            suggestion=(
+                "Nothing in this session's login would change this answer; `keel_account_status` reports the "
+                "session and its plan limits."
+            ),
+        )
+        err.recovery_tool = None
+        err.recovery_tool_args = None
+        err.server_reasons = reasons
+        err.detail = coded
         return err
 
     # Not a plan limit → the scope-missing default shape.
@@ -2486,3 +2628,530 @@ def _translate_403(body: str) -> "EntitlementError":
         err.recovery_tool_args = None
         err.suggestion = None
     return err
+
+
+# ─── One refusal shape (quant-direction-and-plans spec 01 §3.3, T15; lane D2) ─
+#
+# Every refusal an agent surface serves (the CLI, the local server, the hosted
+# connector) carries, BESIDE everything it carries today, four fields:
+#
+#   cause      one value of REFUSAL_CAUSES: one cause per value, so an agent
+#              branches on it instead of on today's codes, of which one
+#              (`handoff_required`, `insufficient_entitlements`) means several
+#              causes and many mean one;
+#   refused    what was refused: the tool, and where known the inputs, the
+#              plan unit or the blocked action;
+#   allowed    what the account's plan does allow for the same question, only
+#              where the service said it (its own plan's numbers, floor, reset
+#              and remedy; never another plan's number, never a link: D-12);
+#   next_call  the call that would work, ``{tool, args[, reason, after,
+#              fill]}``, only for a tool THIS surface lists, else null.
+#
+# Additive: `code`, `message`, `what_was_expected`, `example`,
+# `suggested_next_action`, `detail`, `exit_code`, `retryable`, the handoff's
+# fields, the words and the error bit are what they were. The fields are served
+# only while level 1 is on for the caller (build plan §2 rule 5: a new field is
+# served only when asked for); off, an envelope is byte for byte today's.
+#
+# `next_call`, not `next`: a successful answer's `next` is a one-line string in
+# the output schemas (`_output_schemas._BASE_PROPS`) and an error envelope rides
+# in the same structuredContent, so an object there would break the schema.
+
+#: Every cause, with what it means. One cause per value. A value without a
+#: producer is refused by tests/test_refusal_shape.py.
+REFUSAL_CAUSES: dict[str, str] = {
+    "plan_limit": "A metered allowance of the plan is used up until it resets.",
+    "slot_limit": "Every slot of a count the plan caps is in use; one frees when the person stops or removes one.",
+    "clock_limit": "The clock asked for is faster than the plan's floor.",
+    "size_limit": "The request is larger than the plan allows in one call; a smaller one runs now.",
+    "locked_part": "The plan does not include this part.",
+    "not_found": "What the call names does not exist, is no longer there, or is not this account's.",
+    "not_supported_yet": "This Keel service, or this account, does not support this tool or input yet.",
+    "not_on_surface": "This surface does not serve this tool or this thing; another surface does.",
+    "invalid_input": "The call's inputs are wrong, or the platform's rules refuse what they ask for.",
+    "conflict": "The thing changed after it was read, or its state refuses this action now.",
+    "auth_required": "The session, or its permissions, do not cover this call.",
+    "user_step": "A step only the person can take, outside this call.",
+    "rate_limited": "Too many calls in a short time.",
+    "service_error": "Keel failed, or could not confirm the call; it did not complete as asked.",
+}
+
+#: The four fields the shape adds, in the order they are served.
+REFUSAL_FIELDS: tuple[str, ...] = ("cause", "refused", "allowed", "next_call")
+
+#: A plan limit's kind (:func:`limit_kind`) to its cause.
+_CAUSE_BY_LIMIT_KIND: dict[str, str] = {
+    CONSUMABLE: "plan_limit",
+    CAP: "slot_limit",
+    FLOOR: "clock_limit",
+    SETTING: "size_limit",
+    FEATURE: "locked_part",
+}
+
+#: A refusal's ``detail.reason`` where one code serves several causes (lane D1's level 1 refusals).
+_CAUSE_BY_REASON: dict[str, str] = {
+    "level1_off": "not_supported_yet",
+    "level1_input_unsupported": "not_supported_yet",
+    "level1_not_applied": "service_error",
+}
+
+#: Codes whose cause the families below would get wrong, or that are worth saying by name. Every other code takes
+#: a family rule, then its exit code. Plan limits are read from their served facts first (:func:`_plan_info`).
+CAUSE_BY_CODE: dict[str, str] = {
+    # Plan limits named by their own code, when no unit was served.
+    "quota_exhausted": "plan_limit",
+    "budget_exhausted": "plan_limit",
+    "SERVING_EXCEEDS_PLAN_BURST_DEADLINE": "plan_limit",
+    "SERVING_VENUE_BUDGET_RUNWAY_BELOW_FLOOR": "plan_limit",
+    "quota_cap_reached": "slot_limit",
+    "cap_exceeded": "slot_limit",
+    "LIVE_SHARE_ACTIVE_LINK_LIMIT": "slot_limit",
+    "PAPER_SHARE_ACTIVE_LINK_LIMIT": "slot_limit",
+    "SHARE_LINK_LIMIT": "slot_limit",
+    "plan_feature_unavailable": "locked_part",
+    "SERVING_CLOCK_BELOW_PLAN_FLOOR": "clock_limit",
+    "SCREENER_REFRESH_BELOW_FLOOR": "clock_limit",
+    "SCREEN_COINS_OVER_PLAN": "size_limit",
+    # Not there.
+    "not_found": "not_found",
+    "gone": "not_found",
+    "unknown_cell": "not_found",
+    "unknown_library_entry": "not_found",
+    "unknown_variant": "not_found",
+    "LIVE_SHARE_REVOKED": "not_found",
+    # Not yet, on this service or for this account.
+    "RESEARCH_PAUSED": "not_supported_yet",
+    "paper_not_enabled": "not_supported_yet",
+    "not_implemented": "not_supported_yet",
+    "LIVE_SHARE_CAPABILITY_DISABLED": "not_supported_yet",
+    "LIVE_SHARE_CREATION_DISABLED": "not_supported_yet",
+    "LIVE_SHARE_PERFORMANCE_PUBLISHER_DISABLED": "not_supported_yet",
+    "LIVE_SHARE_ROLLOUT_DENIED": "not_supported_yet",
+    "org_create_disabled": "not_supported_yet",
+    # Served by another surface.
+    "tool_not_found": "not_on_surface",
+    "local_file_not_supported": "not_on_surface",
+    "open_not_available_hosted": "not_on_surface",
+    "paper_run_not_listed": "not_on_surface",
+    "share_id_not_openable_here": "not_on_surface",
+    "anon_no_app_link": "not_on_surface",
+    "operator_only": "not_on_surface",
+    # Wrong input.
+    "usage_error": "invalid_input",
+    "validation_failed": "invalid_input",
+    # Changed, or a state that refuses the action.
+    "conflict": "conflict",
+    "sync_conflict": "conflict",
+    "local_ahead": "conflict",
+    "HEAD_MOVED": "conflict",
+    "PARENT_VERSION_NOT_HEAD": "conflict",
+    "BACKTEST_ALREADY_TERMINAL": "conflict",
+    "LIVE_SHARE_REVISION_CONFLICT": "conflict",
+    "paper_run_state_conflict": "conflict",
+    "paper_run_up_to_date": "conflict",
+    "deployment_stopped": "conflict",
+    "deployment_closing": "conflict",
+    "close_in_flight": "conflict",
+    # The session or its permissions.
+    "auth_failed": "auth_required",
+    "scope_required": "auth_required",
+    "insufficient_scope": "auth_required",
+    "scope_not_granted": "auth_required",
+    "grant_revoked": "auth_required",
+    "forbidden": "auth_required",
+    # The person's own step.
+    "handoff_required": "user_step",
+    "not_provisioned": "user_step",
+    "account_deactivated": "user_step",
+    "cli_confirmation_required": "user_step",
+    "live_trading_disarmed": "user_step",
+    "direct_deploy_disabled": "user_step",
+    "known_issue_upgrade_required": "user_step",
+    "LIVE_SHARE_WIDENING_CONFIRMATION_REQUIRED": "user_step",
+    "no_app_consent": "user_step",
+    "opt_in_signature_required": "user_step",
+    # Too many calls.
+    "rate_limited": "rate_limited",
+    "suggestion_rate_limited": "rate_limited",
+    "velocity_throttled": "rate_limited",
+    "app_concurrency_limited": "rate_limited",
+    "BACKTESTS_IN_FLIGHT": "rate_limited",
+    # Keel failed.
+    "error": "service_error",
+    "server_error": "service_error",
+    "internal_error": "service_error",
+    "unexpected_response": "service_error",
+    "invalid_response": "service_error",
+    "malformed_response": "service_error",
+    "run_failed": "service_error",
+    "tool_error": "service_error",
+    "source_unavailable": "service_error",
+    "share_expiry_not_set": "service_error",
+    "resource_busy": "service_error",
+    "account_busy": "service_error",
+    "SHARD_EQUIVALENCE_CHECK_PENDING": "service_error",
+    "SERVING_PLAN_UNKNOWN": "service_error",
+    "backtested_package_inconsistent": "service_error",
+    "backtested_source_hash_mismatch": "service_error",
+    "backtested_source_invalid": "service_error",
+    "reconciliation_job_provenance_invalid": "service_error",
+    "upgrade_verification_failed": "service_error",
+    "invalid_api_url": "service_error",
+    "schedule_not_disabled": "service_error",
+    "close_unavailable": "service_error",
+    "app_velocity_unconfigured": "service_error",
+    "app_risk_limits_unreadable": "service_error",
+    # What the hosted dispatch records for an exception raised past the adapter (its class name): FastMCP's own two
+    # refusals of the caller's request, and a handler that broke the adapter's envelope promise.
+    "ValidationError": "invalid_input",
+    "NotFoundError": "not_on_surface",
+    "ToolError": "service_error",
+    # The SDK's own literals whose exit code says otherwise (they keep it: the code and exit code are today's).
+    "confirmation_token_expired": "invalid_input",
+    "confirmation_token_invalid": "invalid_input",
+    "confirmation_token_mismatch": "invalid_input",
+    "deploy_intent_wrong_org": "invalid_input",
+    "update_intent_wrong_org": "invalid_input",
+    "checkout_failed": "service_error",
+    "diagnostics_failed": "service_error",
+    "discard_failed": "service_error",
+    "pull_failed": "service_error",
+    "status_failed": "service_error",
+    "upgrade_unavailable": "service_error",
+    "deploy_intent_status_unexpected": "service_error",
+    "update_intent_mint_unexpected": "service_error",
+    "update_intent_status_unexpected": "service_error",
+    "performance_contract_unavailable": "service_error",
+    "universe_refresh_not_applied": "service_error",
+    # keel-api codes Keel owns as its own failure whose words a family would read otherwise.
+    "ledger_row_not_found": "service_error",
+    "missing_nonces": "service_error",
+    "STUDY_EDIT_UNSOUND": "service_error",
+    "RESEARCH_PLAN_ID_COLLISION": "service_error",
+    # A coded 413 (exit 1): the snapshot is larger than a share holds; fewer views fit.
+    "RESEARCH_SHARE_TOO_LARGE": "invalid_input",
+}
+
+#: Family rules by the code's own words, tried after :data:`CAUSE_BY_CODE`, in order.
+_CAUSE_BY_SUFFIX: tuple[tuple[str, str], ...] = (
+    ("_not_found", "not_found"),
+    ("_NOT_FOUND", "not_found"),
+    ("_REMOVED", "not_found"),
+    ("_NOT_INCLUDED", "locked_part"),
+    ("_changed", "conflict"),
+    ("_stale", "conflict"),
+    ("_conflict", "conflict"),
+)
+_CAUSE_BY_PREFIX: tuple[tuple[str, str], ...] = (
+    ("missing_", "invalid_input"),
+    ("invalid_", "invalid_input"),
+)
+
+#: The exit code of a refusal no rule above names (this module's classes): the class's own cause.
+_CAUSE_BY_EXIT_CODE: dict[int, str] = {
+    2: "invalid_input",
+    3: "not_found",
+    4: "auth_required",
+    5: "conflict",
+    6: "auth_required",  # an EntitlementError that is not a plan limit: the scope-missing 403
+    7: "invalid_input",
+}
+
+#: A DSL or study rule code (keel-api's ``ISSUE_CODE_PATTERN``): the platform's rules refuse the input.
+_RULE_CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
+
+#: The plan facts a refusal may serve as ``allowed`` (the caller's OWN plan only; ``more_plans`` is never one).
+_ALLOWED_KEYS: tuple[str, ...] = (
+    "plan",
+    "plan_name",
+    "limit",
+    "used",
+    "remaining",
+    "period",
+    "resets_at",
+    "floor",
+    "applies",
+    "remedy",
+)
+
+#: An argument value that is a placeholder, not a value (``"<strategy_id>"``, ``"str_…"``).
+_PLACEHOLDER_RE = re.compile(r"^<[^>]*>$|…|\.\.\.$")
+
+
+def _dict(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _plan_info(envelope: dict) -> dict | None:
+    """The served plan-limit facts of a refusal, or ``None`` when it is not a plan limit.
+
+    In the order the builders put them: a handoff's ``limit_details``; a quota 403's ``example`` (``_translate_403``
+    serves its normalized block there); a research or plan-limit ``detail`` carrying a quota code, a floor or the
+    coin cap."""
+    limits = _dict(envelope.get("limit_details"))
+    if limits.get("unit") or limits.get("kind"):
+        return limits
+    example = _dict(envelope.get("example"))
+    if envelope.get("code") == "insufficient_entitlements" and example.get("unit"):
+        return example
+    detail = _dict(envelope.get("detail"))
+    inner = detail.get("code")
+    if inner in QUOTA_CODES or envelope.get("code") in QUOTA_CODES:
+        return {**detail, "code": inner if inner in QUOTA_CODES else envelope.get("code")}
+    if inner in PLAN_FLOOR_CODES and detail.get("floor") is not None:
+        return {**detail, "kind": FLOOR}
+    if inner in SCREEN_COINS_CODES:
+        return {**detail, "unit": detail.get("unit") or "screen_assets_max"}
+    return None
+
+
+def refusal_cause(envelope: dict, *, cause: str | None = None) -> str:
+    """The one cause (:data:`REFUSAL_CAUSES`) of an error envelope.
+
+    ``cause`` given (the builder knew it) wins. Otherwise, in order: a level 1 ``detail.reason``; served plan-limit
+    facts, by their kind; the code (and a coded ``detail``'s code) in :data:`CAUSE_BY_CODE`; a handoff by what it
+    asks of the person; the code's family; a rule code; the exit code; and Keel's own failure last. Never raises:
+    every envelope has a cause."""
+    if cause is not None:
+        if cause not in REFUSAL_CAUSES:
+            raise ValueError(
+                f"{cause!r} is not a refusal cause. Known: {', '.join(REFUSAL_CAUSES)}."
+            )
+        return cause
+    detail = _dict(envelope.get("detail"))
+    reason = detail.get("reason")
+    if isinstance(reason, str) and reason in _CAUSE_BY_REASON:
+        return _CAUSE_BY_REASON[reason]
+    info = _plan_info(envelope)
+    if info is not None:
+        return _CAUSE_BY_LIMIT_KIND[limit_kind(info)]
+    code = envelope.get("code")
+    inner = detail.get("code")
+    if code == "handoff_required":
+        verify = _dict(_dict(envelope.get("resume")).get("verify_call"))
+        if (
+            verify.get("tool") == "keel_auth_login"
+            or "scope" in str(envelope.get("reason") or "").lower()
+        ):
+            return "auth_required"
+        return "user_step"
+    for candidate in (code, inner):
+        if isinstance(candidate, str) and candidate in CAUSE_BY_CODE:
+            return CAUSE_BY_CODE[candidate]
+    for candidate in (code, inner):
+        if not isinstance(candidate, str):
+            continue
+        for suffix, found in _CAUSE_BY_SUFFIX:
+            if candidate.endswith(suffix):
+                return found
+        for prefix, found in _CAUSE_BY_PREFIX:
+            if candidate.startswith(prefix):
+                return found
+    exit_code = envelope.get("exit_code")
+    if exit_code == 1:
+        # A 5xx, a transport failure or a response Keel could not use (this module's exit code 1), whatever its code.
+        return "service_error"
+    if isinstance(code, str) and _RULE_CODE_RE.match(code):
+        return "invalid_input"
+    if isinstance(exit_code, int) and exit_code in _CAUSE_BY_EXIT_CODE:
+        return _CAUSE_BY_EXIT_CODE[exit_code]
+    return "service_error"
+
+
+#: What the hosting process's own listing for THIS caller keeps, beyond the SDK's listed set: the hosted server
+#: (``services/mcp-server`` ``dispatch.on_list_tools``) lists only the tools the caller's credential scopes grant, so
+#: a ``next_call`` is held to the same predicate. Bound per request by the hosting process
+#: (:func:`caller_listing_context`, ``dispatch.on_message``); ``None`` (the CLI, a local server, a caller whose scopes
+#: grant everything) narrows nothing.
+_CALLER_LISTS: ContextVar[Callable[[str], bool] | None] = ContextVar(
+    "keel_caller_lists", default=None
+)
+
+
+@contextmanager
+def caller_listing_context(lists: Callable[[str], bool] | None) -> Iterator[None]:
+    """Bind ``lists`` (a canonical tool name -> whether this caller's own ``tools/list`` carries it) for the
+    duration: :func:`tool_on_surface` then serves a ``next_call`` only for a tool that predicate keeps. ``None``
+    narrows nothing."""
+    token = _CALLER_LISTS.set(lists)
+    try:
+        yield
+    finally:
+        _CALLER_LISTS.reset(token)
+
+
+def _caller_lists(name: str) -> bool:
+    lists = _CALLER_LISTS.get()
+    return True if lists is None else bool(lists(name))
+
+
+def tool_on_surface(name: object) -> bool:
+    """Whether THIS surface lists ``name`` for this caller: the hosted connector and the listed profile its listed
+    set (per caller), narrowed on the hosted server to the tools the caller's own scoped listing keeps
+    (:func:`caller_listing_context`); the CLI every command it registers; a local server (and a direct SDK call) the
+    tools its toolsets load. A name this SDK does not know is not listed."""
+    if not isinstance(name, str) or not name:
+        return False
+    from keel.tools.outcomes import OUTCOMES, _bootstrap
+    from keel.tools.outcomes import _toolsets as ts
+
+    name = ts.canonical_tool_name(name)
+    if ts.is_listed_profile():
+        return name in ts.listed_profile_tools() and _caller_lists(name)
+    _bootstrap()
+    tool = OUTCOMES.get(name)
+    if tool is None:
+        return False
+    from keel.surface import current_surface
+
+    if current_surface() == "cli":
+        return (
+            not tool.mcp_only
+            and (ts.research_served() or not ts.is_research_tool(name))
+            and ts.level1_tool_served(name)
+        )
+    return ts.is_tool_loaded(
+        tool.toolset,
+        ts.load_toolsets(),
+        local_only=tool.local_only,
+        name=name,
+        cli_only=tool.cli_only,
+    ) and _caller_lists(name)
+
+
+def _filled(call: dict) -> dict | None:
+    """``call`` as a ``next_call``: its tool and args, the args it cannot fill named in ``fill`` (a ``None`` or a
+    placeholder is not a value), its reason and when to make it. ``None`` when no tool is named."""
+    tool = call.get("tool")
+    if not isinstance(tool, str) or not tool:
+        return None
+    args = _dict(call.get("args"))
+    unfilled = sorted(
+        k
+        for k, v in args.items()
+        if v is None or (isinstance(v, str) and _PLACEHOLDER_RE.search(v))
+    )
+    out: dict = {"tool": tool, "args": {k: v for k, v in args.items() if k not in unfilled}}
+    if unfilled:
+        out["fill"] = unfilled
+    for key in ("reason", "after", "after_s"):
+        if call.get(key) is not None:
+            out[key] = call[key]
+    return out
+
+
+def _default_next(cause: str, envelope: dict, tool: str | None, args: dict | None) -> dict | None:
+    """The same call, where the cause says it works as it is later or without the inputs refused."""
+    if tool is None:
+        return None
+    same = {k: v for k, v in _dict(args).items() if v is not None}
+    info = _plan_info(envelope) or {}
+    detail = _dict(envelope.get("detail"))
+    if cause == "plan_limit" and info.get("resets_at") is not None:
+        return {"tool": tool, "args": same, "after": info["resets_at"]}
+    if cause == "rate_limited":
+        wait = detail.get("retry_after_s", envelope.get("retry_after_s"))
+        return {"tool": tool, "args": same, **({"after_s": wait} if wait is not None else {})}
+    if cause == "service_error" and envelope.get("retryable") is True:
+        return {"tool": tool, "args": same}
+    if cause == "not_supported_yet" and detail.get("reason") == "level1_input_unsupported":
+        refused = set(detail.get("inputs") or ())
+        return {"tool": tool, "args": {k: v for k, v in same.items() if k not in refused}}
+    return None
+
+
+def _refused(envelope: dict, tool: str | None, info: dict | None) -> dict:
+    refused: dict = {"tool": tool}
+    detail = _dict(envelope.get("detail"))
+    inputs = detail.get("inputs")
+    if isinstance(inputs, list) and inputs:
+        refused["inputs"] = list(inputs)
+    if info is not None and info.get("unit"):
+        refused["limit"] = info["unit"]
+    if isinstance(envelope.get("blocked_action"), str):
+        refused["action"] = envelope["blocked_action"]
+    return refused
+
+
+def _allowed(info: dict | None) -> dict | None:
+    if info is None:
+        return None
+    allowed = {k: info[k] for k in _ALLOWED_KEYS if info.get(k) is not None}
+    return allowed or None
+
+
+def _kept_allowed(envelope: dict) -> dict | list | None:
+    """Round L2 (I-2; L2-19, L2-50): an ``allowed`` the refusal already carries is kept, never replaced by the plan's
+    facts: the envelope's own (a dict, or a list), else keel-api's list in ``detail.allowed`` (the values or fields a
+    records refusal names, 3D-15 and L2-19's ``PREFERENCE_VALUE_SHAPES``). None when neither is there."""
+    own = envelope.get("allowed")
+    if isinstance(own, dict) or (isinstance(own, list) and own):
+        return own
+    served = _dict(envelope.get("detail")).get("allowed")
+    return served if isinstance(served, list) and served else None
+
+
+def _shape_served() -> bool:
+    """Whether this caller is served the refusal shape: level 1 on (``_toolsets.level1_on``)."""
+    from keel.tools.outcomes._toolsets import level1_on
+
+    return level1_on()
+
+
+def refusal_shape(
+    envelope: dict,
+    *,
+    tool: str | None = None,
+    args: dict | None = None,
+    cause: str | None = None,
+    next_call: dict | None = None,
+) -> dict:
+    """``envelope`` with the one refusal shape (``cause``, ``refused``, ``allowed``, ``next_call``) added beside
+    everything it carries, while level 1 is on for this caller; ``envelope`` unchanged otherwise.
+
+    The ONE place the shape is built: :meth:`KeelError.to_envelope` calls it for every raised refusal, and an
+    adapter calls it again with the ``tool`` and ``args`` of the call (which name ``refused.tool`` and complete the
+    same-call ``next_call``) and on an envelope it builds by hand. Idempotent: a second call keeps the first's
+    cause, ``allowed`` and a ``next_call`` already found. No existing key is changed or removed.
+
+    ``next_call`` is, in order: the builder's own (``next_call``); ``suggested_next_action``'s tool; a handoff's
+    ``resume.verify_call``; the same call where the cause says it works later (a plan limit after its served reset,
+    a rate limit after its wait, a retryable failure) or without the level 1 inputs refused. It is served only for a
+    tool this surface lists (:func:`tool_on_surface`), else ``null``: never a tool the caller cannot call."""
+    if not isinstance(envelope, dict) or not isinstance(envelope.get("code"), str):
+        return envelope
+    if not _shape_served():
+        return envelope
+    out = dict(envelope)
+    info = _plan_info(out)
+    found = (
+        out.get("cause") if out.get("cause") in REFUSAL_CAUSES else refusal_cause(out, cause=cause)
+    )
+    refused = _refused(out, tool, info)
+    earlier = _dict(out.get("refused"))
+    if earlier:
+        refused = {**refused, **{k: v for k, v in earlier.items() if v is not None}}
+    candidates = [
+        out.get("next_call"),
+        next_call,
+        _dict(out.get("suggested_next_action")),
+        _dict(_dict(out.get("resume")).get("verify_call")),
+        _default_next(found, out, tool, args),
+    ]
+    chosen = None
+    for candidate in candidates:
+        call = _filled(candidate) if isinstance(candidate, dict) else None
+        if call is not None and tool_on_surface(call["tool"]):
+            chosen = call
+            break
+    if chosen is not None and found == "plan_limit" and "after" not in chosen:
+        # A spent allowance: whichever call works, works after the served reset.
+        resets_at = (info or {}).get("resets_at")
+        if resets_at is not None:
+            chosen["after"] = resets_at
+    allowed = _kept_allowed(out) or _allowed(info)
+    out["cause"] = found
+    out["refused"] = refused
+    out["allowed"] = allowed
+    out["next_call"] = chosen
+    return out

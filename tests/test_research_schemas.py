@@ -71,7 +71,10 @@ def test_each_input_schema_is_valid_and_closes(tool: str) -> None:
 def test_plan_and_run_share_the_eight_forms() -> None:
     plan = set(RESEARCH_INPUT_SCHEMAS["keel_research_plan"]["properties"])
     run = set(RESEARCH_INPUT_SCHEMAS["keel_research_run"]["properties"])
-    forms = plan - {"cursor", "limit"}
+    # Research spec 14 SC-11 (Q-8792): show_source is the plan tool's own read option, like its paging; it is not
+    # one of the forms the run tool shares (the plan tool's properties went 23 -> 24)
+    assert "show_source" in plan and "show_source" not in run and len(plan) == 24
+    forms = plan - {"cursor", "limit", "show_source"}
     assert len(forms) == 21  # RI-483: the edit form's base
     assert forms <= run
     assert run - forms == {"plan_id", "max_runs", "wait", "present"}

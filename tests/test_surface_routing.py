@@ -189,6 +189,111 @@ def test_copy_law_covers_the_routing_table():
     assert checker.routing_table_copy_errors(commented, forbidden) == []
 
 
+# ── AS-14: the live boundary once, as the handoff (Q-1491, Q-1469) ──────
+
+
+def _handoff(checker) -> str:
+    return checker.load_agent_surface()["handoff"]
+
+
+def test_as14_every_target_states_the_handoff_once():
+    """Non-vacuity and the files themselves: every AS-14 target exists, its
+    agent-surface block carries the source's handoff sentence exactly once
+    (so the arm reads the file it names), and nothing else in the WHOLE file,
+    hand prose included, states the boundary again or as a prohibition."""
+    checker = _load_checker()
+    handoff = _handoff(checker)
+    assert checker.AS14_TARGETS, "the AS-14 arm reads no file"
+    for rel in checker.AS14_TARGETS:
+        assert rel in checker.gated_paths(), rel
+        text = (checker.REPO_ROOT / rel).read_text()
+        assert text.count(handoff) == 1, f"{rel}: the arm cannot see the handoff sentence"
+        assert checker.as14_errors(rel, text, handoff) == [], rel
+
+
+def test_as14_reds_each_way_the_boundary_was_restated():
+    """Proof it can fail: Q-1491's and Q-1469's own lines, each typed back into
+    the real public AGENTS.md, red their own arm. Controls: the same words as
+    code, inside the generated tool inventory or on a hosted tool line, and a
+    paper fact ("no real capital is at risk"), stay green."""
+    checker = _load_checker()
+    handoff = _handoff(checker)
+    rel = "services/keel-site/public/AGENTS.md"
+    real = (checker.REPO_ROOT / rel).read_text()
+    assert checker.as14_errors(rel, real, handoff) == []
+    anchor = "## Install (Local CLI + stdio MCP)"
+    assert real.count(anchor) == 1
+
+    def seeded(prose: str) -> list[str]:
+        return checker.as14_errors(rel, real.replace(anchor, prose + "\n\n" + anchor, 1), handoff)
+
+    for prose, phrase in (
+        ("Going live is a handoff into the Keel web app.", "Going live"),
+        ("A read-only surface (share, monitoring — no live-write).", "no live-write"),
+        ("Running a strategy with real capital happens in the Keel web app.", "with real capital"),
+        ("Use it before handing a strategy to the Keel web app.", "handing a strategy"),
+        ("`keel_live_deploy` places no orders and enumerates no accounts.", "places no orders"),
+        ("1. Do not deploy unless the user explicitly asks.", "Do not deploy"),
+        ("It is not the way to go live.", "not the way to go live"),
+        ("Does the agent trade my account? **No.** It builds.", "? No."),
+        ("Keel offers non-custodial live execution.", "live execution"),
+        (
+            "- Do not live deploy, pause, resume, stop, or trigger without explicit user\n"
+            "  confirmation.",
+            "Do not live deploy",
+        ),
+    ):
+        errs = seeded(prose)
+        assert errs and any(phrase in e for e in errs), (prose, errs)
+    errs = seeded("## Live Safety\n\nThe handoff steps.")
+    assert any("section of its own" in e for e in errs), errs
+    # the handoff said twice, or not at all
+    assert any("appears 2 times" in e for e in seeded(handoff))
+    gone = checker.as14_errors(rel, real.replace(handoff, ""), handoff)
+    assert any("appears 0 times" in e for e in gone), gone
+
+    inventory_end = "<!-- tool-inventory:end -->"
+    assert real.count(inventory_end) == 1
+    for control in (
+        real.replace(anchor, "The words `go live` and `no live-write`, as code.\n\n" + anchor, 1),
+        real.replace(
+            anchor,
+            "```bash\n# go live: no live-write here\nkeel live deploy x\n```\n\n" + anchor,
+            1,
+        ),
+        real.replace(inventory_end, "- `keel_x` (go live, no live-write)\n" + inventory_end, 1),
+        real.replace(
+            "<!-- agent-surface:end -->",
+            "- `keel_x_demo` — Paper run; no real capital is at risk; going live is in the Keel app.\n"
+            "<!-- agent-surface:end -->",
+            1,
+        ),
+        real.replace(
+            anchor, "Paper runs are simulated: no real capital is at risk.\n\n" + anchor, 1
+        ),
+    ):
+        assert control != real
+        assert checker.as14_errors(rel, control, handoff) == [], control[-400:]
+
+
+def test_as14_arm_is_wired_into_the_gate(monkeypatch):
+    """The gate runs the arm over every target, with the source's handoff."""
+    checker = _load_checker()
+    seen: list[tuple[str, str]] = []
+
+    def spy(rel, text, handoff):
+        seen.append((rel, handoff))
+        return [f"{rel}: AS-14 spy"]
+
+    monkeypatch.setattr(checker, "as14_errors", spy)
+    errors = checker.check_agent_surface_gate()
+    handoff = _handoff(checker)
+    assert seen == [(rel, handoff) for rel in checker.AS14_TARGETS]
+    assert [e for e in errors if e.endswith("AS-14 spy")] == [
+        f"{rel}: AS-14 spy" for rel in checker.AS14_TARGETS
+    ]
+
+
 def test_keel_app_routing_table_is_held_to_the_canonical_rows():
     """keel-app hand-copies the spec-07 rows (no @shared alias). Seeded: the
     pre-Q-1463 row text reds; control: the file on disk is green; a file the
@@ -277,15 +382,27 @@ def test_docs_setup_page_answers_did_it_work_for_every_client():
         # 2. the version answered BOTH ways — an unstamped client must read as
         #    unverified rather than silently looking checked
         v = client.get("verified")
-        if v:
+        if v and v["version"]:
             assert "Verified against" in block and v["version"] in block
+        elif v:
+            assert (
+                "walked end to end" in block and v["date"] in block
+            )  # QF3: a web client has no version
         else:
-            assert "Not verified yet" in block
+            assert "not yet stamped" in block
+        assert "Not verified yet" not in block  # QF3: every client's reading is true
 
         # 3. the CLI check only where it is DERIVABLE from the snippet's
         #    shape; never invented
         parts = (client.get("snippet") or "").strip().split()
-        if client["kind"] == "command" and len(parts) >= 2 and parts[1] == "mcp":
+        if "verify_command" in client:
+            # J7: the client's documented check where its CLI has no `mcp list`.
+            if client["verify_command"]:
+                assert client["verify_command"] in block
+                assert f"{parts[0]} mcp list" not in block
+            else:
+                assert "does not report the connection separately" in block
+        elif client["kind"] == "command" and len(parts) >= 2 and parts[1] == "mcp":
             assert f"{parts[0]} mcp list" in block
         elif not client.get("ui_path"):
             assert "does not report the connection separately" in block
@@ -467,14 +584,17 @@ def test_deep_links_render_the_vendor_formats():
 
 
 def test_optional_clients_and_briefing_block():
-    """VS Code is the one optional client (AS-20 #13) and sits before `other`;
-    the briefing keys on Accept first and never lists Claude-User/ChatGPT-User."""
+    """VS Code and the other hosts (J7) are the optional clients (AS-20 #13), all
+    after the hero rows and before `other`; the briefing keys on Accept first
+    and never lists Claude-User/ChatGPT-User."""
     checker = _load_checker()
     data = checker.load_agent_surface()
     ids = [c["id"] for c in data["clients"]]
     assert ids == list(checker.CLIENT_ORDER)
-    assert [c["id"] for c in data["clients"] if c["optional"]] == ["vscode"]
-    assert ids.index("vscode") == ids.index("other") - 1
+    optional = [c["id"] for c in data["clients"] if c["optional"]]
+    assert optional[0] == "vscode" and set(optional) == checker.OPTIONAL_CLIENT_IDS
+    primary = [i for i in ids if i not in checker.OPTIONAL_CLIENT_IDS]
+    assert ids == primary[:-1] + optional + ["other"]
     for c in data["clients"]:
         assert c["login"] and c["first_prompt"] and len(c["starter_prompts"]) == 3
         assert c["troubleshooting"][-1]["solution"] == "{{handoff}}"
@@ -491,6 +611,77 @@ def test_optional_clients_and_briefing_block():
             break
     else:
         raise AssertionError("seed did not trip the optional check")
+
+
+def test_every_row_says_how_it_reaches_keel_and_its_snippet_agrees():
+    """J7 (Q-10501): `auth` is `oauth` (the hosted URL) or `api_key` (the local
+    server with KEEL_API_KEY), and the snippet must agree. Control: the source is
+    clean. Seeds: the stale Windsurf shape (a sign-in row whose snippet has no
+    hosted URL), a local row that points at the hosted URL, a local row with no
+    place for the key, and an unknown value — each reds the arm by itself."""
+    checker = _load_checker()
+    data = checker.load_agent_surface()
+    assert checker.auth_errors(data) == []
+    by_auth = {
+        a: [c["id"] for c in data["clients"] if c["auth"] == a] for a in checker.CLIENT_AUTHS
+    }
+    # Not vacuous: both arms are populated, and a primary client runs the local server.
+    assert len(by_auth["oauth"]) >= 10 and len(by_auth["api_key"]) >= 4
+    assert "windsurf" in by_auth["api_key"]
+
+    def seeded(client_id: str, **change) -> list[str]:
+        clients = [dict(c, **change) if c["id"] == client_id else dict(c) for c in data["clients"]]
+        return checker.auth_errors({**data, "clients": clients})
+
+    windsurf = next(c for c in data["clients"] if c["id"] == "windsurf")
+    assert any("must carry {{endpoint}}" in e for e in seeded("windsurf", auth="oauth"))
+    assert any(
+        "must not carry the hosted URL" in e
+        for e in seeded("openclaw", snippet=windsurf["snippet"] + " {{endpoint}}")
+    )
+    assert any(
+        "<your-api-key>" in e
+        for e in seeded("cline", snippet=windsurf["snippet"].replace("<your-api-key>", "KEY"))
+    )
+    assert any("must be one of" in e for e in seeded("zed", auth="sign-in"))
+    # And the arm is wired into the gate.
+    assert "auth_errors(data)" in Path(checker.__file__).read_text()
+
+
+def test_the_other_hosts_block_groups_every_other_host_by_how_it_reaches_keel():
+    """J7: the agent-hosts block (SDK AGENTS.md, agent-setup.md) names every row
+    the surrounding text does not, hosted sign-in first, then the local server;
+    a local row never says "sign in", and the hosted rows never claim the key."""
+    checker = _load_checker()
+    data = checker.load_agent_surface()
+    block = checker.render_agent_hosts_block(data)
+    hosted_at = block.index("Hosted URL with a browser sign-in")
+    local_at = block.index("Local server with an API key")
+    rows = [c for c in data["clients"] if c["id"] not in checker.AGENT_HOSTS_EXCLUDED]
+    assert len(rows) >= 9  # not vacuous: VS Code, Devin Desktop and the hosts the founder named
+    for client in rows:
+        line = next(row for row in block.splitlines() if row.startswith(f"- **{client['name']}**"))
+        at = block.index(line)
+        if client["auth"] == "api_key":
+            assert at > local_at, client["id"]
+            assert "(local server, API key)" in line and "pipx install keel-trade" in line
+            assert "sign in" not in line.lower(), client["id"]
+        else:
+            assert hosted_at < at < local_at, client["id"]
+            assert "API key" not in line, client["id"]
+    for excluded in checker.AGENT_HOSTS_EXCLUDED:
+        name = next(c["name"] for c in data["clients"] if c["id"] == excluded)
+        assert f"- **{name}**" not in block
+    # The "any remote-MCP client" claim says which clients (Q-10500), and the
+    # URL-client list no longer names a local row (Q-10501).
+    assert "Windsurf" not in checker._url_clients(data)
+    assert "Devin Desktop" not in checker._url_clients(data)
+    short = checker.render_agent_surface_block(data, "short", checker.listed_tools())
+    assert checker._CIMD_CLAUSE in short and checker._local_clients(data) in short
+    # Hermes's check is the one its docs list, never an invented `mcp list`.
+    hermes = next(c for c in data["clients"] if c["id"] == "hermes")
+    lines = "\n".join(checker._verify_lines(hermes))
+    assert "hermes mcp test keel" in lines and "hermes mcp list" not in lines
 
 
 def test_skills_index_and_tool_reference_are_whole_file_consumers(tmp_path, monkeypatch):
@@ -669,13 +860,13 @@ def test_canonical_table_matches_spec_07_rows():
             "reads on every surface",
         ),
         # paper-trading-v2 S06 §3.9 row 9 (PT2-24, PT2-28): the web-app paper
-        # row, after the live row (byte-unchanged above). The CLI clause and
-        # the local-MCP also-works wait for the held wheel's follow-up; the
-        # hosted connector joins at the listed flag's flip (§3.11 items 1, 4).
+        # row, after the live row (byte-unchanged above). The hosted connector
+        # joined at the listed flag's flip (§3.11 items 1, 4): prod serves the
+        # paper tools to every host since 2026-10-27 (QF13).
         (
             "Trying a strategy forward without a connected exchange account",
             "Paper run (simulated) — Keel web app, or `keel paper` on the CLI",
-            "in-app chat, local MCP",
+            "hosted endpoint, in-app chat, local MCP",
         ),
         ("Building your own agent/scripts", "SDK + API key", "CLI"),
         ("Just browsing/running strategies", "Web app + library", "hosted endpoint"),
@@ -700,18 +891,22 @@ def test_tool_inventory_names_every_registered_tool():
     checker = _load_checker()
     sys.path.insert(0, str(CHECKER_PATH.parent.parent))
     from keel.tools.outcomes import OUTCOMES, _bootstrap
+    from keel.tools.outcomes._toolsets import level1_declaration
 
     _bootstrap()
     assert len(OUTCOMES) > 40, "registry unexpectedly small — this arm would prove nothing"
     hosted = checker.hosted_tool_names()
+    # Level 1 tools are served dark in production, so the published inventory is the registry without them
+    # (test_generated_pages_leave_out_every_level1_tool_and_input).
+    today = {name: tool for name, tool in OUTCOMES.items() if level1_declaration(name) is None}
 
     block = checker.render_tool_inventory_block()
     bullets = re.findall(r"^- `(keel_[a-z0-9_]+)`(.*)$", block, flags=re.M)
-    assert {n for n, _ in bullets} == set(OUTCOMES)
-    assert len(bullets) == len(OUTCOMES), "a tool is listed twice or dropped"
+    assert {n for n, _ in bullets} == set(today)
+    assert len(bullets) == len(today), "a tool is listed twice or dropped"
 
     marks = dict(bullets)
-    for name, tool in OUTCOMES.items():
+    for name, tool in today.items():
         if tool.local_only:
             assert marks[name] == " (local only)", name
         elif name in hosted:
@@ -821,7 +1016,9 @@ class _Recorder:
     def get(self, path, *, headers=None, **params):
         self._stop("GET", path)
 
-    def post(self, path, json=None, *, headers=None, **params):  # a POST's query (``?card=full``, WL-SV-21)
+    def post(
+        self, path, json=None, *, headers=None, **params
+    ):  # a POST's query (``?card=full``, WL-SV-21)
         self._stop("POST", path)
 
     def _request(self, method, path, **kwargs):
@@ -839,7 +1036,9 @@ def test_ri168_research_tools_are_rendered_with_the_route_each_calls():
 
     _bootstrap()
     rows = _load_checker().research_tools()
-    assert [r["name"] for r in rows] == sorted(LISTED_RESEARCH_TOOLS) and len(rows) == 3  # non-vacuity
+    assert [r["name"] for r in rows] == sorted(LISTED_RESEARCH_TOOLS) and len(
+        rows
+    ) == 3  # non-vacuity
     calls = {
         "keel_research_plan": {"template": "check", "subjects": ['Strategy("str_a@1")']},
         "keel_research_run": {"from_plan": "pln_" + "a" * 64, "max_runs": 10},
@@ -856,3 +1055,212 @@ def test_ri168_research_tools_are_rendered_with_the_route_each_calls():
     generated = (_load_checker().REPO_ROOT / "shared" / "agent-surface.generated.ts").read_text()
     assert "export const RESEARCH_TOOLS: readonly AgentResearchTool[]" in generated
     assert all(f'"name": "{r["name"]}"' in generated for r in rows)
+
+
+def test_generated_pages_leave_out_every_level1_tool_and_input():
+    """Level 1 (handoffs/D1.md §9): production serves level 1 dark, so the generated public pages are today's: no
+    level 1 tool in the inventory, the reference or the counts, and no level 1 input on a kept tool's row."""
+    from keel.tools.outcomes import OUTCOMES, _bootstrap
+    from keel.tools.outcomes._base import level1_inputs
+    from keel.tools.outcomes._toolsets import level1_declaration
+
+    checker = _load_checker()
+    _bootstrap()
+    declared = sorted(name for name in OUTCOMES if level1_declaration(name) is not None)
+    assert declared, "no registered tool declares level 1: this test proves nothing"
+    marked = {
+        (name, field)
+        for name, tool in OUTCOMES.items()
+        if level1_declaration(name) is None
+        for schema in (tool.input_schema, tool.paper_input_schema or {})
+        for field in level1_inputs(schema)
+    }
+    assert marked, "no kept tool declares a level 1 input: this test proves nothing"
+
+    inventory = checker.render_tool_inventory_block()
+    references = [checker.render_tool_reference(mdx=False), checker.render_tool_reference(mdx=True)]
+    for name in declared:
+        assert f"`{name}`" not in inventory, name
+        for ref in references:
+            assert f"`{name}`" not in ref, name
+    assert checker.compute_numbers()["tools_registry"] == len(OUTCOMES) - len(declared)
+    for name, field in sorted(marked):
+        for ref in references:
+            rows = [line for line in ref.splitlines() if line.startswith(f"| `{name}` |")]
+            assert len(rows) == 1, name
+            assert f"`{field}`" not in rows[0], (name, field)
+
+
+def test_the_help_topic_count_is_bound_not_the_shells(monkeypatch):
+    """F151 (open list L4-28): ``help_topics`` counted the local caller's cached ``/v1/me`` (39 signed in to a level 1
+    account, 35 with no Research, 38 in the suite's conditions). It is bound now: whatever the shell's level 1 state,
+    Research state or profile, the count is the stated caller's.
+
+    SEED (2026-12-16, reversed by reversing the edit): ``help_topics`` back to ``len(help_tool._list_bundled_topics())``
+    reds the arm: signed in to level 1 it counts 39, on the listed profile 32, against 38."""
+    from keel.tools.outcomes import _toolsets
+
+    checker = _load_checker()
+    base = checker.compute_numbers()["help_topics"]
+    on = _toolsets.Level1State(on=True, capabilities=frozenset(_toolsets.LEVEL1_CAPABILITIES))
+    with _toolsets.level1_context(on), _toolsets.research_served_context(True):
+        signed_in = checker.compute_numbers()["help_topics"]
+    monkeypatch.setenv("KEEL_SERVER_PROFILE", "listed")
+    listed = checker.compute_numbers()["help_topics"]
+    assert signed_in == listed == base
+    # Not vacuous: the unbound count really moves with the shell's state.
+    from keel.tools.outcomes import help as help_tool
+
+    with _toolsets.level1_context(on), _toolsets.research_served_context(True):
+        assert len(help_tool._list_bundled_topics()) != base
+
+
+# ── Q-9838: the hosted count reads paper the way the server does ─────────
+
+
+def _prod_values(tmp_path: Path, **env: str) -> str:
+    """A stand-in mcp-server prod values file carrying exactly ``env``."""
+    path = tmp_path / "values-prod.yaml"
+    lines = ["env:"]
+    for name, value in env.items():
+        lines += [f"  - name: {name}", f'    value: "{value}"']
+    path.write_text("\n".join(lines) + "\n" if env else "env: []\n")
+    return str(path)
+
+
+def test_hosted_count_counts_both_paper_tools_when_prod_lists_paper_for_every_host(
+    tmp_path, monkeypatch
+):
+    """Q-9838. Prod sets ``KEEL_LISTED_PAPER_HOSTS: all`` (not the deprecated
+    ``KEEL_LISTED_PAPER``), and the connector then serves every caller BOTH
+    paper tools. The generator read the alias (absent = off) and added one, so
+    it printed 33 where prod serves 35.
+
+    Seed (the old reader, or a reader that adds one tool) → 33 ≠ 35, red.
+    Control: the HOSTS entry absent, or naming one host only, takes paper out
+    of the every-caller count and leaves the rest unchanged.
+    """
+    checker = _load_checker()
+    from keel.tools.outcomes._toolsets import (
+        LISTED_PAPER_TOOLS,
+        LISTED_PROFILE_TOOLS,
+        LISTED_SCREEN_TOOLS,
+    )
+
+    # Non-vacuity: the sets the arms count are the ones the server serves.
+    assert len(LISTED_PROFILE_TOOLS) == 29
+    assert LISTED_PAPER_TOOLS == {"keel_paper_deploy", "keel_paper_control"}
+    assert len(LISTED_SCREEN_TOOLS) == 4
+
+    def served(**env: str) -> tuple[int, frozenset[str]]:
+        monkeypatch.setattr(checker, "MCP_PROD_VALUES", _prod_values(tmp_path, **env))
+        return checker.compute_numbers()["tool_count"], checker.hosted_tool_names()
+
+    # Prod's shape: paper and screens for every host.
+    count, names = served(KEEL_LISTED_PAPER_HOSTS="all", KEEL_LISTED_SCREENS_HOSTS="all")
+    assert count == 35
+    assert LISTED_PAPER_TOOLS <= names and len(names) == count
+    # The deprecated alias still means "all", as listed_paper_hosts() reads it.
+    count, _ = served(KEEL_LISTED_PAPER="true", KEEL_LISTED_SCREENS_HOSTS="all")
+    assert count == 35
+
+    # Controls: paper off for every caller → the same surface without the pair.
+    for env in (
+        {"KEEL_LISTED_SCREENS_HOSTS": "all"},
+        {"KEEL_LISTED_PAPER_HOSTS": "", "KEEL_LISTED_SCREENS_HOSTS": "all"},
+        {"KEEL_LISTED_PAPER_HOSTS": "claude", "KEEL_LISTED_SCREENS_HOSTS": "all"},
+        {"KEEL_LISTED_PAPER": "0", "KEEL_LISTED_SCREENS_HOSTS": "all"},
+    ):
+        count, names = served(**env)
+        assert count == 33, env
+        assert not (LISTED_PAPER_TOOLS & names), env
+    count, _ = served()
+    assert count == 29
+
+
+def test_paper_reader_parses_exactly_as_the_server_does(tmp_path, monkeypatch):
+    """The generator's reader of the prod values agrees with the SDK's own
+    ``listed_paper_hosts()`` over the same values, and refuses what the server
+    refuses (an unknown host key, a malformed alias, the variable set twice)."""
+    checker = _load_checker()
+    from keel.tools.outcomes._toolsets import listed_paper_hosts
+
+    cases = [
+        {},
+        {"KEEL_LISTED_PAPER_HOSTS": "all"},
+        {"KEEL_LISTED_PAPER_HOSTS": " ALL "},
+        {"KEEL_LISTED_PAPER_HOSTS": "claude"},
+        {"KEEL_LISTED_PAPER_HOSTS": "claude,chatgpt"},
+        {"KEEL_LISTED_PAPER_HOSTS": "claude,all"},
+        {"KEEL_LISTED_PAPER": "1"},
+        {"KEEL_LISTED_PAPER": "false"},
+        {"KEEL_LISTED_PAPER": "1", "KEEL_LISTED_PAPER_HOSTS": "claude"},
+    ]
+    for env in cases:
+        monkeypatch.setattr(checker, "MCP_PROD_VALUES", _prod_values(tmp_path, **env))
+        monkeypatch.delenv("KEEL_LISTED_PAPER", raising=False)
+        monkeypatch.delenv("KEEL_LISTED_PAPER_HOSTS", raising=False)
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        assert checker.prod_listed_paper_all_hosts() == ("all" in listed_paper_hosts()), env
+
+    for env in ({"KEEL_LISTED_PAPER_HOSTS": "everyone"}, {"KEEL_LISTED_PAPER": "maybe"}):
+        monkeypatch.setattr(checker, "MCP_PROD_VALUES", _prod_values(tmp_path, **env))
+        with pytest.raises(ValueError, match="KEEL_LISTED_PAPER"):
+            checker.prod_listed_paper_all_hosts()
+    twice = tmp_path / "twice.yaml"
+    twice.write_text(
+        "env:\n"
+        "  - {name: KEEL_LISTED_PAPER_HOSTS, value: all}\n"
+        "  - {name: KEEL_LISTED_PAPER_HOSTS, value: claude}\n"
+    )
+    monkeypatch.setattr(checker, "MCP_PROD_VALUES", str(twice))
+    with pytest.raises(RuntimeError, match="2 times"):
+        checker.prod_listed_paper_all_hosts()
+
+
+def test_hosted_paper_lines_pass_the_copy_law_in_plain_form():
+    """The paper tools' registry copy says "paper-trading run"; the scanned
+    renders print "paper run", and nothing else in the line is rewritten."""
+    checker = _load_checker()
+    assert checker._hosted_line("Starts a paper-trading run of x. More.") == (
+        "Starts a paper run of x"
+    )
+    assert checker._hosted_line("Paper trading run") == "Paper run"
+    # Control: other forbidden words are untouched, so the copy law still reds them.
+    assert checker._hosted_line("trading run") == "trading run"
+    forbidden = checker.load_forbidden_text_re()
+    paper = [t for t in checker.listed_tools() if t["name"].startswith("keel_paper_")]
+    if checker.prod_listed_paper_all_hosts():
+        assert len(paper) == 2
+    for tool in paper:
+        assert not forbidden.search(tool["description"]), tool
+
+
+def test_help_topic_count_does_not_depend_on_who_generates(monkeypatch):
+    """Q-9839. The help index filters per caller, and unbound each filter asks
+    the local caller's own /v1/me, so a plain --write counted the generating
+    developer's account (38, 39 and 40 were all committed). The count is bound
+    to the published surface: level 1 off, xyz off, Research served.
+
+    Arms: the same count under a caller with level 1 on, xyz on and Research
+    off as under the suite's defaults (seed: drop the binding → the counts
+    differ); non-vacuity: those caller states DO move the unbound index."""
+    from keel.tools.outcomes import _l1_local, _research_local, _xyz_local
+    from keel.tools.outcomes import help as help_tool
+    from keel.tools.outcomes._toolsets import LEVEL1_CAPABILITIES, Level1State
+
+    checker = _load_checker()
+    baseline = checker.compute_numbers()["help_topics"]
+    unbound_baseline = len(help_tool._list_bundled_topics())
+
+    on = Level1State(on=True, capabilities=frozenset(LEVEL1_CAPABILITIES))
+    monkeypatch.setattr(_l1_local, "local_level1", lambda: on)
+    monkeypatch.setattr(_xyz_local, "local_xyz_active", lambda: True)
+    # Non-vacuity: this caller's own index differs from the suite's (level 1 on and xyz on each add a topic; with
+    # Research off as well the three cancel to the same count since the batch's topic changes, so that state cannot
+    # show the index moving: INT9, 2026-12-17).
+    assert len(help_tool._list_bundled_topics()) != unbound_baseline
+    assert checker.compute_numbers()["help_topics"] == baseline
+    monkeypatch.setattr(_research_local, "local_research_served", lambda: False)
+    assert checker.compute_numbers()["help_topics"] == baseline

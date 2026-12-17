@@ -28,6 +28,25 @@ NARROW_PARAM: dict[str, Any] = {
     ),
 }
 
+#: A COPY's `narrow_to_plan` (Q-8395, founder 2026-11-24, replacing D-40's refuse-then-repeat for copies): on by
+#: default, so `keel_strategy_fork` and `keel screener copy` make the copy fitted in one call and refuse nothing.
+#: The run and save tools keep :data:`NARROW_PARAM` (off by default).
+COPY_NARROW_PARAM: dict[str, Any] = {
+    "type": "boolean",
+    "default": True,
+    "description": (
+        "A screen that resolves to more coins than the plan covers is copied with the highest-volume coins the "
+        "plan covers, and the result's `plan_narrowed_notice` says what was kept. False refuses that copy "
+        "and copies nothing."
+    ),
+}
+
+
+def narrow_asked(args: dict) -> bool:
+    """Whether a copy fits the plan: yes unless the call says false (:data:`COPY_NARROW_PARAM`)."""
+    return args.get("narrow_to_plan") is not False
+
+
 #: The remedy keys an agent surface carries (they name no other plan).
 _REMEDY_KEYS: tuple[str, ...] = ("kind", "max_coins", "resolved_coins", "apply", "words", "options")
 
@@ -159,9 +178,11 @@ def findings_fields(findings: Any) -> dict[str, Any]:
 
 
 __all__ = [
+    "COPY_NARROW_PARAM",
     "NARROW_PARAM",
     "apply_narrow_recovery",
     "coins_detail",
     "findings_fields",
+    "narrow_asked",
     "narrowed_fields",
 ]

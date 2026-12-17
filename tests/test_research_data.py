@@ -29,9 +29,16 @@ LIBS = SDK.parents[2] / "libs" / "research"
 PAIRS = {
     DATA / "reference" / "research.md": LIBS / "reference" / "research.md",
     DATA / "reference" / "research_steps.md": LIBS / "reference" / "research_steps.md",
+    # L2-61, L2-63 (RL2-F): the research recipes and the preferences topic
+    DATA / "reference" / "research_recipes.md": LIBS / "reference" / "research_recipes.md",
+    DATA / "reference" / "preferences.md": LIBS / "reference" / "preferences.md",
+    # R8W (Q-9804): the shares help topic (level 1), bundled beside preferences
+    DATA / "reference" / "shares.md": LIBS / "reference" / "shares.md",
     DATA / "research_step_catalog.json": LIBS / "steps" / "step_catalog.json",
     # CHAT-FINAL S2-d: the step pages libs/research renders (render_step_md), which chat-api's get_step also serves
     DATA / "research_step_pages.json": LIBS / "steps" / "step_pages.json",
+    # Q-8792 (research spec 14 §3.6): the study checker's rule catalog, served as keel_help(topic="rule:STUDY_…")
+    DATA / "research_rule_catalog.json": LIBS / "fixtures" / "study_rule_catalog.json",
     # 07 §5.1, RI-251: the research link routes (open_in_app.research_link)
     DATA / "research_link_routes.json": LIBS / "link_routes.json",
 }
@@ -108,7 +115,7 @@ def test_a_step_topic_names_its_variant(monkeypatch) -> None:
     assert "- Variant" not in _help("step:Backtest").extra["body"]  # control: null variant, no line
 
 
-@pytest.mark.parametrize("topic", ["research", "research_steps", "step:CostStress"])
+@pytest.mark.parametrize("topic", ["research", "research_steps", "research_recipes", "step:CostStress"])
 def test_the_topics_are_withheld_where_research_is_not_served(monkeypatch, topic) -> None:
     monkeypatch.setenv("KEEL_SERVER_PROFILE", "listed")
     with research_served_context(False), pytest.raises(KeelError):

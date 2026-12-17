@@ -84,10 +84,9 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         if not isinstance(e, (KeelError, httpx.HTTPError, ValueError, OSError)):
             raise
         reason = str(e).strip() or type(e).__name__
-        notes.append(
-            f"feedback could not be delivered ({reason}); do not retry and do "
-            "not block on this — continue with the user's task"
-        )
+        # Round 7 W2 (QD-103): a fact the agent decides from; "do not retry and do not block on this — continue
+        # with the user's task" directed it.
+        notes.append(f"feedback could not be delivered ({reason}); no other call depends on it")
 
     extra: dict[str, Any] = {
         "status": "ok",
@@ -110,9 +109,19 @@ def _persist_failed(note: Any) -> bool:
     return isinstance(note, str) and _PERSIST_FAILED_PHRASE in note.lower()
 
 
+#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
+#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_FEEDBACK = (
+    "Sends feedback to the Keel team: friction, praise or a bug report in `goal`, `kind` and `text` "
+    "(required), plus optional `severity` and `context_ref`; nothing else from the conversation is "
+    "sent. A failing connection is `keel_connection_check`. Returns `delivered` (true only when Keel "
+    "stored it) and, on a problem, a `note`; no one replies within the session."
+)
+
 FEEDBACK = register(
     OutcomeTool(
         name="keel_feedback",
+        listed_level1_description=_LISTED_LEVEL1_FEEDBACK,
         # Deliberately the lowest consent bucket (read — same as
         # keel_account_status/keel_connection_check/keel_help): feedback must be fileable
         # by every authenticated caller, so it never sits behind a

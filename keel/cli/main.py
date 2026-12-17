@@ -28,7 +28,52 @@ except PackageNotFoundError:
     from keel import __version__ as _KEEL_VERSION
 
 
-@click.group()
+#: The formats a script or an agent parses: a usage error answers in them as a refusal does.
+_STRUCTURED_FORMATS = frozenset({"json", "table", "tsv"})
+
+
+def _asked_format(ctx: click.Context) -> str:
+    """The format the call asked for: a subcommand's own ``--format`` (still unparsed when its usage failed), else
+    the root's, else the context's default (json for an agent)."""
+    words = list(ctx.args)
+    for i, word in enumerate(words):
+        if word == "--format" and i + 1 < len(words):
+            return words[i + 1]
+        if word.startswith("--format="):
+            return word.split("=", 1)[1]
+    return (ctx.obj or {}).get("format") or default_format()
+
+
+class KeelGroup(click.Group):
+    """F24 (L4-05): Click's own usage errors (an unknown flag, a missing argument, a bad value) answer in the one
+    refusal shape when the call asked for structured output, as every outcome refusal does: code ``usage_error``,
+    cause ``invalid_input`` with level 1 on, Click's message, exit 2. A person at a terminal (human format) still gets
+    Click's usage text. A usage error is raised while a subcommand's context is made, inside this group's
+    :meth:`invoke`, so the root sees every one but a malformed root option."""
+
+    def invoke(self, ctx: click.Context):
+        try:
+            return super().invoke(ctx)
+        except click.UsageError as e:
+            fmt = _asked_format(ctx)
+            if fmt not in _STRUCTURED_FORMATS:
+                raise
+            from keel.errors import KeelError
+            from keel.output import emit_error
+
+            path = e.ctx.command_path if e.ctx is not None else ctx.command_path
+            err = KeelError(
+                e.format_message(),
+                error_code="usage_error",
+                exit_code=e.exit_code,
+                suggestion=f"`{path} --help` prints its arguments and options.",
+            )
+            err.cause = "invalid_input"
+            emit_error(err, fmt, tool=None, args=None)
+            raise click.exceptions.Exit(e.exit_code) from None
+
+
+@click.group(cls=KeelGroup)
 @click.version_option(version=_KEEL_VERSION, prog_name="keel")
 @click.option(
     "--format",
@@ -37,11 +82,26 @@ except PackageNotFoundError:
     default=None,
     help="Output format (default: auto-detect from context)",
 )
-@click.option("--dry-run", is_flag=True, help="Preview without side effects")
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    # L2-44: a command that would act and has no dry run refuses the flag and does nothing.
+    help="Preview without side effects, on commands that support it (reads, and commands with their own "
+    "--dry-run); any other command refuses it and does nothing.",
+)
 @click.option("--verbose", is_flag=True, help="Verbose output")
 @click.pass_context
 def cli(ctx: click.Context, fmt: str | None, dry_run: bool, verbose: bool) -> None:
-    """Keel — AI-native strategy development CLI."""
+    """Keel: build, backtest and study strategies for Hyperliquid perps, run them on paper or live, and read every
+    result, from the terminal.
+
+    A first result with no strategy idea of your own: keel library list, keel library fork <slug>, then keel
+    backtest run <strategy_id>.
+
+    Signing in where no browser opens (SSH, CI):
+
+    \b
+        keel auth login --key <your-api-key>"""
     # Surface self-identification (spec 08 R5): commits made from the CLI
     # attribute as `cli` regardless of which client minted the token.
     from keel.surface import set_surface
@@ -98,3 +158,64 @@ cli.add_command(arm)
 cli.add_command(context)
 cli.add_command(project)
 cli.add_command(open_cmd)
+
+
+# ── L2-44: the global --dry-run on the hand-written commands ────────────
+#
+# The outcome commands refuse --dry-run where they would act (``_cli_adapter.dry_run_supported``). The hand-written
+# ones above read no dry run either, so each that is not a read refuses it the same way, before it runs: `keel
+# --dry-run context add` appended to the notes file. A new hand-written command refuses the flag until it is named
+# here as a read.
+
+#: The top-level names of the hand-written commands (everything added above).
+_DRY_RUN_HAND_WRITTEN = frozenset(
+    {"auth", "mcp", "universe", "skills", "arm", "context", "project", "open"}
+)
+#: The hand-written commands that only read (they write no file, setting or request that changes anything).
+_DRY_RUN_READS = frozenset(
+    {
+        ("auth", "whoami"),
+        ("auth", "status"),
+        ("arm", "status"),
+        ("context", "show"),
+        ("skills", "list"),
+        ("skills", "show"),
+        ("universe", "get"),
+        ("universe", "categories"),
+        ("universe", "instruments"),
+        ("universe", "classes"),
+        ("project", "hooks"),
+        ("open",),
+    }
+)
+_DRY_RUN_GUARD = "_keel_dry_run_guard"
+
+
+def dry_run_guarded(command: click.Command) -> bool:
+    """Whether ``command`` refuses the global ``--dry-run`` (L2-44)."""
+    return bool(getattr(command.callback, _DRY_RUN_GUARD, False))
+
+
+def _guard_dry_run(command: click.Command, path: tuple[str, ...]) -> None:
+    if isinstance(command, click.Group):
+        for name, sub in command.commands.items():
+            _guard_dry_run(sub, (*path, name))
+        return
+    inner = command.callback
+    if path in _DRY_RUN_READS or inner is None or dry_run_guarded(command):
+        return
+
+    def guarded(*args, **kwargs):
+        ctx = click.get_current_context()
+        if (ctx.obj or {}).get("dry_run"):
+            from keel.tools.outcomes._cli_adapter import refuse_dry_run, typed_command
+
+            refuse_dry_run(typed_command(), (ctx.obj or {}).get("format") or "json")
+        return inner(*args, **kwargs)
+
+    setattr(guarded, _DRY_RUN_GUARD, True)
+    command.callback = guarded
+
+
+for _name in sorted(_DRY_RUN_HAND_WRITTEN):
+    _guard_dry_run(cli.commands[_name], (_name,))

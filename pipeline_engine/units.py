@@ -68,6 +68,62 @@ def unit_words(output: str, unit: str, *, keys: tuple[str, ...] = UNIT_KEYS) -> 
     return f"{output} is {_ALL_UNIT_WORDS[unit]}"
 
 
+def _number_words(value: float) -> str:
+    """A bound as a person reads it: ``.12g``, a true minus sign, never ``-0``."""
+    return format(0.0 if value == 0 else value, ".12g").replace("-", "−")
+
+
+def output_words(
+    output: str,
+    unit: str,
+    *,
+    value_type: str | None = None,
+    domain: dict | None = None,
+    domain_source: str | None = None,
+    tier: str | None = None,
+    keys: tuple[str, ...] = UNIT_KEYS,
+) -> str:
+    """An output's unit sentence, read from its descriptor (Q-9647).
+
+    A known unit reads exactly as :func:`unit_words`. An unknown unit states
+    what the output's descriptor does know, the two facts a screen run reads
+    from that same descriptor (``OutputDescriptor.value_type`` and
+    ``.domain``): its type, and its range when the type or the walk bounds it.
+
+    - an interval: ``x is a SignalSeries from 0 to 1, with no declared unit``
+    - a set: ``x is a BinarySignal of 0 or 1, with no declared unit``
+    - no range: ``x is a SignalSeries with no declared unit``
+
+    A range the walk did not prove but read off the type's soft refinement
+    (``domain_source="refinement"``, ``tier="soft"``: ForecastSeries' −20 to 20,
+    NormalizedSignal's, RankSignal's) is the type's nominal range, which nothing
+    caps: ``x is a ForecastSeries, nominally from −20 to 20 (its type does not cap
+    it), with no declared unit`` (Q-9950; FR2-P2 29c, an uncapped ForecastScaler
+    output read as capped). The descriptor and its domain are unchanged.
+
+    Nothing is guessed: the unit stays ``unknown``, and no unit is derived
+    from the type. With no ``value_type`` in hand the sentence is
+    :func:`unit_words`'s, as before. The article is ``an`` before a vowel;
+    numbers are ``.12g`` with a true minus sign. The TypeScript twin and its
+    vectors: ``OUTPUT_WORDS_VECTORS`` in ``units_test.py``.
+    """
+    if unit != "unknown" or not value_type:
+        return unit_words(output, unit, keys=keys)
+    article = "an" if value_type[0] in "AEIOUaeiou" else "a"
+    said = f"{output} is {article} {value_type}"
+    domain = domain or {}
+    if "interval" in domain:
+        low, high = (_number_words(v) for v in domain["interval"])
+        if domain_source == "refinement" and tier == "soft":
+            return f"{said}, nominally from {low} to {high} (its type does not cap it), with no declared unit"
+        return f"{said} from {low} to {high}, with no declared unit"
+    if domain.get("set"):
+        values = [_number_words(v) for v in domain["set"]]
+        listed = values[0] if len(values) == 1 else f"{', '.join(values[:-1])} or {values[-1]}"
+        return f"{said} of {listed}, with no declared unit"
+    return f"{said} with no declared unit"
+
+
 def format_unit_value(value: float, unit: str, *, keys: tuple[str, ...] = UNIT_KEYS) -> str:
     """Render a literal in its declared unit, without changing stored values.
 

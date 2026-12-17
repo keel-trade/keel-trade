@@ -365,10 +365,17 @@ def openai_card_resource_uri(kind: str) -> str:
 def _app_origin() -> str:
     """Origin of the Keel web app the cards embed/fetch/link into.
 
-    Same env the tool adapters consult (``KEEL_APP_URL``, hard-set by
-    hosted deployments) with the prod default — one URL source of truth.
+    Same rule as the tool context's default (3C-34, ``_base._default_app_url``): a hosted process reads
+    ``KEEL_APP_URL`` (its settings require it) with the prod default, as before; a local server reads
+    ``keel.config.configured_app_origin`` (``KEEL_APP_URL`` first, else the configured API's app twin), so one
+    pointed at staging names the staging app.
     """
-    base = os.environ.get("KEEL_APP_URL", "https://app.usekeel.io")
+    from keel.config import DEFAULT_APP_URL, configured_app_origin
+    from keel.hosting import is_hosted
+
+    base = (
+        os.environ.get("KEEL_APP_URL", DEFAULT_APP_URL) if is_hosted() else configured_app_origin()
+    )
     parts = urlsplit(base)
     if parts.scheme and parts.netloc:
         return f"{parts.scheme}://{parts.netloc}"
@@ -602,12 +609,13 @@ def register_card_resources(mcp_server) -> list[str]:
     for kind in active_card_kinds():
         html = build_card_html(kind, paper_stamp=kind == "live" and paper_stamp_served())
         title = _CARD_TITLES[kind]
+        described = resource_widget_description(kind)
         mcp_server.add_resource(
             TextResource(
                 uri=card_resource_uri(kind),
                 name=f"keel-card-{kind}",
                 title=f"{title} card",
-                description=f"Keel {title} card (MCP Apps widget).",
+                description=described,
                 text=html,
                 mime_type=MCP_APPS_MIME,
                 # prefersBorder false: Claude web is borderless by default
@@ -621,15 +629,33 @@ def register_card_resources(mcp_server) -> list[str]:
                 uri=openai_card_resource_uri(kind),
                 name=f"keel-card-{kind}-openai",
                 title=f"{title} card (Apps SDK)",
-                description=f"Keel {title} card (ChatGPT Apps SDK widget).",
+                description=described,
                 text=html,
                 mime_type=OPENAI_WIDGET_MIME,
                 meta={
                     "openai/widgetCSP": _openai_widget_csp(),
                     "openai/widgetDomain": _openai_widget_domain(),
                     "openai/widgetPrefersBorder": False,
+                    "openai/widgetDescription": described,
                 },
             )
         )
         registered.append(openai_card_resource_uri(kind))
     return registered
+
+
+def resource_widget_description(kind: str) -> str:
+    """What a card resource says the person already sees: the kind's :data:`WIDGET_DESCRIPTIONS` sentence.
+
+    R8C item 2 (the 2026-12-16 ChatGPT walk: ChatGPT drew its own block repeating every Keel card). OpenAI's
+    reference documents ``openai/widgetDescription`` only on the COMPONENT RESOURCE ("Human-readable summary surfaced
+    to the model when the component loads, reducing redundant assistant narration";
+    developers.openai.com/apps-sdk/reference), and since 2026-02-02 it "takes precedence over ``resource.description``"
+    (Apps SDK changelog). Keel published it on the tool descriptor only, where the reference lists no such key, and
+    each resource's description read "Keel Backtest card (MCP Apps widget).", which says nothing about what the card
+    shows. So the ChatGPT twin carries the key in its ``_meta`` (the ``resources/read`` contents item, beside the CSP
+    ChatGPT already honours) and both resources carry the sentence as their MCP ``description``, the standard field a
+    host reading the MCP Apps resource gets (ChatGPT's fallback). The MCP Apps resource's ``_meta`` stays free of
+    ChatGPT keys. Same sentences as the descriptor's: no new text, and the descriptor keeps its key.
+    """
+    return WIDGET_DESCRIPTIONS.get(kind) or f"Keel {_CARD_TITLES[kind]} card."

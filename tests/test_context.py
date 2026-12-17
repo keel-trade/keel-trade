@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
-
 from keel.cli.main import cli
 from keel.context import (
     append_user_context,
@@ -23,6 +22,8 @@ runner = CliRunner()
 @pytest.fixture
 def tmp_home(monkeypatch, tmp_path):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    # L2-45: the user layer follows KEEL_CONFIG_DIR; a developer's own setting must not send these writes there.
+    monkeypatch.delenv("KEEL_CONFIG_DIR", raising=False)
     return tmp_path
 
 

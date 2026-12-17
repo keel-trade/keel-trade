@@ -12,14 +12,17 @@ import json
 import logging
 from typing import Any
 
-from keel.errors import KeelError
+from keel.errors import KeelError, refusal_shape
 
 from ._base import (
     OutcomeResult,
     OutcomeTool,
     ToolContext,
     envelope_error,
+    level1_inputs,
+    level1_schema_view,
     listed_ignored_arguments,
+    listed_required_now,
 )
 from ._channels import (
     CARD_META_KEY,
@@ -27,17 +30,25 @@ from ._channels import (
     ERROR_FIELDS,
     card_line_retired,
     card_meta_move,
+    card_meta_unread,
     is_error_envelope,
+    is_plan_issues_envelope,
     is_plan_limit_envelope,
     kind_for_tool,
+    level1_lines,
     nonview_text_only,
     partition,
+    study_issue_codes,
 )
 from ._strategy_view import VIEW_TOOLS
 from ._toolsets import (
+    LEVEL1_INPUT_KEY,
     LISTED_PARAM_ALIASES,
+    ONE_ITEM_LISTS,
     PARAM_ALIASES,
     RETIRED_ARGUMENTS,
+    client_cards_context,
+    declared_card_capability,
     is_listed_profile,
     is_tool_loaded,
     load_toolsets,
@@ -56,7 +67,54 @@ __all__ = [
 ]
 
 
+#: hip3-markets S00 §3.8, S06 §5.5.1: tools whose published copy follows the
+#: caller's claims text. In the ``live`` text each one's description and input
+#: schema pass through its module's ``live_description`` / ``live_input_schema``;
+#: a caller in ``crypto_only`` (every unbound surface: the CLI, a local server,
+#: the hosted server's own build) publishes HEAD's copy byte for byte. The hosted
+#: server swaps a live caller's copy in per request (``services/mcp-server``
+#: ``dispatch._with_xyz_copy``), as it does Research's.
+LIVE_COPY_TOOLS: frozenset[str] = frozenset({"keel_strategy_compose"})
+
+
+def _caller_live_claims(tool: OutcomeTool) -> dict[str, str] | None:
+    """The caller's live claims when ``tool`` has live copy, else ``None``."""
+    if tool.name not in LIVE_COPY_TOOLS:
+        return None
+    from ._toolsets import served_live_claims
+
+    return served_live_claims()
+
+
 def effective_description(tool: OutcomeTool) -> str:
+    """The description published for the active server profile, in the
+    caller's claims text (:data:`LIVE_COPY_TOOLS`)."""
+    text = _profile_description(tool)
+    live = _caller_live_claims(tool)
+    if live is None:
+        return text
+    from .strategy_compose import live_description
+
+    return live_description(text, live)
+
+
+def _reviewed_listed_description(tool: OutcomeTool) -> str:
+    """The listed profile's reviewed copy of ``tool`` for this host: the
+    Research, screens and paper forms while each is served, else the base."""
+    from . import _toolsets
+    from ._base import LISTED_RESEARCH_COPY
+
+    if tool.name in LISTED_RESEARCH_COPY and _toolsets.research_served():
+        # 00 §H14 (D-20): the trimmed Screens copy rides Research only.
+        return LISTED_RESEARCH_COPY[tool.name]
+    if tool.listed_screens_description is not None and _toolsets.listed_screens_enabled():
+        return tool.listed_screens_description
+    if tool.listed_paper_description is not None and _toolsets.listed_paper_enabled():
+        return tool.listed_paper_description
+    return tool.listed_description if tool.listed_description is not None else tool.description
+
+
+def _profile_description(tool: OutcomeTool) -> str:
     """The description published for the active server profile.
 
     Listed-profile registrations carry policy-vetted copy (spec 01 R3,
@@ -69,16 +127,16 @@ def effective_description(tool: OutcomeTool) -> str:
         # The listed surface moves only with the listed flag (S06 §3.4.2),
         # never with the SDK release.
         from . import _toolsets
-        from ._base import LISTED_RESEARCH_COPY
+        from ._base import listed_level1_text
 
-        if tool.name in LISTED_RESEARCH_COPY and _toolsets.research_served():
-            # 00 §H14 (D-20): the trimmed Screens copy rides Research only.
-            return LISTED_RESEARCH_COPY[tool.name]
-        if tool.listed_screens_description is not None and _toolsets.listed_screens_enabled():
-            return tool.listed_screens_description
-        if tool.listed_paper_description is not None and _toolsets.listed_paper_enabled():
-            return tool.listed_paper_description
-        return tool.listed_description if tool.listed_description is not None else tool.description
+        reviewed = _reviewed_listed_description(tool)
+        if tool.listed_level1_description is not None and _toolsets.level1_hosted_new():
+            # Level 1 (lane D1; QD-85): the new hosted copy, only for a caller
+            # whose /v1/me block says `hosted_definitions: "new"`, written as a
+            # whole text or as edits to this host's reviewed copy; every other
+            # caller reads the reviewed copy, byte for byte.
+            return listed_level1_text(tool, reviewed)
+        return reviewed
     from . import _toolsets
 
     if tool.name == "keel_app_link" and _toolsets.research_served_bound() is True:
@@ -87,24 +145,53 @@ def effective_description(tool: OutcomeTool) -> str:
         from .open_in_app import RESEARCH_DESCRIPTION
 
         return RESEARCH_DESCRIPTION
+    if tool.level1_description is not None and _toolsets.level1_on():
+        # Level 1 (lane D1): the full profile's level 1 copy while the caller's
+        # /v1/me block is on. Asked only of a tool that declares the copy.
+        return tool.level1_description
     if _toolsets.PAPER_SDK_RELEASED and tool.paper_description is not None:
         return tool.paper_description
     return tool.description
 
 
-def listed_description_for(tool: OutcomeTool, *, research_served: bool) -> str:
+def listed_description_for(
+    tool: OutcomeTool, *, research_served: bool, xyz_active: bool = False
+) -> str:
     """The description ``tool`` publishes with Research served or not (H14).
 
     The hosted server builds its tools once, so its per-caller listing
     (``services/mcp-server`` ``on_list_tools``) swaps each H14 tool's text
-    for the caller's state through this one function."""
-    from ._toolsets import research_served_context
+    for the caller's state through this one function. ``xyz_active`` is the
+    caller's claims text (hip3-markets S00 §3.8; false: HEAD's)."""
+    from ._toolsets import research_served_context, xyz_active_context
 
-    with research_served_context(research_served):
+    with research_served_context(research_served), xyz_active_context(xyz_active):
         return effective_description(tool)
 
 
 def effective_input_schema(tool: OutcomeTool) -> dict:
+    """The input schema published for the active server profile, in the
+    caller's claims text (:data:`LIVE_COPY_TOOLS`), with each level 1 input
+    only while this caller is served it (``_base.level1_schema_view``: a
+    schema that declares none is returned as it is)."""
+    from ._level1_enums import level1_enum_view
+
+    # R3-E (D6 §1): a level 1 choice (paper control's ``replace``) is published while the caller is served it.
+    schema = level1_enum_view(
+        tool.name,
+        level1_schema_view(
+            _profile_input_schema(tool), listed=is_listed_profile(), tool_name=tool.name
+        ),
+    )
+    live = _caller_live_claims(tool)
+    if live is None:
+        return schema
+    from .strategy_compose import live_input_schema
+
+    return live_input_schema(schema, live)
+
+
+def _profile_input_schema(tool: OutcomeTool) -> dict:
     """The input schema published for the active server profile.
 
     Overrides are copy-only (parameter descriptions) EXCEPT for the
@@ -157,14 +244,14 @@ def without_research_properties(name: str, schema: dict) -> dict:
     return out
 
 
-def input_schema_for(tool: OutcomeTool, *, research_served: bool) -> dict:
+def input_schema_for(tool: OutcomeTool, *, research_served: bool, xyz_active: bool = False) -> dict:
     """The schema ``tool`` publishes in tools/list (its FastMCP ``parameters``) with Research served or not. The hosted
     server builds its tools once (on the full profile, served), so its per-caller listing swaps a
     :data:`RESEARCH_ONLY_PROPERTIES` tool's schema for the caller's state through this one function, as
-    ``listed_description_for`` does a description."""
-    from ._toolsets import research_served_context
+    ``listed_description_for`` does a description. ``xyz_active`` is the caller's claims text (false: HEAD's)."""
+    from ._toolsets import research_served_context, xyz_active_context
 
-    with research_served_context(research_served):
+    with research_served_context(research_served), xyz_active_context(xyz_active):
         return _mcp_parameters_schema(tool)
 
 
@@ -238,10 +325,11 @@ def outcome_ref_from_result(result: OutcomeResult) -> dict[str, Any]:
     return ref
 
 
-def error_outcome(envelope: dict[str, Any]) -> dict[str, bool]:
+def error_outcome(envelope: dict[str, Any]) -> dict[str, Any]:
     """What a returned error envelope records on the request outcome slot
     (``keel.hosting.record_outcome``): ``plan_limit`` for a plan-limit
-    refusal, ``is_error`` for every other error.
+    refusal, a failed validation verdict for a study plan with issues,
+    ``is_error`` for every other error.
 
     The ONE verdict both MCP paths read (Q-8224). Locally there is no slot and
     ``_flag_error`` alone decides the wire bit; on the hosted server the
@@ -255,7 +343,44 @@ def error_outcome(envelope: dict[str, Any]) -> dict[str, bool]:
     """
     if is_plan_limit_envelope(envelope):
         return {"plan_limit": True, "is_error": False}
+    if is_plan_issues_envelope(envelope):
+        # Research spec 14 SC-2 (Q-8790): a study plan the checker did not accept is a compile that found issues,
+        # recorded the way a strategy dry run that finds issues is (Q-1840, Q-2368): the verdict and the rule
+        # codes, never the failed-call bit. No new outcome key.
+        return {
+            "validation_ok": False,
+            "issue_codes": study_issue_codes(envelope.get("detail")),
+            "is_error": False,
+        }
     return {"is_error": True}
+
+
+def refusal_envelope(err: KeelError, tool_name: str, args: Any) -> dict[str, Any]:
+    """A raised ``KeelError`` as this MCP call returns it: its wire envelope (:func:`_wire_error`), and for a study
+    plan the checker did not accept the plan answer's ``ready: false`` (``_research_commands.plan_not_ready``,
+    research spec 14 SC-2). One owner for the handler and for every test that needs the envelope a call returns."""
+    envelope = _wire_error(err.to_envelope())
+    if tool_name.startswith("keel_research_"):
+        from ._research_commands import plan_not_ready
+
+        envelope = plan_not_ready(envelope, tool_name, args)
+    # The one refusal shape (lane D2): the call's tool and args name what was refused and complete the call that
+    # would work. Level 1 off: the envelope unchanged.
+    return refusal_shape(envelope, tool=tool_name, args=args if isinstance(args, dict) else None)
+
+
+def _known_now(base_known: frozenset, level1_props: dict) -> set:
+    """The argument names a refusal may call "known" for THIS caller: the
+    tool's own, plus each level 1 input whose capability the caller's service
+    supports now. With no level 1 input it is ``base_known``, today's set."""
+    if not level1_props:
+        return set(base_known)
+    from ._toolsets import level1_state
+
+    state = level1_state()
+    return set(base_known) | {
+        name for name, spec in level1_props.items() if state.supports(spec[LEVEL1_INPUT_KEY])
+    }
 
 
 def _wire_error(envelope: dict[str, Any]) -> dict[str, Any]:
@@ -297,6 +422,19 @@ def _make_handler(tool: OutcomeTool, toolsets: frozenset[str]):
     schema_props: dict = schema.get("properties", {})
     schema_required: set = set(schema.get("required", []))
     known_props: set = set(schema_props.keys())
+    # Level 1 inputs (lane D1) are judged per call, by the caller's own
+    # /v1/me block: the published schema above may omit one (the block was off
+    # when this server was built; the hosted server builds once for every
+    # caller), and a caller that sends it must reach `_base.level1_guard`,
+    # which honours it or says the service does not support it yet. So a
+    # level 1 input is never "unexpected" here; it is "known" in a refusal's
+    # wording only for a caller whose service supports it.
+    level1_props: dict = {
+        name: {k: v for k, v in tool.input_schema["properties"][name].items()}
+        for name in level1_inputs(tool.input_schema)
+    }
+    base_known: frozenset = frozenset(known_props - set(level1_props))
+    all_props: dict = {**level1_props, **schema_props}
     # Accepted and dropped (never an `unexpected argument`): a frozen
     # connector catalog still sends the listed schema's omissions and the
     # retired inputs.
@@ -319,6 +457,9 @@ def _make_handler(tool: OutcomeTool, toolsets: frozenset[str]):
         for old_name, new_name in aliases.items():
             if old_name in args:
                 args[new_name] = args.pop(old_name)
+        # Q-8739: the FastMCP path coerced before validating; a direct call
+        # of this handler gets the same one-item list.
+        args = as_one_item_lists(tool.name, args)
 
         # ── Pre-flight: validate args via spec §13 envelope ─────────
         # FastMCP's auto-pydantic layer would otherwise raise on
@@ -334,9 +475,19 @@ def _make_handler(tool: OutcomeTool, toolsets: frozenset[str]):
         from keel.hosting import record_outcome
 
         provided = set(args.keys())
-        missing_required = sorted(schema_required - provided)
-        unexpected = sorted(provided - known_props)
-        if missing_required or unexpected:
+        # Round 3b item 9 (RW-20): a new hosted caller's save of settings is not held to ``source``.
+        missing_required = sorted(listed_required_now(tool.name, schema_required, args) - provided)
+        known_props = _known_now(base_known, level1_props)
+        unexpected = sorted(provided - known_props - set(level1_props))
+        # Q-8739: an object sent to a union parameter (`costs`) passes the
+        # signature's `dict`; the keys its one object branch requires are
+        # checked here, so the refusal names them and not keel-api's model.
+        shape = [
+            (k, words)
+            for k in sorted(provided & known_props)
+            if (words := union_missing_words(k, all_props[k], args[k])) is not None
+        ]
+        if missing_required or unexpected or shape:
             record_outcome(is_error=True)
             problems: list[str] = []
             if missing_required:
@@ -346,30 +497,42 @@ def _make_handler(tool: OutcomeTool, toolsets: frozenset[str]):
                     f"unexpected argument(s) {', '.join(unexpected)} "
                     f"(known: {', '.join(sorted(known_props)) or '(none)'})"
                 )
+            problems.extend(words for _, words in shape)
+            if missing_required or unexpected:
+                reason = (
+                    f"Re-call `{tool.name}` with the named arguments above. "
+                    f"Drop any unknown arg names; pass the required ones."
+                )
+            else:
+                reason = SHAPE_REASON.format(tool=tool.name)
+            example, action = _usage_example_and_action(
+                tool.name,
+                schema_props,
+                missing_required,
+                [*missing_required, *(k for k, _ in shape)],
+                reason,
+            )
             return json.dumps(
-                _research_usage_link(
-                    envelope_error(
-                        code="usage_error",
-                        message=f"Invalid arguments to {tool.name}: " + "; ".join(problems) + ".",
-                        what_was_expected=(
-                            f"An arguments object matching the tool's inputSchema "
-                            f"(required={sorted(schema_required)}, "
-                            f"known={sorted(known_props)})."
-                        ),
-                        example={
-                            k: schema_props[k].get("description", "") for k in sorted(known_props)
-                        },
-                        suggested_next_action={
-                            "tool": tool.name,
-                            "args": {k: None for k in missing_required},
-                            "reason": (
-                                f"Re-call `{tool.name}` with the named arguments above. "
-                                f"Drop any unknown arg names; pass the required ones."
+                refusal_shape(
+                    _research_usage_link(
+                        envelope_error(
+                            code="usage_error",
+                            message=f"Invalid arguments to {tool.name}: "
+                            + "; ".join(problems)
+                            + ".",
+                            what_was_expected=(
+                                f"An arguments object matching the tool's inputSchema "
+                                f"(required={sorted(schema_required)}, "
+                                f"known={sorted(known_props)})."
                             ),
-                        },
+                            example=example,
+                            suggested_next_action=action,
+                        ),
+                        tool.name,
+                        args,
                     ),
-                    tool.name,
-                    args,
+                    tool=tool.name,
+                    args=args,
                 ),
                 default=str,
             )
@@ -395,7 +558,12 @@ def _make_handler(tool: OutcomeTool, toolsets: frozenset[str]):
             )
         elif is_hosted():
             record_outcome(is_error=True)
-            return json.dumps(_wire_error(hosted_auth_error().to_envelope()), default=str)
+            return json.dumps(
+                refusal_shape(
+                    _wire_error(hosted_auth_error().to_envelope()), tool=tool.name, args=args
+                ),
+                default=str,
+            )
 
         _app_url = _os.environ.get("KEEL_APP_URL")
         _share_url_root = _os.environ.get("KEEL_SHARE_URL_ROOT")
@@ -416,7 +584,7 @@ def _make_handler(tool: OutcomeTool, toolsets: frozenset[str]):
             # parse one structure across both channels. The slot's verdict
             # is read off the SAME envelope the wire bit is (Q-8224): a plan
             # limit records `plan_limit`, never `is_error`.
-            envelope = _wire_error(e.to_envelope())
+            envelope = refusal_envelope(e, tool.name, args)
             record_outcome(**error_outcome(envelope))
             return json.dumps(envelope, default=str)
         except Exception:  # noqa: BLE001
@@ -426,17 +594,21 @@ def _make_handler(tool: OutcomeTool, toolsets: frozenset[str]):
             # model and the user read (Q-2273 L3).
             logging.getLogger(__name__).exception("Unexpected error in %s", tool.name)
             return json.dumps(
-                envelope_error(
-                    code="internal_error",
-                    message=f"Unexpected error in {tool.name}; the call did not complete.",
-                    what_was_expected="A successful tool call.",
-                    example={},
-                    suggested_next_action={
-                        "tool": "keel_connection_check",
-                        "args": {},
-                        # Host-neutral (Q-2268): the tool, never the CLI verb.
-                        "reason": "keel_connection_check checks the connection to Keel.",
-                    },
+                refusal_shape(
+                    envelope_error(
+                        code="internal_error",
+                        message=f"Unexpected error in {tool.name}; the call did not complete.",
+                        what_was_expected="A successful tool call.",
+                        example={},
+                        suggested_next_action={
+                            "tool": "keel_connection_check",
+                            "args": {},
+                            # Host-neutral (Q-2268): the tool, never the CLI verb.
+                            "reason": "keel_connection_check checks the connection to Keel.",
+                        },
+                    ),
+                    tool=tool.name,
+                    args=args,
                 ),
                 default=str,
             )
@@ -473,6 +645,11 @@ _OPERATIONAL_FIELDS: tuple[tuple[str, str, str], ...] = (
     # `window` object on a completed run; else the submit's window-moved
     # sentence (Q-1842) on a keel-api that serves no object.
     ("window", "window", DATA),
+    # The basket's coverage (founder ruling 2026-12-07): how many markets were
+    # tradable at the start, when every one was, and the rerun window where
+    # all trade — the one line under the headline when the worker's
+    # BASKET_PARTIAL note is present.
+    ("basket", "basket", DATA),
     # How much of that window held positions (spec 07 §5, Q-1993's stamp):
     # the app's one line, so a mostly-warm-up window reads as one.
     ("exposure", "exposure", DATA),
@@ -505,6 +682,8 @@ _OPERATIONAL_FIELDS: tuple[tuple[str, str, str], ...] = (
     ("quota_notice", "quota", DATA),
     # The paper/live timeframe heads-up on a run (doc 07 §5, D-14).
     ("floor_notice", "plan", DATA),
+    # What one study runs, on the fifth run of one strategy in 30 minutes (Q-8761 part 1, research spec 14 §3.7).
+    ("sweep_note", "study", DATA),
     # Plans v3 (spec 02 §C4.2, §C4.3a): the limits a composed source would meet, and what the coin cap kept.
     ("plan_findings_notice", "plan limit", DATA),
     ("plan_narrowed_notice", "plan kept", DATA),
@@ -737,7 +916,7 @@ def _render_field(field: str, envelope: dict) -> str | None:
         return reference_line(envelope.get("reference"), comparison=kind == "comparison")
     if field == "realism":
         return realism_line(envelope.get("realism"), envelope.get("capital_guide"))
-    if field in ("exposure", "sides", "cost_model", "capital_guide"):
+    if field in ("basket", "exposure", "sides", "cost_model", "capital_guide"):
         block = envelope.get(field)
         line = block.get("line") if isinstance(block, dict) else None
         return line if isinstance(line, str) and line else None
@@ -978,6 +1157,12 @@ def view_tool_result(envelope_json: str, tool_name: str | None = None) -> Any:
             text += "\n\n" + _error_json_after_lines(envelope, envelope_json, lines)
         if card_meta_move():
             meta[CARD_META_KEY] = {}
+        if card_kind is not None:
+            # Card audit F4 (Q-9793): a card draws a person's line for a level 1 refusal (``detail.card_words``), never
+            # the agent's message; the text above keeps the message whole.
+            from ._card_words import refusal_card_words, with_card_limit_view
+
+            envelope = with_card_limit_view(refusal_card_words(envelope))
         return ToolResult(
             content=[TextContent(type="text", text=text)],
             structured_content=envelope,
@@ -987,7 +1172,8 @@ def view_tool_result(envelope_json: str, tool_name: str | None = None) -> Any:
     structured, card = (
         partition(envelope, channel_kind) if channel_kind in CHANNEL_MAP else (envelope, {})
     )
-    if card:
+    # FR3 item 35: a local no-card session (level 1 on) is sent no card data; every other caller's meta is today's
+    if card and not card_meta_unread():
         meta[CARD_META_KEY] = card
 
     view = envelope.get("view")
@@ -1004,17 +1190,31 @@ def view_tool_result(envelope_json: str, tool_name: str | None = None) -> Any:
         )
 
     # No catalogue line ⇒ the text block is the markdown, byte for byte. A
-    # card-backed result also carries CARD_SHOWN_LINE until the probe
-    # retires it (spec 02 §2.6, R-9).
+    # card-backed result carried CARD_SHOWN_LINE until R10A item 3 retired it
+    # by default (spec 02 §2.6, R-9; the instructions head says its fact); a
+    # dry run keeps DRAFT_CHECK_LINE, which says what its own card leaves out.
     text = markdown
-    extra_lines = operational_lines(envelope)
+    # Level 1 (R3-G, T16): each level 1 key the answer carries, as a line of the text block (claude.ai's only
+    # channel). Off, no envelope carries one, so the text is today's.
+    extra_lines = operational_lines(envelope) + level1_lines(envelope, channel_kind)
+    # Q-8430: a `next` the markdown already says is not said twice. The field still rides structuredContent, the
+    # one channel ChatGPT keeps when a card renders (a plan's run call, an empty study list's way to start one);
+    # the text block, the only channel claude.ai reads, already carries the same words.
+    nxt = envelope.get("next")
+    if isinstance(nxt, str) and nxt.strip() and nxt.strip() in markdown:
+        extra_lines = [line for line in extra_lines if line != f"next: {nxt.strip()}"]
     if extra_lines:
         text = markdown.rstrip() + "\n\n" + "\n".join(extra_lines)
-    if card_kind is not None and not card_line_retired():
+    if card_kind is not None:
         # A preface, not a trailer: the link line stays where the reader
         # looks for it (test_widgets pins it last).
-        preface = DRAFT_CHECK_LINE if _is_dry_run(envelope) else CARD_SHOWN_LINE
-        text = preface + "\n\n" + text
+        preface = (
+            DRAFT_CHECK_LINE
+            if _is_dry_run(envelope)
+            else (None if card_line_retired() else CARD_SHOWN_LINE)
+        )
+        if preface is not None:
+            text = preface + "\n\n" + text
 
     return ToolResult(
         content=[TextContent(type="text", text=text)],
@@ -1165,7 +1365,7 @@ def live_result(envelope_json: str, tool_name: str) -> Any:
     card_kind = card_kind_for_tool(tool_name)
     if card_kind is not None:
         meta["ui"] = {"resourceUri": card_resource_uri(card_kind)}
-    if card:
+    if card and not card_meta_unread():
         meta[CARD_META_KEY] = card
     meta["fastmcp"] = {"wrap_result": True}
     text = json.dumps(structured, default=str)
@@ -1209,14 +1409,28 @@ def registration_mode(tool_name: str) -> str:
 def result_for_mode(mode: str, envelope_json: str, tool_name: str) -> Any:
     """The FastMCP result for one envelope, in this tool's registration mode.
 
+    On Claude only, a plan-limit refusal or a near notice carries Keel's plans
+    link in both channels: its last talking point (``with_talking_point``,
+    Q-10610) and, where the text lacks it, one more text block
+    (``keel.plans_link.at_boundary``, QD-102); every other client's result is
+    unchanged.
+
     Every mode stamps MCP ``isError`` on an error envelope (Q-2273 B1): a
     Keel tool RETURNS its failures (Q-1731 — raising would render only
     ``str(exc)`` and drop the ``structuredContent`` a refusal card draws
     from), so the wire bit is the only machine signal a host gets that the
     call failed. The envelope itself is unchanged.
     """
+    from keel.plans_link import at_boundary, with_talking_point
+
+    # QD-102, Q-10610: on Claude only, the plans-link line rides the structured result too (its last talking point),
+    # for a host whose model reads `structuredContent` alone. Every other client: the same string.
+    envelope_json = with_talking_point(envelope_json)
     if mode == "view":
-        result = view_tool_result(envelope_json, tool_name)
+        from ._output_schemas import published_refusal
+
+        # Round 3b item 1 (RW-1): a refusal-shape key the published schema cannot hold is left out.
+        result = view_tool_result(published_refusal(envelope_json, tool_name), tool_name)
     elif mode == "status_wrapped":
         result = status_wrapped_result(envelope_json)
     elif mode == "live":
@@ -1227,7 +1441,40 @@ def result_for_mode(mode: str, envelope_json: str, tool_name: str) -> Any:
         result = receipt_result(envelope_json, tool_name)
     else:
         result = envelope_json
-    return _flag_error(result, envelope_json)
+    result = with_level1_card(result, tool_name)
+    # QD-102: on Claude only, a plan limit's and a near notice's instruction to give the person Keel's plans page,
+    # as one more text block (unless the text already carries it), and the hand-over of any plans link recorded.
+    # Every other client: `result` as it came.
+    return at_boundary(_flag_error(result, envelope_json), envelope_json)
+
+
+#: The card-only key that tells a card its caller has level 1 on (R8C item 7, Q-9797).
+CARD_LEVEL1_KEY = "level1"
+
+
+def with_level1_card(result: Any, tool_name: str) -> Any:
+    """``result`` with ``_meta["keel/card"]["level1"] = True`` for a card tool's answer to a caller with level 1 on.
+
+    The card's level 1 styles key on it (``body[data-level1]``, set by the host adapter from the merged card data),
+    so a change that reaches level 1 accounts only (the F10 to F12 type, contrast and tap-target fixes) needs no
+    envelope field the model would read: ``_meta`` is the card-only channel no host gives the model. Level 1 off, a
+    tool with no card, a local session that draws no card (``card_meta_unread``) and a bare string result (the legacy
+    ``-> str`` mode, which carries no ``_meta``) are returned as they came, byte for byte.
+    """
+    from keel.widgets import card_kind_for_tool
+
+    from ._toolsets import level1_on
+
+    if card_kind_for_tool(tool_name) is None or not hasattr(result, "content") or not level1_on():
+        return result
+    if card_meta_unread():
+        return result
+    meta = dict(getattr(result, "meta", None) or {})
+    card = dict(meta.get(CARD_META_KEY) or {})
+    card[CARD_LEVEL1_KEY] = True
+    meta[CARD_META_KEY] = card
+    result.meta = meta
+    return result
 
 
 def _flag_error(result: Any, envelope_json: str) -> Any:
@@ -1250,6 +1497,10 @@ def _flag_error(result: Any, envelope_json: str) -> Any:
     # its envelope (code, words, retryable false) and goes without the bit.
     if is_plan_limit_envelope(envelope):
         return result
+    # Research spec 14 SC-2 (Q-8790): so is a study plan the checker did not
+    # accept, a compile that found issues in what the caller wrote.
+    if is_plan_issues_envelope(envelope):
+        return result
     from fastmcp.tools import ToolResult
     from mcp.types import TextContent
 
@@ -1262,6 +1513,23 @@ def _flag_error(result: Any, envelope_json: str) -> Any:
         meta={"fastmcp": {"wrap_result": True}},
         is_error=True,
     )
+
+
+def declared_cards_now() -> bool | None:
+    """Round L2, I-13 (A-15, A-16): whether the MCP client of the call in progress declared the MCP Apps extension
+    (it draws cards). Read from the session's declared capabilities, which the local server has from ``initialize``
+    and the hosted server from each request on the 2026-07-28 wire. None outside an MCP call (the CLI, a direct
+    handler call), or when the client declared no capabilities: today's answer."""
+    from fastmcp.server.dependencies import get_context
+
+    try:
+        session = get_context().session
+    except RuntimeError:  # no active MCP context or session: not an MCP call
+        return None
+    capabilities = getattr(session, "client_capabilities", None)
+    if capabilities is None:
+        capabilities = getattr(getattr(session, "client_params", None), "capabilities", None)
+    return declared_card_capability(capabilities)
 
 
 def _make_param_synthesized_handler(tool: OutcomeTool, toolsets: frozenset[str]):
@@ -1294,7 +1562,10 @@ def _make_param_synthesized_handler(tool: OutcomeTool, toolsets: frozenset[str])
     # at the FastMCP boundary, which is the only layer that can carry them.
     # A legacy tool's SUCCESS is still the bare string FastMCP wraps itself.
     def impl(**kwargs: Any) -> Any:
-        return result_for_mode(mode, inner(**kwargs), tool.name)
+        # I-13: the handler (a data page's size, L2-31) and the partition (L2-31, L2-93) read whether this client
+        # draws cards; bound for the one call.
+        with client_cards_context(declared_cards_now()):
+            return result_for_mode(mode, inner(**kwargs), tool.name)
 
     # The frozen-catalog arguments this profile drops ride the signature
     # too, so FastMCP's own validation accepts them; the published schema
@@ -1304,6 +1575,16 @@ def _make_param_synthesized_handler(tool: OutcomeTool, toolsets: frozenset[str])
     # sent it (Q-2267), where it wins over the new name's synthesized default.
     properties = {
         **properties,
+        # Level 1 inputs (lane D1) ride the signature whatever the caller's
+        # /v1/me block said when this server was built, so a call that carries
+        # one reaches `_base.level1_guard` (honoured, or refused in words that
+        # say the service does not support it yet) and is never FastMCP's
+        # "unexpected keyword". The published schema still follows the block.
+        **{
+            name: {k: v for k, v in spec.items() if k != LEVEL1_INPUT_KEY}
+            for name, spec in tool.input_schema.get("properties", {}).items()
+            if name in level1_inputs(tool.input_schema) and name not in properties
+        },
         **{
             name: tool.input_schema.get("properties", {}).get(name, {})
             for name in sorted(ignored_arguments(tool))
@@ -1369,6 +1650,131 @@ def _mcp_parameters_schema(tool: OutcomeTool) -> dict:
     return _strip_cli_schema_extensions(effective_input_schema(tool))
 
 
+def as_one_item_lists(tool_name: str, args: Any) -> Any:
+    """``args`` with each of the tool's ``_toolsets.ONE_ITEM_LISTS`` parameters
+    sent as one bare string made a one-item list (Q-8739); anything else, an
+    empty string or text starting with ``[`` included, is returned as sent."""
+    names = ONE_ITEM_LISTS.get(tool_name)
+    if not names or not isinstance(args, dict):
+        return args
+    out = dict(args)
+    for name in names:
+        value = out.get(name)
+        if isinstance(value, str) and value.strip() and not value.lstrip().startswith("["):
+            out[name] = [value]
+    return out
+
+
+def _union_branches(schema: Any) -> list[dict]:
+    """The branches of a parameter written as ``oneOf``/``anyOf`` with no
+    top-level ``type`` or ``enum`` (``costs``, the screener ``view``), else []."""
+    if not isinstance(schema, dict) or "type" in schema or "enum" in schema:
+        return []
+    branches = schema.get("oneOf") or schema.get("anyOf")
+    if not isinstance(branches, list):
+        return []
+    return [b for b in branches if isinstance(b, dict)]
+
+
+def _and_join(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _branch_words(branch: dict) -> str:
+    """One union branch as the refusal says it: ``an object with fee and
+    slippage``, ``"none"``, ``a string``. Declared names and values only."""
+    if "enum" in branch:
+        return " or ".join(json.dumps(v) for v in branch["enum"])
+    kind = branch.get("type")
+    if kind == "object":
+        required = [str(k) for k in branch.get("required") or []]
+        return f"an object with {_and_join(required)}" if required else "an object"
+    return {
+        "string": "a string",
+        "integer": "a whole number",
+        "number": "a number",
+        "boolean": "true or false",
+        "array": "a list",
+    }.get(str(kind), "a value")
+
+
+def union_type_words(name: str, schema: Any) -> str | None:
+    """What a union parameter takes, for a value of a type none of its
+    branches takes (Q-8739): ``costs takes an object with fee and slippage,
+    or "none"``. ``None`` for a parameter that is not a ``oneOf``/``anyOf``.
+
+    Replaces pydantic's per-branch messages, which named whichever member
+    type the synthesized signature listed (until Q-8739, only ``str``)."""
+    branches = _union_branches(schema)
+    if not branches:
+        return None
+    words = [_branch_words(b) for b in branches]
+    sep = ", or " if any(" with " in w for w in words) else " or "
+    return f"{name} takes {sep.join(words)}"
+
+
+def union_missing_words(name: str, schema: Any, value: Any) -> str | None:
+    """For an object sent to a union parameter whose ONE object branch
+    requires keys the object lacks: ``costs needs slippage as well as fee``
+    (Q-8739). ``None`` otherwise. Names only the schema's declared keys, never
+    a key or value the caller sent."""
+    if not isinstance(value, dict):
+        return None
+    objects = [b for b in _union_branches(schema) if b.get("type") == "object"]
+    if len(objects) != 1:
+        return None
+    required = [str(k) for k in objects[0].get("required") or []]
+    missing = [k for k in required if k not in value]
+    if not missing:
+        return None
+    present = [k for k in required if k in value]
+    return f"{name} needs {_and_join(missing)}" + (
+        f" as well as {_and_join(present)}" if present else ""
+    )
+
+
+#: The reason an argument refusal gives when every problem is a value's shape
+#: (Q-8739). The unknown-or-missing sentences are kept as they were for any
+#: refusal that names an unknown or missing argument.
+SHAPE_REASON = (
+    "Re-call `{tool}` with each argument named above in a shape its inputSchema declares."
+)
+
+
+def _usage_example_and_action(
+    tool_name: str,
+    props: dict,
+    required: list[str],
+    failing: list[str],
+    reason: str,
+    *,
+    only_failing: bool = False,
+) -> tuple[dict, dict]:
+    """``example`` and ``suggested_next_action`` of an argument refusal.
+
+    A tool with no required argument whose bare call is refused names a worked
+    call instead (``_research_commands.usage_call``, Q-8739): the next action
+    is that call, and ``example`` keeps only the descriptions of the arguments
+    that failed. Every other tool keeps the shape this envelope has had since
+    2026-05-23: every argument's description, and the required names to fill.
+
+    I-2 (round 3d; level 1 only, ``only_failing``): a refusal of wrong values alone (no unknown argument) carries
+    the descriptions of the inputs that failed, not every input's (``compose(base=2)`` answered 4.7 to 9.8 KB of
+    descriptions, b1 ``mcp-14-01``, a2 ``h-67``). The next action is unchanged."""
+    worked = None
+    if not required and tool_name.startswith("keel_research_"):
+        from ._research_commands import usage_call
+
+        worked = usage_call(tool_name)
+    if worked is not None:
+        args, worked_reason = worked
+        example = {k: props[k].get("description", "") for k in failing if k in props}
+        return example, {"tool": tool_name, "args": args, "reason": worked_reason}
+    named = [k for k in failing if k in props] if only_failing else []
+    example = {k: props[k].get("description", "") for k in (named or sorted(props))}
+    return example, {"tool": tool_name, "args": {k: None for k in required}, "reason": reason}
+
+
 def _validation_error_envelope(tool: OutcomeTool, raw_error: Exception) -> dict:
     """Convert FastMCP/Pydantic argument validation into the Keel error shape."""
     schema = effective_input_schema(tool)
@@ -1386,14 +1792,24 @@ def _validation_error_envelope(tool: OutcomeTool, raw_error: Exception) -> dict:
 
     unexpected: list[str] = []
     invalid: list[str] = []
+    # Declared arguments whose value was refused, in the order first refused.
+    failing: list[str] = []
     for err in errors:
         loc = err.get("loc") or ()
         field = str(loc[0]) if loc else "argument"
         err_type = str(err.get("type") or "")
         if err_type == "unexpected_keyword_argument":
             unexpected.append(field)
-        else:
+            continue
+        # A union parameter gets one clause naming what it takes (Q-8739),
+        # however many member types pydantic tried.
+        union = union_type_words(field, props.get(field))
+        if union is None:
             invalid.append(f"{field}: {err.get('msg', err_type)}")
+        elif field not in failing:
+            invalid.append(union)
+        if field in props and field not in failing:
+            failing.append(field)
 
     if unexpected:
         details.append(
@@ -1406,22 +1822,35 @@ def _validation_error_envelope(tool: OutcomeTool, raw_error: Exception) -> dict:
     if not details:
         details.append(str(raw_error))
 
-    return envelope_error(
-        code="usage_error",
-        message=f"Invalid arguments to {tool.name}: " + "; ".join(details) + ".",
-        what_was_expected=(
-            f"An arguments object matching the tool's inputSchema "
-            f"(required={schema.get('required', [])}, known={known})."
-        ),
-        example={k: props[k].get("description", "") for k in known},
-        suggested_next_action={
-            "tool": tool.name,
-            "args": {k: None for k in schema.get("required", [])},
-            "reason": (
-                f"Re-call `{tool.name}` using only the named arguments from "
-                "`tools/list`; drop unknown arg names and fill required fields."
+    if invalid and not unexpected:
+        reason = SHAPE_REASON.format(tool=tool.name)
+    else:
+        reason = (
+            f"Re-call `{tool.name}` using only the named arguments from "
+            "`tools/list`; drop unknown arg names and fill required fields."
+        )
+    from ._toolsets import level1_on
+
+    example, action = _usage_example_and_action(
+        tool.name,
+        props,
+        list(schema.get("required", [])),
+        failing,
+        reason,
+        only_failing=bool(invalid) and not unexpected and level1_on(),
+    )
+    return refusal_shape(
+        envelope_error(
+            code="usage_error",
+            message=f"Invalid arguments to {tool.name}: " + "; ".join(details) + ".",
+            what_was_expected=(
+                f"An arguments object matching the tool's inputSchema "
+                f"(required={schema.get('required', [])}, known={known})."
             ),
-        },
+            example=example,
+            suggested_next_action=action,
+        ),
+        tool=tool.name,
     )
 
 
@@ -1449,7 +1878,9 @@ def _wrap_fastmcp_validation_errors(tool_obj: Any, outcome: OutcomeTool) -> None
 
     async def run_with_keel_validation(arguments: dict[str, Any]):
         try:
-            return await original_run(arguments)
+            # Before FastMCP validates (Q-8739): its signature types these
+            # parameters `list`, so a bare item never reached the handler.
+            return await original_run(as_one_item_lists(outcome.name, arguments))
         except _validation_errors as e:
             # This is the second place a tool error is serialised, beside
             # `_make_handler`, and it stamps the request outcome slot the
@@ -1495,6 +1926,15 @@ def _json_type_to_py(schema: dict) -> str:
         # str would refuse the integer an agent naturally sends, so the
         # synthesized signature takes either and the handler normalises.
         members = [_json_type_to_py({"type": m}) for m in t if m != "null"]
+        return " | ".join(dict.fromkeys(members)) or "str"
+    branches = _union_branches(schema)
+    if branches:
+        # A union written as `oneOf`/`anyOf` with no top-level type (Q-8739):
+        # research's `costs` (an object or "none") and the screener `view` (a
+        # string or an object). FastMCP validates against this signature, not
+        # the published schema, so the "str" fallback below refused every
+        # object these parameters declare, the documented costs object too.
+        members = [m for b in branches for m in _json_type_to_py(b).split(" | ")]
         return " | ".join(dict.fromkeys(members)) or "str"
     if t == "boolean":
         return "bool"

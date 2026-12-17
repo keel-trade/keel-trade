@@ -100,6 +100,7 @@ def browser_login(
     open_browser: bool = True,
     attach_decision: bool | None = None,
     confirm_attach=None,
+    on_url=None,
 ) -> dict:
     """Drive the OAuth loopback flow + persist tokens + return identity.
 
@@ -132,6 +133,7 @@ def browser_login(
         auth_surface=auth_surface,
         timeout_seconds=timeout_seconds,
         open_browser=open_browser,
+        on_url=on_url,
     )
     store_oauth_tokens(
         access_token=result.access_token,

@@ -133,8 +133,10 @@ def test_the_chart_readout_names_the_last_covered_day(cards: dict) -> None:
     """Q-1883: the range read "… – Sep 22, 2026" while the chart's
     last-point readout read "Sep 23, 2026 14.5k −21.2% from peak" — the
     curve's last mark sits at the window's exclusive end. The readout names
-    the day the range ends on; a curve ending inside the window (CONTROL)
-    keeps its own date, so the rule clamps rather than always subtracting."""
+    the day the range ends on. CONTROL: a curve whose last close is Sep 10
+    00:00, inside the window, names the day THAT bar covers (Sep 9) — the
+    readout follows each point's own covered day (Q-10403), it is not a
+    clamp to the range's end."""
     # SEED: in card-backtest.js `setReadout` format `p.t` instead of
     # `p.day` — the at-end arm reads "Sep 23, 2026" and this reds.
     at_end = cards["chartAtEnd"]
@@ -142,4 +144,31 @@ def test_the_chart_readout_names_the_last_covered_day(cards: dict) -> None:
     assert at_end["readout"].startswith("Sep 22, 2026"), at_end["readout"]
     assert "Sep 23, 2026" not in at_end["body"], at_end["body"][:400]
     inside = cards["chartInside"]
-    assert inside["readout"].startswith("Sep 10, 2026"), inside["readout"]
+    assert inside["readout"].startswith("Sep 9, 2026 "), inside["readout"]
+
+
+#: The point-naming rule (Q-10403, ALIGNMENT-AUDIT-2026-12-16 D-4), written
+#: before the run: window [Sep 20, Sep 23). A daily clock names each point by
+#: the day its bar covers (close − 1 ms); 1d@12h and 1d@4h already read so
+#: and must stay so; an intraday clock names the UTC close.
+POINT_NAMES = {
+    "1d": ["Sep 20, 2026 ", "Sep 21, 2026 ", "Sep 22, 2026 "],
+    "1d @ 12h": ["Sep 20, 2026 ", "Sep 21, 2026 ", "Sep 22, 2026 "],
+    "1d @ 4h": ["Sep 20, 2026 ", "Sep 21, 2026 ", "Sep 22, 2026 "],
+    "4h": ["Sep 22, 2026 16:00 UTC ", "Sep 22, 2026 20:00 UTC ", "Sep 23, 2026 00:00 UTC "],
+}
+
+
+@pytest.mark.parametrize("clock", list(POINT_NAMES))
+def test_every_point_is_named_by_the_rule(cards: dict, clock: str) -> None:
+    """Every readout, not only the last (Q-1883 clamped only the tail, so a
+    1d card read "Sep 21 | Sep 22 | Sep 22").
+        SEED (run 2026-12-16, reversed by reversing the edit): restore
+        Q-1883's clamp (`p.day = p.t >= nextDay ? cap : p.t`) — the 1d arm
+        reads "Sep 21, Sep 22, Sep 22" and the 4h arm loses its times; the
+        1d@12h and 1d@4h arms stay green."""
+    names = cards["pointNames"][clock]
+    assert names is not None, "no chart was drawn"
+    assert len(names) == 3, names  # non-vacuity: one readout per point
+    for name, expected in zip(names, POINT_NAMES[clock], strict=True):
+        assert name.startswith(expected), (clock, names)

@@ -198,10 +198,12 @@ def test_the_boundary_owners_and_counts_are_heads():
         "strategies that are running are managed in the Keel web app"
     )
     assert _text_violations("probe", "text", "paper trading"), "an allowance applies off"
-    # HEAD's 29, plus the 4 screen tools once prod serves screens to every host.
+    # HEAD's 29, plus the 2 paper tools and the 4 screen tools while prod serves
+    # each to every host (Q-9838: paper is read from KEEL_LISTED_PAPER_HOSTS).
     checker = _load_checker()
+    paper = 2 if checker.prod_listed_paper_all_hosts() else 0
     screens = 4 if checker.prod_listed_screens_all_hosts() else 0
-    assert checker.compute_numbers()["tool_count"] == 29 + screens
+    assert checker.compute_numbers()["tool_count"] == 29 + paper + screens
 
 
 def _load_checker():

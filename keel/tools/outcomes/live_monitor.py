@@ -10,12 +10,13 @@ Do NOT use to deploy a new strategy — call `keel_live_deploy`.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from keel.api_path import seg
 from keel.errors import KeelError, ValidationError
 
-from . import register
+from . import _toolsets, register
 from ._base import (
     LISTED_ENUM_RENAMES,
     OutcomeResult,
@@ -23,7 +24,24 @@ from ._base import (
     ToolContext,
     listed_enum,
 )
+from ._paper_book import (
+    GRADUATION_MEANS,
+    TOO_YOUNG,
+    age_line,
+    eval_counts_line,
+    evaluations_of,
+    gap_not_traded,
+    instant_words,
+    one_book_return_line,
+    parse_instant,
+    paused_line,
+    read_notes,
+    reference_not_traded,
+    row_age,
+    row_without_internals,
+)
 from ._paper_guard import AGENT_TELEMETRY_HEADERS
+from ._paper_pnl import BOOK_RETURN_MEANS, book_return_measure, curve_measure
 from ._paper_strings import (
     GRADUATION_CARRY_OVER_LINE,
     GRADUATION_CRITERIA_LINE,
@@ -33,8 +51,12 @@ from ._paper_strings import (
     MONITOR_PAPER_ID_REFUSAL,
     MONITOR_PAPER_LABEL,
     PORTFOLIO_PAPER_SECTION_LABEL,
+    PORTFOLIO_PAPER_UNAVAILABLE_LINE,
 )
 from .open_in_app import app_url_for
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 # view → (method, path-template, supports-trade-filters)
@@ -53,6 +75,10 @@ _VIEWS: dict[str, tuple[str, str]] = {
     "funding": ("GET", "/v1/deployments/{id}/funding"),
     "portfolio": ("GET", "/v1/deployments/portfolio/summary"),
 }
+
+#: The per-run performance views whose read names a paper run's money class
+#: (Q-9167; keel-api's stats, equity and daily-pnl routes take ``capital_class``).
+_CLASSED_VIEWS = frozenset({"equity", "pnl", "stats"})
 
 # Views that take an optional `limit` query param, and keel-api's bound on
 # it (`routers/live.py`: `Query(50, ge=1, le=200)` on orders / trades /
@@ -204,6 +230,19 @@ def _compact_curve(equity: Any) -> dict[str, Any] | None:
         step = (len(pts) - 1) / (_CURVE_MAX_POINTS - 1)
         pts = [pts[round(i * step)] for i in range(_CURVE_MAX_POINTS - 1)] + [pts[-1]]
     out: dict[str, Any] = {"points": pts, "source_points": len(raw)}
+    # D-09: the equity read's last point's P&L including open positions (its `pnl`), copied for the paper P&L rule
+    # (`_paper_pnl.curve_measure`); a read whose points carry none adds nothing.
+    last_raw = next(
+        (
+            pt
+            for pt in reversed(raw)
+            if isinstance(pt, dict) and isinstance(pt.get("timestamp"), str)
+        ),
+        None,
+    )
+    last_pnl = last_raw.get("pnl") if last_raw is not None else None
+    if isinstance(last_pnl, (int, float)) and not isinstance(last_pnl, bool):
+        out["pnl_including_open"] = last_pnl
     for key in ("baseline_value", "current_value"):
         val = equity.get(key)
         if isinstance(val, (int, float)) and not isinstance(val, bool):
@@ -354,6 +393,12 @@ def _graduation_blocks(data: Any, deployment_id: str, ctx: ToolContext) -> dict[
         GRADUATION_LIVE_CALL_LINE.for_profile(),
         GRADUATION_KEEP_PAPER_LINE.for_profile(),
     ]
+    # X9 (Q-9639): the size that respects the backtest's minimum, when the mint served it (absent: today's points).
+    from ._paper_book import go_live_sizing_words
+
+    sizing = go_live_sizing_words((intent or {}).get("suggested_config"))
+    if sizing:
+        talking_points.append(sizing)
     carry = graduation.get("carry_over") or {}
     carry_line = GRADUATION_CARRY_OVER_LINE.for_profile()  # None on listed
     if carry_line and carry.get("commit_ahead") is True:
@@ -410,6 +455,186 @@ def _health_blocks(data: Any, deployment_id: str, ctx: ToolContext) -> dict[str,
     return out
 
 
+def _level1_rows(
+    view: str, data: Any, paper_section: dict[str, Any], graduation_blocks: dict[str, Any]
+) -> tuple[Any, dict[str, Any], dict[str, Any]]:
+    """3C-13 and 3C-19 for a level 1 caller: every deployment row of the overview and of both portfolio sections
+    without internals (``_paper_book.row_without_internals``), and the graduation block once, at the top, beside
+    the sentence on what it gates. F40 (open list L1-26): a live portfolio row carries its age in words too, as a
+    paper row does (3C-12), so "how long has it run" is read off the row for every book."""
+    from ._paper_book import without_cron
+
+    if view == "overview" and isinstance(data, dict):
+        data = row_without_internals(data)
+        if "graduation" in graduation_blocks:
+            data = {k: v for k, v in data.items() if k != "graduation"}
+            graduation_blocks = {
+                **graduation_blocks,
+                "graduation": without_cron({"graduation": graduation_blocks["graduation"]})[
+                    "graduation"
+                ],
+                "graduation_means": GRADUATION_MEANS,
+            }
+        return data, paper_section, graduation_blocks
+
+    def aged(row: Any) -> Any:
+        age = row_age(row) if isinstance(row, dict) else None
+        trimmed = row_without_internals(row)
+        return {**trimmed, "age": age} if age and isinstance(trimmed, dict) else trimmed
+
+    def rows_of(summary: Any) -> Any:
+        if isinstance(summary, dict) and isinstance(summary.get("deployments"), list):
+            return {**summary, "deployments": [aged(r) for r in summary["deployments"]]}
+        return summary
+
+    data = rows_of(data)
+    if "paper" in paper_section:
+        paper_section = {**paper_section, "paper": rows_of(paper_section["paper"])}
+    return data, paper_section, graduation_blocks
+
+
+#: F41 (open list L1-27): the per-book views whose items 3C-13's scrub had not reached.
+_ROW_VIEWS = frozenset({"orders", "trades", "executions"})
+
+
+def _without_cron_anywhere(value: Any) -> Any:
+    """``value`` with every cron ``schedule`` string taken out, at every depth (3C-13's rule, past the row)."""
+    from ._paper_book import is_cron
+
+    if isinstance(value, dict):
+        return {
+            k: _without_cron_anywhere(v)
+            for k, v in value.items()
+            if not (k == "schedule" and is_cron(v))
+        }
+    if isinstance(value, list):
+        return [_without_cron_anywhere(v) for v in value]
+    return value
+
+
+def view_without_internals(data: Any, run_class: str | None) -> Any:
+    """F41 (open list L1-27): an orders, trades or executions payload as a level 1 caller reads it on every surface:
+    the keys the hosted profile scrubs (``LISTED_INTERNAL_KEYS``) out at every depth, as 3C-13 does for a row, and
+    every cron ``schedule``. A live book keeps its ``account_id`` and every book its ``tranching``."""
+    from ._listed_projection import LISTED_INTERNAL_KEYS, scrub
+
+    keep = {"tranching"} | ({"account_id"} if run_class != "practice" else set())
+    return _without_cron_anywhere(scrub(data, frozenset(LISTED_INTERNAL_KEYS - keep)))
+
+
+#: 3C-20: what each code a pending performance block carries means (``services/account_performance_projection.py``).
+_PENDING_WORDS = {
+    "reporting_membership_unavailable": "Keel has not yet recorded this book's account as reporting for it",
+    "reporting_binding_not_satisfied": "the book's reporting record is not yet bound to a measuring basis",
+    "reporting_membership_lifecycle_changed": (
+        "the book's start or stop changed after its reporting record was written"
+    ),
+    "method_evidence_unavailable": "the evidence the return method needs is not recorded yet",
+    "empty_scope": "there is nothing in this scope to measure",
+    "overlapping_reporting_intervals": "two of its reporting intervals overlap",
+}
+
+#: 3C-20: the portfolio's first line when every book is a paper book.
+NO_LIVE_ACCOUNT = (
+    "No live account: every book here is a paper book (simulated), listed under `paper` first; the live totals "
+    "below are empty."
+)
+
+
+def performance_pending_line(blocks: dict[str, Any]) -> str | None:
+    """3C-20: ``stats`` and ``curve`` served as "unavailable" carry codes only; say what they mean."""
+    codes: list[str] = []
+    for key in ("stats", "curve"):
+        block = blocks.get(key)
+        if isinstance(block, dict) and block.get("return_quality") == "unavailable":
+            codes += [
+                c for c in block.get("reason_codes") or [] if isinstance(c, str) and c not in codes
+            ]
+    if not codes:
+        return None
+    words = "; ".join(
+        _PENDING_WORDS.get(c, "a reason Keel has not put in words yet") for c in codes
+    )
+    return (
+        f"`stats` and `curve` hold no return yet ({', '.join(codes)}): {words}. They are not zero; they are not "
+        "measured yet."
+    )
+
+
+def first_measure_block(
+    row: Any,
+    next_run: Any,
+    last_run: Any,
+    comparison: Any,
+    blocks: dict[str, Any],
+) -> dict[str, Any] | None:
+    """R10A item 4 (level 1): when a young paper book's first measure can land, from its schedule.
+
+    A paper book is measured bar by bar against Keel's own run of its version (``comparison``), written the night
+    after a bar closes (keel-api ``GET /v1/paper/{id}/comparison``). Its start run decides on the bar that closed
+    before the start, so the first bar it can be measured on is the first to close after the start: the bar its next
+    run evaluates (``next_run_at``, which keel-api computes from the evaluation grid), while no run since the start
+    has evaluated a later bar. Served only then, with nothing measured yet (no bar compared, no return in ``stats`` or
+    ``curve``); else ``None``, and the card says what it says today. A lower bound, never a promise of the hour: the
+    record is written by the nightly pass after that close."""
+    if not isinstance(row, dict) or not isinstance(next_run, dict):
+        return None
+    at = parse_instant(next_run.get("at"))
+    started = parse_instant(row.get("deployed_at"))
+    if at is None or started is None or at <= started:
+        return None
+    if isinstance(comparison, dict) and (comparison.get("points") or comparison.get("bars")):
+        return None
+    for key in ("stats", "curve"):
+        block = blocks.get(key)
+        if not isinstance(block, dict):
+            continue
+        typed = block.get("contract_version") == "account_performance.v1"
+        if not typed or block.get("return_quality") != "unavailable":
+            return None  # something is measured (or an older report this rule does not read)
+    if isinstance(last_run, dict):
+        decided = parse_instant(last_run.get("at"))
+        if decided is None or decided > started:
+            return None  # a bar after the start has been evaluated: its record waits on the nightly pass
+    when = instant_words(at)
+    return {
+        "at": next_run.get("at"),
+        "when": when,
+        "text": (
+            f"First record against Keel's run of this version after {when}: the first bar after the book's start "
+            "closes then (its next run), and its record is written the night after. Its P&L including open positions "
+            "is measured before that, from its first marked account value."
+        ),
+    }
+
+
+def all_cash_line(data: Any) -> str | None:
+    """3C-18: a weights view whose newest signal holds nothing: the target is all cash, as of its close."""
+    if not isinstance(data, dict) or data.get("weights") != [] or not data.get("signal_run_id"):
+        return None
+    at = parse_instant(data.get("as_of_time"))
+    return (
+        "The target is all cash"
+        + (f" as of the {instant_words(at)} close" if at else "")
+        + (": the newest signal holds no position.")
+    )
+
+
+def _only_paper(data: Any, paper_section: dict[str, Any]) -> bool:
+    """3C-20: the live summary is empty and the paper section has books."""
+    from keel.account_performance import is_performance
+
+    paper = paper_section.get("paper")
+    has_paper = isinstance(paper, dict) and (
+        bool(paper.get("deployments")) or is_performance(paper)
+    )
+    if not has_paper or not isinstance(data, dict):
+        return False
+    if is_performance(data):
+        return "empty_scope" in (data.get("reason_codes") or [])
+    return not data.get("deployments")
+
+
 def _with_paper_status(row: Any) -> Any:
     """A practice row with its ``status`` in keel-app's words (Deploying /
     Paper / Paused / Stopped, ``_paper_status.paper_status_word``), never the
@@ -444,24 +669,80 @@ def _paper_portfolio(client: Any, path: str) -> dict[str, Any]:
     (no paper rows) omits the section, so a real-only org's output is today's.
     A summary read is never an owner visit (IC-01-9): it carries the
     agent-telemetry marker like the live summary read.
+
+    A failed paper read never fails the view (Q-9508): the live totals were
+    read and stand, and the section keeps its label with one plain line
+    (``paper_unavailable``) in place of the rows. Until 2026-12-10 the error
+    propagated, so a paper read refused under the account-performance
+    contract (Q-9507) hid a portfolio whose real read had succeeded.
     """
-    summary = client.get(path, headers=AGENT_TELEMETRY_HEADERS, capital_class="practice")
+    extra_params = {"include": BOOK_RETURN} if _toolsets.level1_on(BOOKS_RETURN_CAPABILITY) else {}
+    try:
+        summary = client.get(
+            path, headers=AGENT_TELEMETRY_HEADERS, capital_class="practice", **extra_params
+        )
+    except KeelError as exc:
+        _LOGGER.warning(
+            "portfolio paper section unavailable",
+            extra={"error_code": getattr(exc, "error_code", None)},
+        )
+        return {
+            "paper_label": PORTFOLIO_PAPER_SECTION_LABEL.for_profile(),
+            "paper_unavailable": PORTFOLIO_PAPER_UNAVAILABLE_LINE.for_profile(),
+        }
     from keel.account_performance import is_performance
 
     if is_performance(summary):
         return {"paper_label": PORTFOLIO_PAPER_SECTION_LABEL.for_profile(), "paper": summary}
     if not isinstance(summary, dict) or not summary.get("deployments"):
         return {}
+    if _toolsets.level1_on(BOOKS_CAPABILITY):
+        # 3C-12: each paper row carries its age in words, beside `deployed_at`; D-09: its `book_return` carries the
+        # P&L rule's verdict (`measured`), so a start-only $0.00 never reads as a measure.
+        summary = {
+            **summary,
+            "deployments": [_paper_row(r) for r in summary["deployments"]],
+        }
     return {"paper_label": PORTFOLIO_PAPER_SECTION_LABEL.for_profile(), "paper": summary}
 
 
-def _overview_enrichment(client: Any, deployment_id: str) -> dict[str, Any]:
+def _paper_row(row: Any) -> Any:
+    """One level 1 paper row: its age in words (3C-12) and the P&L rule's verdict on its ``book_return`` (D-09)."""
+    if not isinstance(row, dict):
+        return row
+    out = dict(row)
+    age = row_age(row)
+    if age:
+        out["age"] = age
+    measure = book_return_measure(row)
+    if measure is not None:
+        out["book_return"] = {**row["book_return"], "measured": measure["measured"]}
+    return out
+
+
+def _performance_params(run_class: str | None) -> dict[str, Any]:
+    """The money class a run's own stats, curve and daily P&L reads name (Q-9167).
+
+    A paper run reads ``capital_class=practice``: keel-api computes it from the
+    run's own ledger, and the client sends it without the performance contract
+    (``account_performance.practice_read``), whose view of a paper run is always
+    "unavailable" (it reports real accounts only). Any other run names nothing
+    and negotiates as before."""
+    return {"capital_class": "practice"} if run_class == "practice" else {}
+
+
+def _overview_enrichment(
+    client: Any, deployment_id: str, run_class: str | None = None
+) -> dict[str, Any]:
     """Best-effort ``stats`` + compact ``curve`` for the overview view.
 
     Both reads carry the agent-telemetry marker: they are not owner visits
-    (S06 §3.5.1, R-61); only the overview's detail read is."""
+    (S06 §3.5.1, R-61); only the overview's detail read is. A paper run's
+    reads name its class (``_performance_params``)."""
     out: dict[str, Any] = {}
     from keel.account_performance import is_performance, selected
+
+    class_params = _performance_params(run_class)
 
     def contract_selected():
         config = getattr(client, "_config", None)
@@ -469,7 +750,9 @@ def _overview_enrichment(client: Any, deployment_id: str) -> dict[str, Any]:
 
     try:
         stats = client.get(
-            f"/v1/deployments/{seg(deployment_id)}/stats", headers=AGENT_TELEMETRY_HEADERS
+            f"/v1/deployments/{seg(deployment_id)}/stats",
+            headers=AGENT_TELEMETRY_HEADERS,
+            **class_params,
         )
         if isinstance(stats, dict):
             out["stats"] = stats
@@ -480,7 +763,9 @@ def _overview_enrichment(client: Any, deployment_id: str) -> dict[str, Any]:
     try:
         curve = _compact_curve(
             client.get(
-                f"/v1/deployments/{seg(deployment_id)}/equity", headers=AGENT_TELEMETRY_HEADERS
+                f"/v1/deployments/{seg(deployment_id)}/equity",
+                headers=AGENT_TELEMETRY_HEADERS,
+                **class_params,
             )
         )
         if curve:
@@ -492,6 +777,169 @@ def _overview_enrichment(client: Any, deployment_id: str) -> dict[str, Any]:
         if contract_selected():
             raise
         pass
+    return out
+
+
+# ── Level 1 (tool spec T3, T2; lanes C2 and K) ─────────────────────────────────────────────────────────────────
+#
+# One paper book's overview, for a caller level 1 is on for (capability ``books_events``), also reads the book's
+# facts (``GET /v1/paper/{id}/book``: its slot's line, what it rests on and its terms, the version it runs and the
+# newest, when an idle pause falls, its gap to its test) and its record per bar against Keel's own run of its version
+# over the same days (``GET /v1/paper/{id}/comparison``). Neither read is an owner visit. The all-books read asks
+# for each row's return including open positions (``include=book_return``, capability ``books_return``). With level 1
+# off every read and every answer is today's.
+
+BOOKS_CAPABILITY = "books_events"
+BOOKS_RETURN_CAPABILITY = "books_return"
+BOOK_RETURN = "book_return"
+_BOOK_INCLUDE = "slot,promised,version,idle_pause,gap"
+
+
+#: 3D-7: what a record's ``at`` is, served beside the points.
+COMPARISON_AT_MEANS = (
+    "Each point's `at` is the close of the bar it compares; `start` is the book's start, at its capital. A bar that "
+    "closed before the book started is the one its first run decided on, and its value is after that run's fills at "
+    "the start."
+)
+
+
+def _split_start(
+    pts: list[list[Any]], window_start: Any
+) -> tuple[list[Any] | None, list[list[Any]]]:
+    """3D-7: the service's record leads with the book's start at its capital (``libs/paper_parity/comparison.py``,
+    ``chart_points``), stamped with the start instant, then each bar by its close. The start is told apart from the
+    bars by its instant: it is not the record's first bar (``window_start``)."""
+    if not pts:
+        return None, pts
+    first, b0 = parse_instant(pts[0][0]), parse_instant(window_start)
+    if first is None or b0 is None or first == b0 or pts[0][1] != pts[0][2]:
+        return None, pts
+    return pts[0], pts[1:]
+
+
+def _compact_comparison(chart: Any) -> dict[str, Any] | None:
+    """``GET /v1/paper/{id}/comparison`` as ``[[at, paper, keel_run], ...]``, capped like the curve (first and last
+    kept, evenly strided between). Values are copied, never recomputed.
+
+    3D-7 (a level 1 block): the start is served apart (``start``, "the start (capital)") and the bars in time order
+    of their close, so no point is dated before the one in front of it; ``bars`` counts them."""
+    if not isinstance(chart, dict):
+        return None
+    raw = chart.get("points")
+    if not isinstance(raw, list):
+        return None
+    pts = [
+        [pt.get("at"), pt.get("paper"), pt.get("backtest")]
+        for pt in raw
+        if isinstance(pt, dict) and pt.get("at") is not None
+    ]
+    start, pts = _split_start(pts, chart.get("window_start"))
+    if all(parse_instant(p[0]) is not None for p in pts):
+        pts = sorted(pts, key=lambda p: parse_instant(p[0]))
+    bars = len(pts)
+    if len(pts) > _CURVE_MAX_POINTS:
+        step = (len(pts) - 1) / (_CURVE_MAX_POINTS - 1)
+        pts = [pts[round(i * step)] for i in range(_CURVE_MAX_POINTS - 1)] + [pts[-1]]
+    out: dict[str, Any] = {
+        "as_of": chart.get("as_of"),
+        "window_start": chart.get("window_start"),
+        "window_end": chart.get("window_end"),
+        "columns": ["at", "paper", "keel_run"],
+        "points": pts,
+        "source_points": len(raw),
+        "bars": bars,
+    }
+    if start is not None:
+        out["start"] = {"at": start[0], "capital": start[1], "what": "the start (capital)"}
+        out["at_means"] = COMPARISON_AT_MEANS
+    return out
+
+
+def _comparison_line(comparison: dict[str, Any] | None) -> str:
+    if comparison is None:
+        return "Its record per bar against Keel's run could not be read."
+    points = comparison["points"]
+    if not points:
+        return "No per-bar record against Keel's run of its version is written yet."
+    first, last = points[0], points[-1]
+    n = comparison.get("bars", len(points))
+    head = (
+        "Record per bar against Keel's own run of its version over the same days (`comparison`): "
+    )
+    start = comparison.get("start")
+    begun = None
+    if isinstance(start, dict):
+        head += f"the start (capital {start['capital']} at {start['at']}), then "
+        begun = parse_instant(start.get("at"))
+    closed = f"closed {first[0]}" if n == 1 else f"closed {first[0]} to {last[0]}"
+    body = f"{n} {'bar' if n == 1 else 'bars'} compared, {closed}"
+    decided = parse_instant(first[0])
+    if begun is not None and decided is not None and decided < begun:
+        which = "it" if n == 1 else "the first"
+        body += (
+            f"; {which} closed before the book started and is the bar its first run decided on, valued after that "
+            "run's fills at the start"
+        )
+    return f"{head}{body}. At the last bar the run's value is {last[1]} against Keel's run's {last[2]}."
+
+
+def _book_blocks(client: Any, deployment_id: str, row: Any, curve: Any) -> dict[str, Any]:
+    """One paper book's level 1 reads, best-effort: a failed read says so in words and never fails the overview."""
+    out: dict[str, Any] = {}
+    notes: list[str] = []
+    # D-09: the paper P&L rule (`_paper_pnl`): the curve's return including open positions once a mark after the
+    # start exists, else "not yet measured" and when the first measure lands. The card draws from `pnl`.
+    pnl = curve_measure(curve, row.get("deployed_at") if isinstance(row, dict) else None)
+    if pnl is not None:
+        out["pnl"] = pnl
+    ret = pnl["text"] if pnl is not None and not pnl["measured"] else one_book_return_line(curve)
+    if ret and evaluations_of(row) == 0 and (pnl is None or pnl["measured"]):
+        # 3C-12: a return before any evaluation is no ranking
+        ret = f"{TOO_YOUNG}. {ret}"
+    if ret:
+        notes.append(ret)
+    age = age_line(row)
+    if age:
+        notes.append(age)
+    try:
+        book = client.get(
+            f"/v1/paper/{seg(deployment_id)}/book",
+            headers=AGENT_TELEMETRY_HEADERS,
+            include=_BOOK_INCLUDE,
+        )
+    except KeelError:
+        book = None
+    try:
+        chart = client.get(
+            f"/v1/paper/{seg(deployment_id)}/comparison", headers=AGENT_TELEMETRY_HEADERS
+        )
+    except KeelError:
+        chart = None
+    # 3D-6: a record whose Keel run never traded measures no gap; its stored status is kept apart, not served as one.
+    if isinstance(book, dict) and isinstance(book.get("gap"), dict) and reference_not_traded(chart):
+        book = {**book, "gap": gap_not_traded(book["gap"])}
+    idle_days = None
+    if isinstance(book, dict):
+        out["book"] = book
+        idle = book.get("idle_pause") if isinstance(book.get("idle_pause"), dict) else {}
+        idle_days = idle.get("idle_after_days")
+    paused = paused_line(row, idle_days if isinstance(idle_days, int) else None)
+    if paused:
+        notes.append(paused)
+    if isinstance(book, dict):
+        notes.extend(read_notes(book))
+        counts = eval_counts_line(row, book.get("gap"))
+        if counts:
+            notes.append(counts)
+    else:
+        notes.append(
+            "The book's facts (its slot, what it rests on, its version, its gap to its test) could not be read."
+        )
+    comparison = _compact_comparison(chart)
+    if comparison is not None:
+        out["comparison"] = comparison
+    notes.append(_comparison_line(comparison))
+    out["book_notes"] = notes
     return out
 
 
@@ -584,12 +1032,18 @@ def _last_run_text(row: dict[str, Any]) -> str:
     return "The last run finished; its details are on the live page."
 
 
-def _last_run_block(client: Any, deployment_id: str) -> dict[str, Any] | None:
+def _last_run_block(
+    client: Any, deployment_id: str, started_at: Any = None
+) -> dict[str, Any] | None:
     """The newest run's outcome, in words: the executions view, limit 1.
 
     Best-effort like the rest of the overview's enrichment: a failed read
     omits the block. A deployment with no run yet answers that plainly
     rather than leaving Claude to infer it from an absent key.
+
+    ``started_at`` (3C-12, a paper book's start; level 1 only, else ``None`` and the block is today's): a run
+    recorded before the book started is not served as the book's, and a first run that used a bar closed before
+    the start says so, with when it ran (``at`` is the close the run used, never when it ran).
     """
     try:
         rows = client.get(
@@ -607,6 +1061,27 @@ def _last_run_block(client: Any, deployment_id: str) -> dict[str, Any] | None:
     at = row.get("signal_as_of_time") or row.get("activity_at")
     words = _utc_words(at)
     text = _last_run_text(row)
+    start = parse_instant(started_at)
+    if start is not None:
+        ran = parse_instant(row.get("activity_at"))
+        if ran is not None and ran < start:
+            return {
+                "at": None,
+                "outcome": None,
+                "text": f"No run yet since this book started ({instant_words(start)}).",
+            }
+        bar = parse_instant(row.get("signal_as_of_time"))
+        if bar is not None and bar < start:
+            when = f"; it ran {instant_words(ran)}" if ran is not None else ""
+            return {
+                "at": at,
+                "ran_at": row.get("activity_at"),
+                "outcome": str(row.get("execution_status") or "").lower() or None,
+                "text": (
+                    f"{text} That run used the {instant_words(bar)} close, the last bar closed before the book "
+                    f"started ({instant_words(start)}){when}."
+                ),
+            }
     return {
         "at": at,
         "outcome": str(row.get("execution_status") or "").lower() or None,
@@ -666,6 +1141,9 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         # than leaning on keel-api reading an absent class as `real` — every
         # client Keel ships says what it means (S06 §3.5.5, PT2-16).
         params["capital_class"] = "real"
+        if _toolsets.level1_on(BOOKS_RETURN_CAPABILITY):
+            # Level 1 (X15, Q-9651): each row's return including open positions, beside today's realised total.
+            params["include"] = BOOK_RETURN
     limit = args.get("limit")
     if limit is not None and effective_view in _PAGINATED_VIEWS:
         cap = _PAGINATED_VIEWS[effective_view]
@@ -726,6 +1204,8 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         detail_row = _read_detail_row(client, effective_id)
         run_class = _venue_class(detail_row)
         _refuse_unlisted_paper(run_class)
+        if effective_view in _CLASSED_VIEWS:
+            params.update(_performance_params(run_class))
         data = client.get(path, headers=AGENT_TELEMETRY_HEADERS, **params)
 
     from ._toolsets import is_listed_profile, listed_paper_enabled
@@ -741,7 +1221,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # overview itself already succeeded).
     overview_extra: dict[str, Any] = {}
     if effective_view == "overview":
-        overview_extra = _overview_enrichment(client, effective_id)
+        overview_extra = _overview_enrichment(client, effective_id, run_class)
         # Doc 14 §5 R5: "when does it trade next?" and "what happened last
         # time?", answered in plain words beside the row. Read off the row
         # BEFORE any listed projection (which keeps an allow-list of row
@@ -749,7 +1229,16 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         next_run = _next_run_block(data)
         if next_run is not None:
             overview_extra["next_run"] = next_run
-        last_run = _last_run_block(client, effective_id)
+        # 3C-12 (level 1): a paper book's last run is read against its start.
+        book_start = (
+            data.get("deployed_at")
+            if run_class == "practice"
+            and _labels_shown()
+            and isinstance(data, dict)
+            and _toolsets.level1_on(BOOKS_CAPABILITY)
+            else None
+        )
+        last_run = _last_run_block(client, effective_id, started_at=book_start)
         if last_run is not None:
             overview_extra["last_run"] = last_run
     if effective_view == "equity":
@@ -777,6 +1266,52 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         else {}
     )
 
+    # Level 1: one paper book's facts and record per bar, read before any listed projection.
+    book_blocks: dict[str, Any] = {}
+    if effective_view == "overview" and is_paper and _toolsets.level1_on(BOOKS_CAPABILITY):
+        book_blocks = _book_blocks(client, effective_id, detail_row, overview_extra.get("curve"))
+        # 3C-20: a pending performance block's reason in words beside its code.
+        pending = performance_pending_line(overview_extra)
+        if pending:
+            book_blocks["book_notes"] = [*book_blocks.get("book_notes", []), pending]
+        # R10A item 4: when the first measure can land, from the book's schedule (the card draws "first measure
+        # after <when>" from this block, which the model reads too).
+        first = first_measure_block(
+            detail_row,
+            overview_extra.get("next_run"),
+            overview_extra.get("last_run"),
+            book_blocks.get("comparison"),
+            overview_extra,
+        )
+        if first is not None:
+            book_blocks["first_measure"] = first
+            book_blocks["book_notes"] = [*book_blocks.get("book_notes", []), first["text"]]
+    # 3C-18 (level 1): an empty target is all cash, said in words.
+    if effective_view == "weights" and _toolsets.level1_on(BOOKS_CAPABILITY):
+        cash = all_cash_line(data)
+        if cash:
+            book_blocks["weights_note"] = cash
+    # 3C-20 (level 1): a portfolio with only paper books leads with them and says there is no live account.
+    # F-C4 (level 3 walk): read before any listed projection; the link below uses it on every account.
+    only_paper = effective_view == "portfolio" and _only_paper(data, paper_section)
+    paper_first = only_paper and _toolsets.level1_on(BOOKS_CAPABILITY)
+    if paper_first:
+        book_blocks["portfolio_note"] = NO_LIVE_ACCOUNT
+    # X15: the all-books row's total_pnl is realised only; say so where the return including open positions is served.
+    # Listed too (lane D8's ruling): the listed row keeps `book_return` while level 1 lists `books_return`
+    # (`_listed_projection.listed_deployment_fields`), and the service echoes `included` only then.
+    if effective_view == "portfolio":
+        served = [data, paper_section.get("paper")]
+        if any(isinstance(x, dict) and BOOK_RETURN in (x.get("included") or []) for x in served):
+            book_blocks["total_pnl_means"] = BOOK_RETURN_MEANS
+        # Q-10634: the all-books read is how most return visits open (20 of 40 day-2 sessions in the level 4
+        # baseline); it names the overview, which also carries the records kept about the books.
+        from ._handoff import left_off_call
+
+        left_off = left_off_call()
+        if left_off is not None:
+            book_blocks["left_off"] = left_off
+
     if listed:
         # The directory connector's result (Q-2268): a deployment row is the
         # allow-list `_listed_projection.LISTED_DEPLOYMENT_FIELDS` (no org,
@@ -799,6 +1334,17 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         if "curve" in overview_extra:
             overview_extra["curve"] = scrub(overview_extra["curve"])
 
+    # 3C-13 (level 1): a deployment row without internals on every surface: no storage key, org, content hash,
+    # config id or cron string (`next_run_at` and the `next_run` block say when it runs); a live book keeps its
+    # `account_id`. 3C-19: the graduation block is served once, at the top, with what it gates beside it.
+    if effective_view in ("overview", "portfolio") and _toolsets.level1_on(BOOKS_CAPABILITY):
+        data, paper_section, graduation_blocks = _level1_rows(
+            effective_view, data, paper_section, graduation_blocks
+        )
+    if effective_view in _ROW_VIEWS and _toolsets.level1_on(BOOKS_CAPABILITY):
+        # F41 (open list L1-27): the orders, trades and executions views lose the same internals as the rows.
+        data = view_without_internals(data, run_class)
+
     # A practice row's status in keel-app's words (QA W2, V2): the overview's
     # row (and so the graduation render) and each row of the paper section.
     if is_paper and effective_view == "overview":
@@ -811,14 +1357,19 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         }
 
     # A paper run's link is its /paper/{id} page, never /live/ (S06 §3.2.3,
-    # PT2-3; QA W5), on the same tab.
-    hero_url = (
-        app_url_for(
+    # PT2-3; QA W5), on the same tab. The all-books link opens the page that
+    # lists what the account has (F-C4, level 3 walk 2026-12-15): an account
+    # with paper books only gets `/paper`, never the real-money list, which
+    # reads "No live strategies" and nudges "Deploy it to trade live". Every
+    # account, not behind level 1: a link to the wrong page is a defect.
+    if effective_id != "all":
+        hero_url = app_url_for(
             "paper" if is_paper else "live", effective_id, ctx, query={"tab": effective_view}
         )
-        if effective_id != "all"
-        else f"{ctx.app_url}/live?tab=portfolio"
-    )
+    elif only_paper:
+        hero_url = f"{ctx.app_url}/paper"
+    else:
+        hero_url = f"{ctx.app_url}/live?tab=portfolio"
 
     # Card + per-surface render hints (spec 06 R2/R3) — render-only.
     from ._render import card_render_block
@@ -851,12 +1402,15 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         extra={
             "view": effective_view,
             **({"label": label} if label else {}),
+            **({"portfolio_note": book_blocks.pop("portfolio_note")} if paper_first else {}),
+            **(paper_section if paper_first else {}),
             "freshness": _freshness_for(effective_view, paper=is_paper),
             "data": data,
             **paper_section,
             **graduation_blocks,
             **health_blocks,
             **overview_extra,
+            **book_blocks,
             "render": render,
         },
     )
@@ -902,8 +1456,8 @@ _PAPER_SENTENCE = " Results include simulated (paper) runs, labelled by `venue`.
 #: from this tool's no-argument portfolio view, so both facts are stated.
 _LISTED_PAPER_DESCRIPTION = (
     "Read-only monitoring of the strategies and simulated paper runs on the caller's "
-    "account; a paper run is paused, updated or stopped with `keel_paper_control`, and "
-    "acting on a real-capital strategy happens in the Keel web app (`keel_app_link` "
+    "account; a paper run is paused, updated or stopped with `keel_paper_control`. "
+    "Acting on a real-capital strategy happens in the Keel web app (`keel_app_link` "
     "returns the link). `view` picks a slice (overview, positions, equity, pnl, stats, "
     "weights, portfolio, …); with no arguments it returns the portfolio "
     "summary, and `deployment_id` narrows to one. `freshness` qualifies the data: "
@@ -913,9 +1467,59 @@ _LISTED_PAPER_DESCRIPTION = (
     "paper runs, labelled by `venue`, in their own section."
 )
 
+#: Level 1's description (the CLI and the local server, while level 1 is on): the same views, what level 1 adds,
+#: and no tool a full-profile surface may not list (Q-9642: the default local server does not list the live tools).
+_LEVEL1_DESCRIPTION = (
+    "Read-only monitoring of live deployments and simulated (paper) runs: overview, positions, equity, P&L, stats, "
+    "weights, weights-history, executions, orders, trades, funding events, or the portfolio summary, one `view` "
+    "at a time. It changes nothing. With no arguments it returns the portfolio summary across every deployment, "
+    "paper runs in their own section labelled by `venue`; each row's `total_pnl` is realised profit on closed "
+    "trades, and its `book_return` is the return including open positions on its starting capital. "
+    "`deployment_id` narrows to one. A paper run's overview also carries its `book`: the version it runs and the "
+    'newest, what it rests on and its terms, its gap to its test ("not measured yet" until a same-period '
+    "comparison exists), when an idle pause falls, why it is paused, and its slot's line in order (each version, "
+    "when it ran, its return, why it changed); and `comparison`, its record per bar against Keel's own run of its "
+    "version over the same days. `freshness` qualifies the data: `positions` is a live read of the linked "
+    "Hyperliquid account at request time (a snapshot that can include holdings beyond one deployment); the other "
+    "views are recorded backend state that can lag the web dashboard. Executions view: `expand_orders=true` "
+    "returns the child orders behind each attempt's counts, and `execution_run_id` narrows to one bar; a row's "
+    "`quality_summary` carries the `session_id` and `intent_rev` of that episode's receipt (`keel_live_receipt`). "
+    "Paper runs are changed with `keel_paper_control`; live deployments are started and changed in the Keel web "
+    "app or by the opt-in live tools."
+)
+
+#: Level 1, the hosted connector (QD-85): this tool's reviewed listed copy differs by host, so its new copy
+#: is edits to the copy each host is served (`_base.listed_level1_text`), instructions to the model taken out
+#: and no fact cut; served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_EDITS = (
+    (
+        (
+            "`view` picks a slice (overview, positions, equity, pnl, stats, weights, portfolio, …); with "
+            "no arguments it returns the portfolio summary, and `deployment_id` narrows to one. "
+            "`freshness` qualifies the data: `positions` is a live read of the caller's linked "
+            "Hyperliquid account, a snapshot that can include holdings beyond one running strategy; the "
+            "other views are recorded backend state. With no arguments the portfolio summary lists paper "
+            "runs, labelled by `venue`, in their own section."
+        ),
+        (
+            "`view` picks a slice (overview, positions, equity, pnl, stats, weights, portfolio, …); with "
+            "no arguments it is the portfolio summary, paper runs in their own section labelled by "
+            "`venue`, and `deployment_id` narrows to one. `freshness` qualifies the data: `positions` is "
+            "a live read of the caller's linked Hyperliquid account, a snapshot that can include holdings"
+            " beyond one running strategy; the other views are recorded backend state."
+        ),
+    ),
+    (
+        "acting on one happens in the Keel web app (`keel_app_link` returns the link).",
+        "each is acted on in the Keel web app (`keel_app_link` returns the link).",
+    ),
+)
+
+
 LIVE_MONITOR = register(
     OutcomeTool(
         name="keel_live_monitor",
+        listed_level1_description=_LISTED_LEVEL1_EDITS,
         required_action="runner.read",
         cli_path=("live", "monitor"),
         toolset="live-read",
@@ -927,6 +1531,7 @@ LIVE_MONITOR = register(
         description=_DESCRIPTION,
         # §3.5.7's sentence, held with the paper SDK (§3.11 item 1).
         paper_description=_DESCRIPTION + _PAPER_SENTENCE,
+        level1_description=_LEVEL1_DESCRIPTION,
         input_schema={
             "type": "object",
             "required": [],
@@ -1005,7 +1610,7 @@ LIVE_MONITOR = register(
             },
         },
         annotations={
-            "title": "Monitor Live Deployments",
+            "title": "Read Running Strategies",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,
@@ -1021,7 +1626,7 @@ LIVE_MONITOR = register(
         # Same behavior, same args, same views — policy-vetted wording
         # only (no deploy/fund/trade verbs, no routing to tools absent
         # from the listed surface). Enum values are API data, not copy.
-        listed_title="Monitor Running Strategies",
+        listed_title="Read Running Strategies",
         listed_description=_LISTED_DESCRIPTION,
         # §3.5.7's sentence on listed exists only with the listed flag on,
         # through this twin (§3.4.2, R-60).

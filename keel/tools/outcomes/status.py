@@ -18,7 +18,7 @@ from keel.errors import project_first_week
 
 from . import register
 from ._base import OutcomeResult, OutcomeTool, ToolContext
-from ._status_view import CAPABILITY_PHRASE, CAPABILITY_PHRASE_PAPER_LISTED
+from ._status_view import CAPABILITY_PHRASE, CAPABILITY_PHRASE_PAPER_LISTED, served_org_name
 from ._toolsets import live_write_opt_in
 
 
@@ -183,6 +183,166 @@ def route_facts(routes: list[dict[str, Any]], loaded: Any) -> list[dict[str, Any
     return out
 
 
+def action_covered(action: str | None, scopes: list[str]) -> bool:
+    """Whether a credential's scopes allow ``action``: the IAM-style match keel-api applies
+    (``libs/platform_auth/actions.py`` ``action_matches_pattern``: ``*``, ``domain.*``, ``*.verb``, exact). A tool
+    that names no action needs none."""
+    if not action:
+        return True
+    for pattern in scopes:
+        if pattern == "*":
+            return True
+        if pattern.endswith(".*") and (action == pattern[:-2] or action.startswith(pattern[:-1])):
+            return True
+        if pattern.startswith("*.") and (action.endswith(pattern[1:]) or action == pattern[2:]):
+            return True
+        if action == pattern:
+            return True
+    return False
+
+
+def routes_within_scopes(routes: list[dict[str, Any]], scopes: list[str]) -> list[dict[str, Any]]:
+    """Each route without the tools ``scopes`` do not cover (3C-39); a route left with none is left out."""
+    from . import OUTCOMES
+
+    out = []
+    for route in routes:
+        tools = [
+            t
+            for t in route.get("tools") or []
+            if t not in OUTCOMES or action_covered(OUTCOMES[t].required_action, scopes)
+        ]
+        if tools:
+            out.append({**route, "tools": tools})
+    return out
+
+
+def _cli_names_commands() -> bool:
+    """Level 1 on the CLI (3C-39): the status names commands, never connector tools. Off: today's answer."""
+    from keel.surface import current_surface
+
+    from ._toolsets import level1_on
+
+    return current_surface() == "cli" and level1_on()
+
+
+def cli_command(name: str) -> str | None:
+    """The ``keel`` command that makes tool ``name`` (``_research_commands.cli_call``, the one formatter), or its
+    CLI path for a tool the CLI serves through its own command (``keel auth login``); ``None`` when it has none."""
+    from . import OUTCOMES
+    from ._research_commands import cli_call
+
+    tool = OUTCOMES.get(name)
+    if tool is None or not tool.cli_path:
+        return None
+    return cli_call(name, {}) or "keel " + " ".join(p.replace("_", "-") for p in tool.cli_path)
+
+
+def _as_cli_status(body: dict[str, Any]) -> None:
+    """The CLI's status (3C-39, level 1): ``commands`` (every command this CLI serves) in place of the server's
+    ``tools_visible``, and each route's tools as commands.
+
+    F51 (L4-06): ``capabilities``, ``live_monitoring_allowed`` and ``live_trading_allowed`` are the CLI's too, read
+    from the tools this CLI registers (``_cli_adapter.register_all``'s rule: not MCP-only, Research while served, a
+    level 1 tool while its capability is). They were the MCP toolsets' this process happens to read
+    (``KEEL_TOOLSETS``), which filter only the MCP surface, so a CLI whose ``keel live deploy`` exists said
+    ``live_trading_allowed: false``."""
+    from . import OUTCOMES
+    from ._status_view import capabilities_for
+    from ._toolsets import is_research_tool, level1_tool_served, research_served
+
+    served = research_served()
+    names = {
+        name
+        for name, tool in OUTCOMES.items()
+        if (served or not is_research_tool(name)) and level1_tool_served(name)
+    }
+    commands = {cli_command(name) for name in names}
+    body.pop("tools_visible", None)
+    body["commands"] = sorted(c for c in commands if c)
+    capabilities = capabilities_for(
+        name for name in names if not OUTCOMES[name].mcp_only and OUTCOMES[name].cli_path
+    )
+    body["capabilities"] = capabilities
+    body["live_monitoring_allowed"] = capabilities["monitor"] != "none"
+    body["live_trading_allowed"] = capabilities["monitor"] == "read-write"
+    if isinstance(body.get("workflow_routes"), list):
+        body["workflow_routes"] = [
+            {**r, "tools": [c for c in (cli_command(t) for t in r.get("tools") or []) if c]}
+            for r in body["workflow_routes"]
+        ]
+
+
+def _first_week_end(block: dict[str, Any], line: str) -> str:
+    """`` The first-week 20 end on Dec 21.`` when the served first-week grant still has some left and the sentence
+    does not already say when it ends (the v3 row names the grant, not its end: L2-4's agent read 40 as the month's
+    allowance); else empty."""
+    from datetime import datetime
+
+    fw = block.get("first_week") if isinstance(block.get("first_week"), dict) else {}
+    granted, remaining, ends = fw.get("granted"), fw.get("remaining"), fw.get("ends_at")
+    if not (
+        isinstance(granted, int)
+        and isinstance(remaining, int)
+        and remaining > 0
+        and isinstance(ends, str)
+    ):
+        return ""
+    try:
+        day = datetime.fromisoformat(ends.replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    said = f"{day:%b} {day.day}"
+    if said in line or f"{day.day} {day:%b}" in line:
+        return ""
+    return f" The first-week {granted} end on {said}."
+
+
+def plan_words(me: dict) -> dict[str, Any]:
+    """The backtest allowance and the paper slots from ``/v1/me``, each as ``keel_plan_usage`` words it (L2-3, L2-4).
+
+    ``backtests``: the one sentence ``plan_status._metered_line`` writes ("Backtests: 1 of 40 used on Free; resets …"),
+    the first-week grant and the day it ends folded in while some of it is left. ``paper``: the paper slots' block
+    (used, limit, remaining) and its sentence, only where the paper tools are served. A part the server did not send
+    is absent; nothing is computed here that the server did not serve."""
+    from keel.errors import own_plan_name
+
+    from .plan_status import PAPER_UNIT, _cap_block, _metered_line, _paper_served, _served_blocks
+    from .plan_status import _plan_status as served_plan_status
+
+    ps = served_plan_status(me)
+    org = me.get("org") if isinstance(me.get("org"), dict) else {}
+    plan = ps.get("plan") or org.get("plan")
+    plan_name = own_plan_name(
+        {"plan_name": me.get("plan_name") or ps.get("plan_name"), "plan": plan}
+    )
+    out: dict[str, Any] = {}
+    backtests = _served_blocks(me).get("backtest_runs")
+    if backtests is not None:
+        line = _metered_line(backtests, plan_name)
+        if line:
+            out["backtests"] = line + _first_week_end(backtests, line)
+    paper = _cap_block(me, PAPER_UNIT) if _paper_served() else None
+    if paper is not None:
+        on = plan_name or "this plan"
+        if paper["limit"] == "unlimited":
+            words = "Paper strategies: unlimited."
+        elif paper["limit"] == 0:
+            words = f"Paper strategies: not on {on}."
+        elif paper["remaining"] == 0:
+            words = (
+                f"Paper strategies: {paper['used']} of {paper['limit']} running on {on}; none free, so a paper "
+                "start is refused until one stops."
+            )
+        else:
+            words = (
+                f"Paper strategies: {paper['used']} of {paper['limit']} running on {on}; "
+                f"{paper['remaining']} free."
+            )
+        out["paper"] = {**paper, "words": words}
+    return out
+
+
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     from keel.config import load_config
     from keel.hosting import is_hosted
@@ -238,6 +398,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         )
 
     # Best-effort live identity probe — handlers fail soft on auth.
+    credential_scopes: list[str] = []
     if config.api_key:
         try:
             from keel.auth import get_identity
@@ -249,8 +410,9 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             principal = me.get("principal") or {}
             org = me.get("org") or {}
             scopes = me.get("credential_scopes") or []
+            credential_scopes = [s for s in scopes if isinstance(s, str)]
             body["identity"] = {
-                "org_name": org.get("name"),
+                "org_name": served_org_name(org.get("name")),  # 3C-38
                 "plan": org.get("plan"),
                 "tier": "live" if "runner.*" in scopes else "base",
             }
@@ -270,13 +432,39 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                 }
 
             # A plan grant (plan-grants spec 01 §7): only a paid org can hold
-            # one, so free and anon orgs never make this second call. Paid is
-            # every rung of the plan ladder above the unpaid ones, never a
-            # list of paid ids (spec 02 §C4.10: a Quant org got no grant).
+            # one. Paid is every rung of the plan ladder above the unpaid ones,
+            # never a list of paid ids (spec 02 §C4.10: a Quant org got no grant).
+            # Q-8382: read off /v1/me (Keel's own record of the grant), never
+            # GET /v1/billing/subscription, whose billing.read a hosted
+            # connection does not hold.
             if is_paid_plan(org.get("plan")):
-                grant = _plan_grant(config)
+                grant = _plan_grant(me)
                 if grant:
                     body["identity"]["plan_grant"] = grant
+
+            # Level 1 (L2-3, L2-4; round 3b item 32): the paper slots and the backtest allowance, each in one plain
+            # sentence (`keel_plan_usage`'s own words), so a start known to be refused is not tried and "40 left"
+            # is not read for a plan of 20 with a first-week grant. Off: today's answer.
+            from ._toolsets import level1_on
+
+            if level1_on():
+                limits = plan_words(me)
+                if limits:
+                    body["limits"] = limits
+                # Q-10634: where things stood, the read a return visit needs (level 1, the service listing find).
+                from ._handoff import left_off_call
+
+                left_off = left_off_call()
+                if left_off is not None and _cli_names_commands():
+                    # 3C-39: on the CLI the status names commands, never connector tools.
+                    from ._research_commands import cli_call
+
+                    command = cli_call("keel_find", {"question": "overview"})
+                    left_off = (
+                        {"command": command, "reason": left_off["reason"]} if command else None
+                    )
+                if left_off is not None:
+                    body["left_off"] = left_off
 
             # Anonymous claim-later state (spec 05 R4): anon quota +
             # expiry + claim instructions, numbers straight from the
@@ -340,8 +528,9 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             # that actually charge this unit, mirroring
             # `libs/platform_auth/actions.py:COSTED_ACTIONS`. Agents need
             # this to answer "will doing X burn my Y quota?" correctly —
-            # e.g. `ai_messages` is exclusively spent by the in-app chat
-            # at app.usekeel.io/chat, NEVER by MCP/CLI/SDK tool calls.
+            # e.g. `ai_messages` is exclusively spent by the Keel web app's
+            # chat, NEVER by MCP/CLI/SDK tool calls. No host is named: a
+            # staging answer named production's (3C-34).
             # The agent reads `consumed_by` inline instead of guessing
             # from unit names.
             CONSUMED_BY: dict[str, list[str]] = {
@@ -355,7 +544,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                     "CLI (keel backtest run)",
                     "web app backtest UI",
                 ],
-                "ai_messages": ["in-app chat at app.usekeel.io/chat ONLY"],
+                "ai_messages": ["the Keel web app's chat ONLY"],
                 # Spec 02 §2.5: the unit names its consumers without the
                 # listed surface's banned verbs (the old strings named
                 # `deploy`/`deploys`).
@@ -386,6 +575,12 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                     "available": b.get("available"),
                     "consumed_by": CONSUMED_BY[unit],
                 }
+                # L2-50's check: a cap unit's count in use (its `available` is the cap itself), so its sentence
+                # says what is left. Only where the server sends it.
+                if isinstance(b.get("cap_current"), int) and not isinstance(
+                    b.get("cap_current"), bool
+                ):
+                    entry["cap_current"] = b["cap_current"]
                 # WHEN it refills, straight from the server (M0.2/M1.3).
                 # "4 backtests left" is not actionable without it — the
                 # agent cannot tell a six-day lockout from a six-hour one.
@@ -418,6 +613,15 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             # so the agent knows entitlements aren't visible right now.
             body["entitlements_error"] = str(e)
 
+    # 3C-39: a route names no tool this credential's scopes do not cover (an API key with no `account.read` was
+    # routed to `keel_accounts_list`, which refused it). An empty or unread scope list filters nothing.
+    if isinstance(body.get("workflow_routes"), list) and credential_scopes:
+        body["workflow_routes"] = routes_within_scopes(body["workflow_routes"], credential_scopes)
+    # 3C-39, level 1: on the CLI, the list is the commands and every route names commands.
+    cli_words = _cli_names_commands()
+    if cli_words:
+        _as_cli_status(body)
+
     # ONE `next` string, the first condition that holds (spec 02 §2.5); a
     # unit exhausted is the quota line's to say, not a separate `next`.
     from ._status_view import build_status_view, status_next
@@ -429,7 +633,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # The strategies list — not `/settings`, which opens on the billing tab
     # (D-12 §4.4: no agent surface links a plan destination).
     hero_url = f"{ctx.app_url}/strategies"
-    body["view"] = build_status_view(body, profile=profile, url=hero_url)
+    body["view"] = build_status_view(body, profile=profile, url=hero_url, cli=cli_words)
     return OutcomeResult(
         run_id=None,
         hero_url=hero_url,
@@ -483,7 +687,7 @@ STATUS = register(
         listed_paper_description=_LISTED_DESCRIPTION.format(phrase=CAPABILITY_PHRASE_PAPER_LISTED),
         input_schema={"type": "object", "properties": {}, "required": []},
         annotations={
-            "title": "Get Account Status",
+            "title": "Check Account and Plan",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,
@@ -504,22 +708,22 @@ def is_paid_plan(plan: object) -> bool:
     return isinstance(plan, str) and bool(plan) and plan not in UNPAID_PLANS
 
 
-def _plan_grant(config) -> dict | None:
-    """The org's active plan grant from ``GET /v1/billing/subscription``, or
-    None. Best-effort: a failure here never touches the identity probe."""
+def _plan_grant(me: dict) -> dict | None:
+    """The org's active plan grant as ``/v1/me`` serves it (``plan_grant``:
+    Keel's own record, ``{kind, plan, ends_at, then_plan}``), or None.
+
+    Q-8382: this was a second call, to ``GET /v1/billing/subscription``, made
+    inside a catch-all. Its ``billing.read`` is outside a hosted connection's
+    scopes, so on every host the refusal was swallowed and no grant was ever
+    named. The identity read already made carries it now; nothing else is
+    called."""
     from datetime import datetime, timezone
 
-    from keel.client import KeelClient
-
-    try:
-        client = KeelClient(config=config)
-        try:
-            grant = (client.get("/v1/billing/subscription") or {}).get("grant")
-        finally:
-            client.close()
-    except Exception:  # noqa: BLE001 — optional context, never an error
-        return None
+    grant = me.get("plan_grant")
     if not isinstance(grant, dict) or not grant.get("ends_at"):
         return None
-    ends = datetime.fromtimestamp(int(grant["ends_at"]), tz=timezone.utc).date().isoformat()
+    try:
+        ends = datetime.fromtimestamp(int(grant["ends_at"]), tz=timezone.utc).date().isoformat()
+    except (TypeError, ValueError, OverflowError):
+        return None
     return {"kind": grant.get("kind"), "free_until": ends, "then_plan": grant.get("then_plan")}

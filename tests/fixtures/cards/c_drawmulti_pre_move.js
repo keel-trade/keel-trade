@@ -42,8 +42,9 @@
     var padT = 10;
     var gap = 14;
     var padB = 18;
-    var eqH = tall ? 280 : W < 420 ? 130 : 170;
-    var ddH = opts.dd ? (tall ? 96 : W < 420 ? 48 : 60) : 0;
+    // L3E (F1, Q-9790): the phone's panes, as the moved drawMulti draws them.
+    var eqH = tall ? 280 : W < 420 ? 80 : 170;
+    var ddH = opts.dd ? (tall ? 96 : W < 420 ? 40 : 60) : 0;
     var Hgt = padT + eqH + (opts.dd ? gap + ddH : 0) + padB;
     var plotW = W - padL - padR;
 

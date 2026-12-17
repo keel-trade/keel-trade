@@ -15,7 +15,7 @@ import copy
 import math
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any, Callable, Iterator
 
@@ -47,19 +47,29 @@ from pipeline_engine.dsl.component_names import (
 from pipeline_engine.dsl.judgments import emit_template
 from pipeline_engine.dsl.relation import domain_leq
 from pipeline_engine.dsl.spec import (
+    ASSET_CLASSES_MODE_DETAIL,
     DOLLAR_VOLUME_FLOOR_FIELD,
     EXECUTION_PARAM_META,
     EXECUTION_VALID_BUFFER_MODE,
     EXECUTION_VALID_REBALANCE,
     EXECUTION_VALID_REBALANCE_METHOD,
     LOADER_MARKET_FIELDS,
+    MAX_UNIVERSE_SYMBOLS,
     MISSING,
     OUTPUTS_MAX,
+    PICK_MODEL_FIELDS,
+    PICKS_MODE_DETAIL,
+    RESOLVE_UNIVERSE_AGAIN,
     UNIVERSE_FIELD_ALIASES,
+    UNIVERSE_TOO_LARGE_OPTIONS,
     ComponentRef,
     ExecutionSpec,
     FactoryCallSpec,
     GlobalsSpec,
+    InvalidAssetClasses,
+    InvalidUniversePicks,
+    InvalidUniverseTags,
+    InvalidValue,
     ParallelSpec,
     PipelineSpec,
     SlotExtractSpec,
@@ -71,8 +81,16 @@ from pipeline_engine.dsl.spec import (
     UniverseSpec,
     VariableAssignment,
     VariableRef,
+    asset_classes_or_invalid,
     file_kind,
+    flat_top_n_detail,
+    normalise_asset_classes,
+    normalise_exclude_tags,
+    top_volume_needs_size_detail,
+    universe_over_cap,
+    universe_picks,
     unsupported_market_params,
+    uses_pick_fields,
 )
 from pipeline_engine.dsl.trace_shim import (
     Schema0Sink,
@@ -91,6 +109,11 @@ from pipeline_engine.dsl.universe_seal import (
 )
 from pipeline_engine.dsl.universe_seal import (
     VALID as SEAL_VALID,
+)
+from pipeline_engine.universe_symbols import (
+    effective_universe_symbols,
+    is_builder_symbol,
+    universe_class_exclusions,
 )
 from pipeline_engine.validation_shared import (
     TIMEFRAME_MINUTES,
@@ -480,6 +503,7 @@ def validate_strategy(
     source: str | None = None,
     expansions=None,
     consumer_id: str | None = None,
+    active_builder_dexes: Sequence[str] = (),
 ) -> ValidationResult:
     """Validate a parsed StrategyFile against the component registry.
 
@@ -554,6 +578,12 @@ def validate_strategy(
             severity context, agent-surface-cleanup review 06 §3.2 #4).
             Ignored under ``production_mode`` — a gate never has a pre-save
             exemption. Default False: every existing caller is unchanged.
+        active_builder_dexes: The builder dexes active for the caller's org
+            (S00 §2: ``active_builder_dexes(org_id)``, empty unless xyz is
+            on for that org). Only when it is non-empty does the member rule
+            speak, so UNIVERSE_CLASS_EXCLUDED is reported only then. Default
+            ``()``: a caller that names no org validates exactly as before
+            (S00 §3.1), and a stored ``xyz:SP500`` list gains no warning.
     """
     from pipeline_engine.pipeline.link import UseLinkError, link_notices, link_uses
 
@@ -617,6 +647,7 @@ def validate_strategy(
                 resolution_pin=resolution_pin,
                 pre_save=pre_save,
                 source=source,
+                active_builder_dexes=active_builder_dexes,
             )
             notices = collect_link_notices()
         else:
@@ -632,6 +663,7 @@ def validate_strategy(
                     resolution_pin=resolution_pin,
                     pre_save=pre_save,
                     source=source,
+                    active_builder_dexes=active_builder_dexes,
                 )
         result.info.extend(notices)
         return cap_issues(result)
@@ -674,6 +706,7 @@ def _validate_strategy_impl(
     resolution_pin: dict[str, int] | None = None,
     pre_save: bool = False,
     source: str | None = None,
+    active_builder_dexes: Sequence[str] = (),
 ) -> ValidationResult:
     """Body of :func:`validate_strategy` (docstring there).
 
@@ -1063,6 +1096,7 @@ def _validate_strategy_impl(
         production_mode=production_mode,
         offset_consumed=walk.offset_consumed,
         pre_save=pre_save,
+        active_builder_dexes=active_builder_dexes,
     )
 
     # Pass 9 addendum: the executor-seam marks-injection notice (Q-0580,
@@ -2234,6 +2268,21 @@ def _validate_params(
                 continue
 
             pinfo = reg_params[pname]
+
+            # Q-9596: the runtime injects this param (a cache path, backend or
+            # policy); a strategy that names it is refused whatever its value,
+            # a variable included. Before, `cache_base_path="../../etc"`
+            # validated and saved: dead at runtime (compile drops it), but one
+            # refactor from being honoured.
+            if pinfo.env_injected:
+                emit(
+                    issues,
+                    "PARAM_NOT_USER_SETTABLE",
+                    location=_format_location(ref.location),
+                    component=ref.name,
+                    param=pname,
+                )
+                continue
 
             pval = ref.params[pname]
 
@@ -3978,6 +4027,121 @@ def _validate_asset_select_universe(
             )
 
 
+#: FIXED_MEMBER_NOT_IN_UNIVERSE's effect per declared ``population_scope``
+#: ``absent`` (S02 §5.11). Mirrored verbatim in TS (rules/declarations.ts).
+FIXED_MEMBER_EFFECTS: dict[str, str] = {
+    "ignored": "it changes nothing on bars without them",
+    "raises": "the run will stop with an error",
+    "unused": "those weights go unused",
+}
+
+
+def fixed_member_params(sig: Any) -> list[tuple[str, dict]]:
+    """The parameters of ``sig`` that name fixed markets, each with its scope.
+
+    Read from the registry's ``population_scope`` (S02 §5.11): ``params`` of a
+    ``population_fixed`` scope, ``fixed_params`` of a ``population_universe``
+    one. A scope with ``checked_by`` (another rule judges it) or no ``absent``
+    (no effect declared) yields nothing, and so does a parameter with a
+    declaration reference (it names a declaration key, not a market).
+    """
+    scope = _population_scope(sig)
+    if scope.get("checked_by") or scope.get("absent") not in FIXED_MEMBER_EFFECTS:
+        return []
+    key = "params" if scope.get("kind") == "population_fixed" else "fixed_params"
+    names = scope.get(key) or []
+    refs = {
+        **(getattr(sig, "declaration_refs", None) or {}),
+        **(getattr(sig, "optional_declaration_refs", None) or {}),
+    }
+    return [(name, scope) for name in names if name not in refs]
+
+
+def fixed_member_names(value: Any, scope: Mapping[str, Any]) -> list[str]:
+    """The markets a fixed-member parameter's effective ``value`` names, in
+    written order, each once (S02 §5.11).
+
+    A string names itself, a list its strings, a dict its string keys; a
+    value in ``sentinels`` is not a market; None or an empty list or dict
+    means the scope's ``fallback`` (the component's ``__init__`` default)
+    unless None is a sentinel. Anything else (a variable or declaration
+    reference, an invalid value) is not a literal and names nothing.
+    TS twin: ``fixedMemberNames`` (rules/declarations.ts).
+    """
+    sentinels = scope.get("sentinels") or []
+    if value is None and None in sentinels:
+        return []
+    if value is None or (isinstance(value, (list, tuple, dict)) and not value):
+        names: list[Any] = list(scope.get("fallback") or [])
+    elif isinstance(value, str):
+        names = [value]
+    elif isinstance(value, (list, tuple)):
+        names = list(value)
+    elif isinstance(value, dict):
+        names = list(value)
+    else:
+        return []
+    out: list[str] = []
+    for name in names:
+        if isinstance(name, str) and name not in sentinels and name not in out:
+            out.append(name)
+    return out
+
+
+def _validate_fixed_members(
+    strategy: StrategyFile,
+    universe: UniverseSpec | None,
+    registry: dict[str, Any],
+    issues: list[ValidationIssue],
+    *,
+    active_builder_dexes: Sequence[str],
+) -> None:
+    """Pass 9 (B1c): FIXED_MEMBER_NOT_IN_UNIVERSE (S02 §5.11, ER-30).
+
+    For each component the registry declares as naming fixed markets
+    (:func:`fixed_member_params`), the markets its effective value names
+    (:func:`fixed_member_names`) that the Universe's MEMBERS lack: one issue
+    per component and parameter, at the component, the markets in written
+    order. The members are S01's (``effective_universe_symbols`` for the
+    org's active builder dexes).
+
+    Speaks only when ``active_builder_dexes`` is non-empty AND the members
+    hold a builder-dex market (ER-30): with no org (stored heads, the
+    library issue gate), an xyz-off org, a native-only universe or an
+    unresolved one, nothing is added (S00 §3.1). Reads the EXPANDED strategy
+    and the lock-effective ``registry`` like the other component scans.
+    Mirrored in TS (rules/declarations.ts ``checkFixedMembers``).
+    """
+    if not active_builder_dexes or universe is None:
+        return
+    try:
+        members = effective_universe_symbols(universe, active_builder_dexes=active_builder_dexes)
+    except ValueError:
+        return  # a malformed list: INVALID_UNIVERSE's, not this rule's
+    if not members or not any(is_builder_symbol(symbol) for symbol in members):
+        return
+    member_set = set(members)
+    for ref in _walk_component_refs(strategy):
+        sig = registry.get(ref.name)
+        if sig is None:
+            continue
+        for param, scope in fixed_member_params(sig):
+            value = _effective_param_value(ref.params, sig.parameters, param)
+            missing = [n for n in fixed_member_names(value, scope) if n not in member_set]
+            if not missing:
+                continue
+            emit(
+                issues,
+                "FIXED_MEMBER_NOT_IN_UNIVERSE",
+                location=_format_location(ref.location),
+                component=ref.name,
+                symbols=", ".join(missing),
+                param=param,
+                verb="is" if len(missing) == 1 else "are",
+                effect=FIXED_MEMBER_EFFECTS[scope["absent"]],
+            )
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # PASS 8: Slot validation
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -4114,6 +4278,7 @@ def _validate_declarations(
     production_mode: bool = False,
     offset_consumed: bool = False,
     pre_save: bool = False,
+    active_builder_dexes: Sequence[str] = (),
 ) -> None:
     """Pass 9: Validate Globals, Universe, and declaration references.
 
@@ -4142,7 +4307,11 @@ def _validate_declarations(
     # spec carries no source position.
     if strategy.universe is not None:
         _validate_universe(
-            strategy.universe, issues, production_mode=production_mode, pre_save=pre_save
+            strategy.universe,
+            issues,
+            production_mode=production_mode,
+            pre_save=pre_save,
+            active_builder_dexes=active_builder_dexes,
         )
     elif _staged_key_armed(_MISSING_UNIVERSE_STAGED_KEY) and rule_applies("MISSING_UNIVERSE"):
         emit(issues, "MISSING_UNIVERSE", location="universe")
@@ -4156,6 +4325,17 @@ def _validate_declarations(
     #     (Q-2610) — skipped at run time, so say it (TS:
     #     checkAssetSelectUniverse).
     _validate_asset_select_universe(expanded, strategy.universe, issues)
+
+    # B1c) A component naming fixed markets the universe's members lack (S02
+    #     §5.11) — only for an org with builder dexes active and members that
+    #     hold a builder-dex market (ER-30; TS: checkFixedMembers).
+    _validate_fixed_members(
+        expanded,
+        strategy.universe,
+        registry,
+        issues,
+        active_builder_dexes=active_builder_dexes,
+    )
 
     # C) Execution validation
     if strategy.execution is not None:
@@ -4219,41 +4399,31 @@ _MISSING_UNIVERSE_STAGED_KEY = "missing-universe"
 _SAVE_RESOLVED_MODES = frozenset({"top_volume", "category"})
 
 
-#: The most coins a Universe may name (Q-7068, RV-S §B-13): Research's 500
-#: coins per study (spec 01), above every perp Hyperliquid lists today. The
-#: largest stored universe (staging census 2026-11-12) resolves 226.
-UNIVERSE_MAX_COINS = 500
-
-
 def _validate_universe_size(
     universe: UniverseSpec, loc: str, issues: list[ValidationIssue]
 ) -> None:
-    """UNIVERSE_TOO_LARGE when ``symbols``, ``resolved`` or ``top_n`` names more than the cap.
+    """UNIVERSE_TOO_LARGE when ``symbols``, ``top_n``, ``picks`` or ``resolved`` asks for more than
+    :data:`~pipeline_engine.dsl.spec.MAX_UNIVERSE_SYMBOLS` markets (Q-9494; Q-7068 before it).
 
-    Before Q-7068 a basket of 5,000 unknown names and ``top_n=100000`` both
-    validated; the effective bound was the venue's listings, discovered at
-    data load. A list counts its entries as written; ``top_n`` counts itself.
+    Every DECLARED size is read: a list counts its entries as written;
+    ``top_n`` counts itself; ``picks`` (UNIVERSE-DESIGN §3.2) counts the sum
+    of its picks' ``top_n`` (``all`` and ``top_fraction`` name no number, so
+    the resolver refuses those when they resolve too large); ``resolved`` is
+    the baked list, which catches a ranking that inclusions grew past the cap.
+    One issue per Universe: the first field over the cap, in that order, with
+    that field's options (``UNIVERSE_TOO_LARGE_OPTIONS``).
     """
-    sizes = (
-        ("symbols", len(universe.symbols) if isinstance(universe.symbols, list) else None),
-        ("resolved", len(universe.resolved) if isinstance(universe.resolved, list) else None),
-        (
-            "top_n",
-            universe.top_n
-            if isinstance(universe.top_n, int) and not isinstance(universe.top_n, bool)
-            else None,
-        ),
-    )
-    for field_name, count in sizes:
-        if count is not None and count > UNIVERSE_MAX_COINS:
-            emit(
-                issues,
-                "UNIVERSE_TOO_LARGE",
-                location=loc,
-                field=field_name,
-                count=f"{count:,}",
-                limit=f"{UNIVERSE_MAX_COINS:,}",
-            )
+    over = universe_over_cap(universe)
+    if over is not None:
+        field_name, count = over
+        emit(
+            issues,
+            "UNIVERSE_TOO_LARGE",
+            location=loc,
+            count=f"{count:,}",
+            limit=f"{MAX_UNIVERSE_SYMBOLS:,}",
+            options=UNIVERSE_TOO_LARGE_OPTIONS[field_name],
+        )
 
 
 def _validate_universe(
@@ -4261,6 +4431,7 @@ def _validate_universe(
     issues: list[ValidationIssue],
     production_mode: bool = False,
     pre_save: bool = False,
+    active_builder_dexes: Sequence[str] = (),
 ) -> None:
     """Validate Universe declaration values.
 
@@ -4296,14 +4467,17 @@ def _validate_universe(
             )
     elif universe.mode == "top_volume":
         # The resolver's own predicate (universe_resolver.py): a quartile band
-        # alone selects the band, top_n caps it; neither selects nothing (Q-2417).
-        if universe.top_n is None and not universe.volume_quartiles:
-            emit(
-                issues,
-                "INVALID_UNIVERSE",
-                location=loc,
-                detail="Universe mode='top_volume' requires 'top_n' or 'volume_quartiles' to be set.",
-            )
+        # alone selects the band, top_n caps it; neither selects nothing
+        # (Q-2417). A pick size (top_fraction / all / picks, UNIVERSE-DESIGN
+        # §3.2) is a selection too; its own shape is judged below.
+        if (
+            universe.top_n is None
+            and not universe.volume_quartiles
+            and universe.picks is None
+            and universe.top_fraction is None
+            and universe.all is None
+        ):
+            emit(issues, "INVALID_UNIVERSE", location=loc, detail=top_volume_needs_size_detail())
     else:
         emit(
             issues,
@@ -4320,6 +4494,66 @@ def _validate_universe(
     market_params = unsupported_market_params(universe.market)
     if market_params is not None:
         emit(issues, "UNSUPPORTED_MARKET", location=loc, **market_params)
+
+    # asset_classes (S01 §5.7): an invalid value (not a non-empty list of
+    # ASSET_CLASSES members — a hint word such as 'equities' is never an
+    # alias) and a valid non-crypto value outside top_volume are
+    # INVALID_UNIVERSE. Absent, and ["crypto"], are the default and say
+    # nothing. Mirrored in TS pass 9 (checkUniverse).
+    classes = asset_classes_or_invalid(universe.asset_classes)
+    if isinstance(classes, InvalidValue):
+        try:
+            normalise_asset_classes(universe.asset_classes)
+        except InvalidAssetClasses as e:
+            emit(issues, "INVALID_UNIVERSE", location=loc, detail=str(e))
+    elif classes is not None and universe.mode != "top_volume":
+        emit(issues, "INVALID_UNIVERSE", location=loc, detail=ASSET_CLASSES_MODE_DETAIL)
+
+    # The picks model (UNIVERSE-DESIGN §3.2 rules 1-3, 6; 2026-12-07): the
+    # five fields apply to top_volume only; inside it, the ONE reading
+    # (spec.universe_picks) judges the shape, the one-size rule, the
+    # picks-beside-flat exclusion, a class in two picks, the duration
+    # grammar and volume_quartiles beside top_fraction, raising the first
+    # finding as the INVALID_UNIVERSE detail (the resolver reads the same
+    # function, so what validates here is what resolves there). Read only
+    # when asset_classes is valid: an invalid value was reported just above
+    # and would be the reading's first finding again. A declaration using
+    # none of the five fields never reaches the reading's new arms, so it
+    # validates exactly as before. Mirrored in TS pass 9 (checkUniverse).
+    pick_fields_declared = [
+        name
+        for name in PICK_MODEL_FIELDS + ("exclude_tags",)
+        if getattr(universe, name) is not None
+    ]
+    if pick_fields_declared and universe.mode != "top_volume":
+        emit(issues, "INVALID_UNIVERSE", location=loc, detail=PICKS_MODE_DETAIL)
+    elif universe.mode == "top_volume" and not isinstance(classes, InvalidValue):
+        # A declaration with no size at all was refused by the mode arm above
+        # (the reading's own first finding would be that same sentence).
+        has_size = (
+            universe.top_n is not None
+            or bool(universe.volume_quartiles)
+            or universe.picks is not None
+            or universe.top_fraction is not None
+            or universe.all is not None
+        )
+        if has_size and (universe.picks is not None or uses_pick_fields(universe)):
+            try:
+                universe_picks(universe)
+            except InvalidUniversePicks as e:
+                emit(issues, "INVALID_UNIVERSE", location=loc, detail=str(e))
+        elif (top_n_detail := flat_top_n_detail(universe.top_n)) is not None:
+            # Q-9521: the flat form's top_n, judged by the pick reading's own
+            # rule: a number that is not a whole number of 1 or more (200.5,
+            # 0, -3) used to validate and reach the resolver; Q-9522: so did
+            # text ("10"), a bool, a list, a dict and a variable. The reading
+            # above judges it whenever a pick field is declared; an integral
+            # float is its int. Mirrored in TS pass 9 (checkUniverse).
+            emit(issues, "INVALID_UNIVERSE", location=loc, detail=top_n_detail)
+        try:
+            normalise_exclude_tags(universe.exclude_tags)
+        except InvalidUniverseTags as e:
+            emit(issues, "INVALID_UNIVERSE", location=loc, detail=str(e))
 
     # min_trailing_dollar_volume (spec 04 §1; DV6b): a dollar floor the
     # resolver applies as `HAVING SUM(pv_sum) >= floor` — traded dollar volume
@@ -4470,7 +4704,15 @@ def _validate_universe(
                     f"(after exclusions/inclusions) do not name: {sorted(extras)}. "
                     "Re-resolve via universe_resolve / `keel universe resolve` / web editor.",
                 )
-        elif universe.mode == "top_volume" and universe.top_n is not None:
+        elif (
+            universe.mode == "top_volume"
+            and universe.top_n is not None
+            and flat_top_n_detail(universe.top_n) is None
+        ):
+            # Q-9522: only for a top_n that is a whole number of 1 or more. A
+            # refused one (text, a bool, a list, a dict, a variable, 200.5) is
+            # INVALID_UNIVERSE above; the count below would crash on text and
+            # make a false claim on the rest.
             # Approximate expected count for top_volume. The model is SHARED
             # with keel-api's submit-time gate (D-11, `universe_expectation`)
             # so the two cannot drift: top_n is a TARGET when it is the sole
@@ -4491,6 +4733,10 @@ def _validate_universe(
                     if universe.min_trailing_dollar_volume is not None
                     else universe.min_trailing_notional_proxy
                 ),
+                # Q-9330: a history floor makes top_n a cap too; excluded tags
+                # do not (a pool predicate, N5, Q-9337). keel-api's submit gate
+                # passes the same.
+                min_history=universe.min_history,
             )
             assert bounds is not None  # mode/top_n checked above
             if not (bounds.lower <= resolved_count <= bounds.upper):
@@ -4520,6 +4766,21 @@ def _validate_universe(
         # and backtest-worker trade `resolved` exactly as stored. A list
         # carried across a criteria change is caught at the save instead
         # (keel-api's carried-list backstop, Q-2435).
+
+    # A member outside the declared side of the crypto boundary (S01 §5.7,
+    # §5.9 rules 2-3): a warning that never blocks, because a stored list
+    # keeps running with today's members (I-1). Read from the member rule's
+    # own function, so the warning and the runtime cannot disagree. Only for
+    # a caller whose org has builder dexes active (S00 §3.1: with xyz off,
+    # validation is HEAD's and the 49 stored xyz:SP500 lists gain nothing);
+    # skipped for an invalid value (it narrows nothing) and for classes
+    # outside top_volume (INVALID_UNIVERSE above already speaks for them).
+    if (
+        active_builder_dexes
+        and not isinstance(classes, InvalidValue)
+        and (classes is None or universe.mode == "top_volume")
+    ):
+        _validate_universe_class_boundary(universe, classes, loc, issues, pre_save=pre_save)
 
     # exclusions and inclusions must not overlap (mirrored in TS pass 9 —
     # ported 2026-07-10 per spec 02 Q2; fixture universe_exclusions_overlap)
@@ -4585,6 +4846,67 @@ def _validate_universe(
                         detail=f"Universe max_leverages['{lev_symbol}'] must be a "
                         f"finite number > 0, got {lev_value!r}.",
                     )
+
+
+#: UNIVERSE_CLASS_EXCLUDED's reason per arm (S01 §7). Mirrored verbatim in TS
+#: (rules/declarations.ts); the conformance corpus pins both renderings.
+_CLASS_EXCLUDED_NO_CLASS = (
+    "this universe has no asset class, so it trades crypto only. "
+    f"{RESOLVE_UNIVERSE_AGAIN} to refresh the list, or add asset_classes to include "
+    "other markets."
+)
+_CLASS_EXCLUDED_NO_CRYPTO = (
+    f"asset_classes does not include crypto. {RESOLVE_UNIVERSE_AGAIN} to refresh the "
+    'list, or add "crypto" to asset_classes.'
+)
+_CLASS_EXCLUDED_MANUAL = (
+    "a manual basket with no resolved list trades native perps only. Save the "
+    "strategy to resolve the basket."
+)
+_CLASS_EXCLUDED_MANUAL_FIX = "Save the strategy to resolve the basket."
+
+
+def _validate_universe_class_boundary(
+    universe: UniverseSpec,
+    classes: tuple[str, ...] | None,
+    loc: str,
+    issues: list[ValidationIssue],
+    *,
+    pre_save: bool,
+) -> None:
+    """UNIVERSE_CLASS_EXCLUDED: the listed members the member rule removes
+    (``universe_symbols.universe_class_exclusions``), with the arm's reason.
+    The manual-basket arm is info before a save, because that save bakes the
+    basket (the UNRESOLVED_UNIVERSE pattern)."""
+    excluded = universe_class_exclusions(universe)
+    if not excluded:
+        return
+    context = None
+    # The catalog's suggestion (resolve again, or add the class) fits the
+    # computed-list arms; a manual basket takes no class, so its fix is the
+    # save that bakes it.
+    suggestion: Any = _UNSET
+    if universe.mode == "manual":
+        reason = _CLASS_EXCLUDED_MANUAL
+        context = "pre_save" if pre_save else None
+        suggestion = _CLASS_EXCLUDED_MANUAL_FIX
+    elif classes is None:
+        reason = _CLASS_EXCLUDED_NO_CLASS
+    else:
+        # Classes that name crypto exclude nothing native, and classes that
+        # name another class keep builder members: what is left is a list
+        # whose classes exclude crypto.
+        reason = _CLASS_EXCLUDED_NO_CRYPTO
+    emit(
+        issues,
+        "UNIVERSE_CLASS_EXCLUDED",
+        location=loc,
+        severity_context=context,
+        suggestion=suggestion,
+        symbols=", ".join(excluded),
+        verb="is" if len(excluded) == 1 else "are",
+        reason=reason,
+    )
 
 
 # Valid Execution option sets are DERIVED from EXECUTION_PARAM_META in spec.py

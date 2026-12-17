@@ -40,7 +40,9 @@ generation time. Its consumers, all rendered by ``--write``:
 * ``services/keel-site/public/.well-known/skills/index.json`` — rendered by
   ``build_skills_manifest.render_manifest`` (keel.skills + this source) and
   held whole here: a ``hosted`` block (tool path, served / excluded names)
-  and hosted-first install pointers (Q-1467, task 2.8);
+  and hosted-first install pointers (Q-1467, task 2.8); with it, each
+  published site-only skill's served ``.well-known/skills/<name>/SKILL.md``
+  (a byte copy of ``services/keel-site/skills/<name>/SKILL.md``);
 * the two generated tool references (``packages/keel-trade/docs/
   tool-reference.md`` + ``content/docs/sdk/tool-reference.mdx``) — rendered
   by ``generate_agent_reference_docs.render_reference`` with a Hosted column
@@ -135,6 +137,11 @@ WELL_KNOWN_AGENTS_MD = "services/keel-site/public/.well-known/agents.md"
 DOCS_CONTENT_DIR = "services/keel-site/content/docs"
 DOCS_MD_PUBLIC_DIR = "services/keel-site/public/docs"
 DOCS_MD_ROOT_FILE = "services/keel-site/public/docs.md"
+# Docs sections whose Markdown is served by a route, not a static variant: the
+# Indicators API docs are thin MDX shells over prose that the site renders from
+# its catalog, and their Markdown is /indicators/llms-full.txt (spec 01 §8).
+# KEEP IN SYNC with NO_STATIC_VARIANT in generate-docs-md.mjs.
+DOCS_MD_NO_STATIC_VARIANT = ("indicators-api",)
 
 
 AGENT_SURFACE_PATH = REPO_ROOT / "shared" / "agent-surface.json"
@@ -156,6 +163,21 @@ AGENT_SURFACE_MARKDOWN_TARGETS: list[tuple[str, str]] = [
     ("packages/keel-trade/public-overlay/README.md", "clients"),
     ("services/keel-site/public/llms.txt", "llms"),
 ]
+
+# The other agent hosts (J7, 2026-12-17; level-4-connect/OTHER-HOSTS-2026-12-17.md):
+# every client the AS-11 hero rows do not already name in a target's own
+# block — Devin Desktop, VS Code and the hosts the founder asked to prepare
+# for (Hermes, OpenClaw "and anything like that") — grouped by how each
+# reaches Keel. Its own marker pair, because each target already carries (or,
+# for the hand-written agent-setup.md, could carry) one agent-surface block.
+AH_BEGIN_MARKER = "<!-- agent-hosts:begin -->"
+AH_END_MARKER = "<!-- agent-hosts:end -->"
+AGENT_HOSTS_TARGETS: list[str] = [
+    "packages/keel-trade/keel-sdk/AGENTS.md",
+    "packages/keel-trade/docs/agent-setup.md",
+]
+#: The hero rows a reader of those files already has from the surrounding text.
+AGENT_HOSTS_EXCLUDED = frozenset({"claude", "chatgpt", "claude-code", "cursor", "codex", "other"})
 
 # ── The FULL local tool inventory (Q-1703) ─────────────────────────────
 #
@@ -266,7 +288,7 @@ TS_MODULE_TARGETS = [
 COPY_LAW_JSON_TARGET = "shared/copy-law.json"
 
 # Order in which hosted tools are listed everywhere: toolset, then name.
-_TOOLSET_ORDER = ("always", "read-only", "backtest", "share", "live-read")
+_TOOLSET_ORDER = ("always", "read-only", "backtest", "share", "live-read", "paper")
 
 # Client ids in the fixed AS-11 order — the source must list exactly these,
 # in this order, so every consumer shows the same strip.
@@ -278,11 +300,39 @@ CLIENT_ORDER = (
     "codex",
     "windsurf",
     "vscode",
+    # J7 (2026-12-17): the other agent hosts, hosted sign-in first, then the
+    # ones that run the local server with an API key; `other` stays last.
+    "hermes",
+    "goose",
+    "zed",
+    "antigravity",
+    "openclaw",
+    "gemini-cli",
+    "cline",
+    "librechat",
     "other",
 )
 # Optional clients (AS-20 #13): rendered on the guide and in the briefing, not
 # the hero strip, until research/client-matrix.md has a verified row.
-OPTIONAL_CLIENT_IDS = frozenset({"vscode"})
+OPTIONAL_CLIENT_IDS = frozenset(
+    {
+        "vscode",
+        "hermes",
+        "goose",
+        "zed",
+        "antigravity",
+        "openclaw",
+        "gemini-cli",
+        "cline",
+        "librechat",
+    }
+)
+# How a row reaches Keel (J7): the hosted URL and its browser sign-in, or the
+# local server (`keel mcp serve`) with KEEL_API_KEY in the host's environment.
+CLIENT_AUTHS = ("oauth", "api_key")
+#: What an `api_key` row's snippet must carry: the local server, and a place for the key.
+_LOCAL_SERVER_RE = re.compile(r"\bkeel\b.*\bmcp\b.*\bserve\b", re.DOTALL)
+_KEY_PLACE_RE = re.compile(r"<your-api-key>|\$\{KEEL_API_KEY\}")
 
 # Every hosted tool belongs to exactly one group (spec 02 R1 delta): the
 # briefing and the /agents table render by group. A listed tool without a
@@ -330,6 +380,11 @@ TOOL_GROUPS: dict[str, str] = {
     "keel_screener_view_set": "build",
     "keel_screener_run": "test",
     "keel_screener_view": "read",
+    # The paper tools (LISTED_PAPER_TOOLS): hosted only while prod's
+    # KEEL_LISTED_PAPER_HOSTS serves paper to every host (Q-9838). A paper
+    # run is the forward test of a saved strategy, beside its backtests.
+    "keel_paper_deploy": "test",
+    "keel_paper_control": "test",
 }
 
 # vendor_doc.checked older than this is a checker WARNING naming the URL —
@@ -517,30 +572,68 @@ def number_consumers() -> list[str]:
 MCP_PROD_VALUES = "infrastructure/helm/mcp-server/values-prod.yaml"
 
 
-def prod_listed_paper_enabled() -> bool:
-    """Whether prod's hosted connector serves the listed flag on (S06 §3.4.2).
+def _prod_env_entry(values: dict, name: str) -> str | None:
+    """The one ``env`` entry ``name`` sets in the prod values, or ``None``.
 
-    Read from the ``KEEL_LISTED_PAPER`` entry of the mcp-server prod values'
-    ``env`` block, never from the shell: a local ``--write`` and the CI drift
-    gate count what prod serves. Absent is off; ``1``/``true`` on;
-    ``0``/``false`` off; anything else raises, the same rule as
-    ``listed_paper_enabled()``.
+    Set twice raises: the chart would render one of the two, and a count must
+    not guess which.
+    """
+    env = values.get("env") or []
+    entries = [e for e in env if isinstance(e, dict) and e.get("name") == name]
+    if not entries:
+        return None
+    if len(entries) > 1:
+        raise RuntimeError(f"{MCP_PROD_VALUES} sets {name} {len(entries)} times")
+    return str(entries[0].get("value", ""))
+
+
+def prod_listed_paper_all_hosts() -> bool:
+    """Whether prod's hosted connector serves the paper tools to EVERY host (Q-9838).
+
+    Read from the mcp-server prod values, never from the shell, and parsed
+    exactly as the server parses its own environment
+    (``_toolsets.listed_paper_hosts()``): ``KEEL_LISTED_PAPER_HOSTS`` is a
+    comma list of host keys (``LISTED_HOSTS``) or ``all``; unset or empty is
+    off for every host; any other entry raises. The deprecated
+    ``KEEL_LISTED_PAPER`` alias means ``all`` when ``1``/``true``, nothing
+    when unset/``0``/``false``, and raises on anything else. A non-empty value
+    while the paper SDK is held raises, as the server refuses it. Only ``all``
+    changes a published count: a per-host value serves paper to some callers
+    and not others, and the public numbers describe what every caller is
+    served (the same rule as :func:`prod_listed_screens_all_hosts`).
     """
     import yaml
 
+    if str(SDK_ROOT) not in sys.path:
+        sys.path.insert(0, str(SDK_ROOT))
+    from keel.tools.outcomes._toolsets import (
+        LISTED_HOSTS,
+        LISTED_PAPER_ENV,
+        LISTED_PAPER_HOSTS_ENV,
+        PAPER_SDK_RELEASED,
+    )
+
     values = yaml.safe_load((REPO_ROOT / MCP_PROD_VALUES).read_text(encoding="utf-8")) or {}
-    env = values.get("env") or []
-    entries = [e for e in env if isinstance(e, dict) and e.get("name") == "KEEL_LISTED_PAPER"]
-    if not entries:
-        return False
-    if len(entries) > 1:
-        raise RuntimeError(f"{MCP_PROD_VALUES} sets KEEL_LISTED_PAPER {len(entries)} times")
-    raw = str(entries[0].get("value", "")).strip().lower()
-    if raw in ("", "0", "false"):
-        return False
-    if raw in ("1", "true"):
-        return True
-    raise ValueError(f"{MCP_PROD_VALUES}: invalid KEEL_LISTED_PAPER={raw!r}")
+    raw = _prod_env_entry(values, LISTED_PAPER_HOSTS_ENV) or ""
+    parts = {p.strip().lower() for p in raw.split(",") if p.strip()}
+    if parts - {*LISTED_HOSTS, "all"}:
+        raise ValueError(f"{MCP_PROD_VALUES}: invalid {LISTED_PAPER_HOSTS_ENV}={raw!r}")
+    legacy = (_prod_env_entry(values, LISTED_PAPER_ENV) or "").strip().lower()
+    if legacy in ("1", "true"):
+        parts.add("all")
+    elif legacy not in ("", "0", "false"):
+        raise ValueError(f"{MCP_PROD_VALUES}: invalid {LISTED_PAPER_ENV}={legacy!r}")
+    if parts and not PAPER_SDK_RELEASED:
+        raise ValueError(
+            f"{MCP_PROD_VALUES} lists paper ({sorted(parts)!r}) while PAPER_SDK_RELEASED is False"
+        )
+    return "all" in parts
+
+
+def prod_listed_paper_enabled() -> bool:
+    """R9's name (Q-9815) for :func:`prod_listed_paper_all_hosts` (Q-9838): the two lanes fixed the same count, and
+    the one reader is origin/main's; R9's callers and tests read it by this name (merged at INT9)."""
+    return prod_listed_paper_all_hosts()
 
 
 def prod_listed_screens_all_hosts() -> bool:
@@ -556,18 +649,61 @@ def prod_listed_screens_all_hosts() -> bool:
     from keel.tools.outcomes._toolsets import LISTED_HOSTS
 
     values = yaml.safe_load((REPO_ROOT / MCP_PROD_VALUES).read_text(encoding="utf-8")) or {}
-    env = values.get("env") or []
-    entries = [
-        e for e in env if isinstance(e, dict) and e.get("name") == "KEEL_LISTED_SCREENS_HOSTS"
-    ]
-    if not entries:
+    raw = _prod_env_entry(values, "KEEL_LISTED_SCREENS_HOSTS")
+    if raw is None:
         return False
-    if len(entries) > 1:
-        raise RuntimeError(f"{MCP_PROD_VALUES} sets KEEL_LISTED_SCREENS_HOSTS {len(entries)} times")
-    parts = {p.strip().lower() for p in str(entries[0].get("value", "")).split(",") if p.strip()}
+    parts = {p.strip().lower() for p in raw.split(",") if p.strip()}
     if parts - {*LISTED_HOSTS, "all"}:
         raise ValueError(f"{MCP_PROD_VALUES}: invalid KEEL_LISTED_SCREENS_HOSTS={parts!r}")
     return "all" in parts
+
+
+def today_outcomes() -> dict:
+    """The outcome registry as a caller with level 1 off is served it: every
+    registered tool except those that declare level 1 (``_toolsets.level1_declaration``).
+
+    Level 1 (quant-direction-and-plans, handoffs/D1.md §9): a level 1 tool exists
+    only while its caller's ``/v1/me`` block lists it, and production serves it
+    dark, so no public page, count or inventory names one until the switch is on
+    for everyone. Every generator that reads the tool surface reads it here (this
+    script, ``generate_agent_reference_docs.py``, ``check_agent_surface_docs.py``);
+    a level 1 INPUT on a kept tool is dropped with ``_base.without_level1_inputs``
+    by whichever generator prints a schema.
+    """
+    if str(SDK_ROOT) not in sys.path:
+        sys.path.insert(0, str(SDK_ROOT))
+    from keel.tools.outcomes import OUTCOMES, _bootstrap
+    from keel.tools.outcomes._toolsets import level1_declaration
+
+    _bootstrap()
+    today = {name: tool for name, tool in OUTCOMES.items() if level1_declaration(name) is None}
+    if not today:
+        raise RuntimeError("the outcome registry is empty — _bootstrap() registered nothing")
+    return today
+
+
+def help_topic_count() -> int:
+    """How many topics ``keel_help`` lists, for the caller every number here describes, bound here and never read
+    from the shell (F151, open list L4-28; Q-9839): level 1 off, xyz off, Research served and the full profile.
+    Unbound it counted the local caller's cached ``/v1/me`` (38, 39 and 40 were all committed) and, on a listed
+    shell, the listed profile's index."""
+    import os
+
+    from keel.tools.outcomes import help as help_tool
+    from keel.tools.outcomes._toolsets import (
+        LEVEL1_OFF,
+        level1_context,
+        research_served_context,
+        xyz_active_context,
+    )
+
+    profile = os.environ.pop("KEEL_SERVER_PROFILE", None)
+    try:
+        with level1_context(LEVEL1_OFF), research_served_context(True), xyz_active_context(False):
+            return len(help_tool._list_bundled_topics())
+    finally:
+        if profile is not None:
+            os.environ["KEEL_SERVER_PROFILE"] = profile
 
 
 def compute_numbers() -> dict:
@@ -576,11 +712,8 @@ def compute_numbers() -> dict:
         sys.path.insert(0, str(SDK_ROOT))
     from keel.mcp.server import LISTED_EXCLUDED_SKILLS, LISTED_SCREEN_SKILLS
     from keel.skills import BUNDLED_SKILLS
-    from keel.tools.outcomes import OUTCOMES, _bootstrap
-    from keel.tools.outcomes import help as help_tool
+    from keel.tools.outcomes import _bootstrap
     from keel.tools.outcomes._toolsets import (
-        LISTED_PROFILE_TOOLS,
-        LISTED_SCREEN_TOOLS,
         is_tool_loaded,
     )
 
@@ -612,19 +745,25 @@ def compute_numbers() -> dict:
     if not knowledge:
         raise RuntimeError("keel/data/knowledge is empty — run build_data.py")
     screens_all = prod_listed_screens_all_hosts()
+    # Level 1: every number is the surface a caller with level 1 off is served (today_outcomes).
+    today = today_outcomes()
+    # The help index filters per caller (level 1's `preferences`, Research's
+    # topics, xyz's `markets`), and unbound each asks the local caller's own
+    # /v1/me: whoever ran --write. Bound here to the published surface, so the
+    # count never depends on who generated it (Q-9839).
+    help_topics = help_topic_count()
     return {
-        # The hosted connector's served count: 29, plus keel_paper_deploy
-        # once prod's values turn the listed flag on (S06 §3.4.2).
-        "tool_count": len(LISTED_PROFILE_TOOLS)
-        + int(prod_listed_paper_enabled())
-        + (len(LISTED_SCREEN_TOOLS) if screens_all else 0),
-        "tools_registry": len(OUTCOMES),
+        # The hosted connector's served count, from the one owner of the
+        # hosted set (hosted_tool_names): the listed profile, plus the paper
+        # and screen tools while prod serves each to every host (Q-9838).
+        "tool_count": len(hosted_tool_names()),
+        "tools_registry": len(today),
         "tools_local_default": sum(
             1
-            for t in OUTCOMES.values()
+            for t in today.values()
             if is_tool_loaded(t.toolset, local_default, cli_only=t.cli_only)
         ),
-        "tools_live_write": sum(1 for t in OUTCOMES.values() if t.toolset == "live-write"),
+        "tools_live_write": sum(1 for t in today.values() if t.toolset == "live-write"),
         "skills_hosted": len(
             set(BUNDLED_SKILLS)
             - set(LISTED_EXCLUDED_SKILLS)
@@ -632,7 +771,7 @@ def compute_numbers() -> dict:
         ),
         "skills_bundled": len(BUNDLED_SKILLS),
         "knowledge_topics": len(knowledge),
-        "help_topics": len(help_tool._list_bundled_topics()),
+        "help_topics": help_topics,
         "component_count": sum(1 for c in components if c.get("status") == "active"),
         "library": library,
     }
@@ -899,6 +1038,98 @@ def routing_table_copy_errors(routing: dict, forbidden: re.Pattern[str]) -> list
     return errors
 
 
+# ── The AS-14 arm: the live boundary once, as the handoff (Q-1491, Q-1469) ─
+#
+# agent-surface spec 03 §10 (AS-14): an agent surface states the live boundary
+# ONCE, positively, as the handoff; never a list of prohibitions, never "live"
+# as a feature. The one sentence is the source's `handoff`, which each file's
+# agent-surface block renders. Arm 3 above reads only the source and the
+# rendered blocks, so the hand prose AROUND the blocks was never read: the
+# public AGENTS.md said the handoff three times, "no live-write" twice and
+# carried a "Live Safety" procedure, and the package readme a "Do not deploy"
+# list, from before AS-14 until this arm. It reads the WHOLE file, hand prose
+# included, less code (fences and inline code: tool and toolset names are
+# identifiers), HTML comments, the generated tool inventory (the registry's
+# toolset labels) and the agent-surface block's hosted tool lines (each tool's
+# own description, held to the stores' rules where it is written; a paper
+# tool's "no real capital is at risk" is a fact about paper, not the boundary).
+# `.well-known/agents.md` is held byte-identical to the public AGENTS.md
+# (`_check_agents_md_single_source`), so it is covered through it.
+AS14_TARGETS: tuple[str, ...] = (
+    "services/keel-site/public/AGENTS.md",
+    "packages/keel-trade/keel-sdk/AGENTS.md",
+)
+
+# Another statement of the boundary, beside the one handoff sentence.
+_AS14_MENTION_RE = re.compile(
+    r"\bgo(?:es|ing)? live\b"
+    r"|\bhand(?:s|ed|ing)?\b[^.;:]{0,60}?\bKeel (?:web )?app\b"
+    r"|\bhand-?offs? (?:in)?to the Keel\b"
+    r"|\bwith real capital\b"
+    r"|\blive (?:execution|trading|deploys?|capital)\b",
+    re.IGNORECASE,
+)
+# The boundary as a prohibition (a negation of what the agent does).
+_AS14_PROHIBITION_RE = re.compile(
+    r"\bno live-write\b"
+    r"|\blive-write tools at all\b"
+    r"|\b(?:cannot|can't|can’t|does not|doesn't|do not|never) (?:place|submit) (?:orders|trades)\b"
+    r"|\b(?:cannot|can't|can’t) (?:move (?:money|funds)|trade|deploy)\b"
+    r"|\bplaces no orders\b"
+    r"|\bdo not (?:try to )?(?:deploy|go live|live deploy)\b"
+    r"|\bnot the way to go live\b"
+    r"|\?\s*No\.(?=\s|$)",
+    re.IGNORECASE,
+)
+# A section of its own for it ("## Live Safety", "## Live Trading Safety").
+_AS14_SAFETY_HEADING_RE = re.compile(r"^#{1,6} [^\n]*\bsafety\b", re.IGNORECASE | re.MULTILINE)
+
+
+def _as14_prose(text: str) -> str:
+    """``text`` less code, comments and the generated tool inventory; line
+    breaks kept (the heading check reads them), emphasis stripped."""
+    text = _TOOL_INVENTORY_BLOCK_RE.sub(" ", text)
+    text = _AS_BLOCK_RE.sub(
+        lambda m: re.sub(r"(?m)^- `keel_[a-z0-9_]+` — .*$", " ", m.group(0)), text
+    )
+    text = re.sub(r"<!--.*?-->", " ", text, flags=re.DOTALL)
+    text = re.sub(r"^(```|~~~).*?^\1[^\n]*$", " ", text, flags=re.DOTALL | re.MULTILINE)
+    text = re.sub(r"`[^`\n]*`", " ", text)
+    return text.replace("*", "")
+
+
+def as14_errors(rel: str, text: str, handoff: str) -> list[str]:
+    """AS-14 over one whole agent file; empty list = the boundary is stated
+    once, as ``handoff``, with no other mention and no prohibition."""
+    prose = _as14_prose(text)
+    flat = re.sub(r"\s+", " ", prose)
+    sentence = re.sub(r"\s+", " ", handoff.replace("*", "")).strip()
+    errors: list[str] = []
+    times = flat.count(sentence)
+    if times != 1:
+        errors.append(
+            f"{rel}: the handoff sentence (shared/agent-surface.json `handoff`) appears {times} "
+            "times; AS-14 states the boundary exactly once (spec 03 §10)"
+        )
+    rest = flat.replace(sentence, " ")
+    for m in _AS14_MENTION_RE.finditer(rest):
+        errors.append(
+            f"{rel}: {m.group(0)!r} states the live boundary a second time; the handoff sentence "
+            "is its one statement (AS-14, spec 03 §10)"
+        )
+    for m in _AS14_PROHIBITION_RE.finditer(flat):
+        errors.append(
+            f"{rel}: {m.group(0)!r} states the boundary as a prohibition; AS-14 states it once, "
+            "as the handoff (spec 03 §10)"
+        )
+    for m in _AS14_SAFETY_HEADING_RE.finditer(prose):
+        errors.append(
+            f"{rel}: {m.group(0).strip()!r} gives the boundary a section of its own; AS-14 "
+            "states it once, as the handoff (spec 03 §10)"
+        )
+    return errors
+
+
 def gated_paths() -> list[str]:
     """Every repo-relative path this checker reads — the set a CI trigger
     must cover for the gate to run when a consumer changes (Q-1457)."""
@@ -915,6 +1146,7 @@ def gated_paths() -> list[str]:
         COPY_LAW_JSON_TARGET,
         *COUNT_CONSUMERS,
         *HAND_TOOL_LIST_CONSUMERS,
+        *AS14_TARGETS,
         # the docs .md variants are derived from content/docs/**.mdx
         DOCS_SETUP_PAGE_TARGET,
         DOCS_SETUP_PAGE_MD,
@@ -1005,6 +1237,9 @@ def check_agent_surface_gate() -> list[str]:
     errors.extend(site_component_errors(numbers))
 
     errors.extend(vendor_doc_errors(data))
+    errors.extend(verified_errors(data))
+    errors.extend(first_prompt_errors(data))
+    errors.extend(auth_errors(data))
     for client in data["clients"]:
         if bool(client.get("optional")) != (client["id"] in OPTIONAL_CLIENT_IDS):
             errors.append(
@@ -1036,11 +1271,18 @@ def check_agent_surface_gate() -> list[str]:
         copy_errors("shared/agent-surface.json", list(_iter_published_strings(data)), forbidden)
     )
     errors.extend(routing_table_copy_errors(load_canonical(), forbidden))
+    for rel in AS14_TARGETS:
+        path = REPO_ROOT / rel
+        if not path.exists():
+            errors.append(f"{rel}: missing AS-14 target")
+            continue
+        errors.extend(as14_errors(rel, path.read_text(), data["handoff"]))
     rendered: list[tuple[str, str]] = [
         (f"block:{kind}", render_agent_surface_block(data, kind, tools))
         for kind in ("full", "clients", "short", "llms")
     ]
     rendered.append(("agent-card.json", render_agent_card(data, tools)))
+    rendered.append(("block:agent-hosts", render_agent_hosts_block(data)))
     rendered.append(("agent-surface.generated.ts", render_ts_module(data, tools)))
     rendered.append(("docs/agents/setup.mdx", render_docs_setup_page(data, tools)))
     rendered.append(("agent-briefing.md", render_briefing(data, tools)))
@@ -1092,19 +1334,48 @@ def _one_line(text: str) -> str:
     return first.rstrip(".")
 
 
+# The paper tools' registry copy says "paper-trading run" (the listed policy
+# scan's paper carve-out allows that compound on the served surface,
+# tests/test_policy_scan.py PAPER_COMPOUND_RE). The renders the listing copy law
+# scans here (the agent-surface blocks, the TS module, the setup page, the
+# briefing) carry no such carve-out, so the hosted list prints the compound's
+# plain form, "paper run": exactly this compound and nothing else, and the copy
+# law still runs unchanged over the result (Q-9838).
+_PAPER_COMPOUND_PROSE_RE = re.compile(r"\b(p)aper[ -]trading\b", re.IGNORECASE)
+
+
+def _surface_words(text: str) -> str:
+    """R9's name (QF13) for the one rewrite :func:`_hosted_line` applies: "paper-trading run" reads "paper run"."""
+    return _PAPER_COMPOUND_PROSE_RE.sub(lambda m: f"{m.group(1)}aper", text)
+
+
+def _hosted_line(text: str) -> str:
+    """A hosted tool's one-line description as the copy-law-scanned renders print it."""
+    return _PAPER_COMPOUND_PROSE_RE.sub(lambda m: f"{m.group(1)}aper", _one_line(text))
+
+
 def hosted_tool_names() -> frozenset[str]:
     """What prod's hosted connector serves every caller: ``LISTED_PROFILE_TOOLS``,
-    plus ``LISTED_SCREEN_TOOLS`` while prod serves screens to every host. The
+    plus ``LISTED_PAPER_TOOLS`` while prod serves paper to every host (Q-9838)
+    and ``LISTED_SCREEN_TOOLS`` while it serves screens to every host. The
     same set ``compute_numbers()['tool_count']`` counts, so TOOL_COUNT, the
     rendered tool list and the count gate cannot disagree with NUMBERS.
+    Research (per caller) and level 1 (dark) are never in it.
     """
     if str(SDK_ROOT) not in sys.path:
         sys.path.insert(0, str(SDK_ROOT))
-    from keel.tools.outcomes._toolsets import LISTED_PROFILE_TOOLS, LISTED_SCREEN_TOOLS
+    from keel.tools.outcomes._toolsets import (
+        LISTED_PAPER_TOOLS,
+        LISTED_PROFILE_TOOLS,
+        LISTED_SCREEN_TOOLS,
+    )
 
+    tools = frozenset(LISTED_PROFILE_TOOLS)
+    if prod_listed_paper_all_hosts():
+        tools |= LISTED_PAPER_TOOLS
     if prod_listed_screens_all_hosts():
-        return frozenset(LISTED_PROFILE_TOOLS | LISTED_SCREEN_TOOLS)
-    return frozenset(LISTED_PROFILE_TOOLS)
+        tools |= LISTED_SCREEN_TOOLS
+    return tools
 
 
 def listed_tools() -> list[dict]:
@@ -1117,16 +1388,17 @@ def listed_tools() -> list[dict]:
     """
     if str(SDK_ROOT) not in sys.path:
         sys.path.insert(0, str(SDK_ROOT))
-    from keel.tools.outcomes import OUTCOMES, _bootstrap
-
-    _bootstrap()
+    # A level 1 tool is never on the hosted list a caller with level 1 off is served: naming one is refused here.
+    today = today_outcomes()
     hosted = hosted_tool_names()
-    missing = sorted(hosted - set(OUTCOMES))
+    missing = sorted(hosted - set(today))
     if missing:
-        raise RuntimeError(f"the hosted surface names tools absent from the registry: {missing}")
+        raise RuntimeError(
+            f"the hosted surface names tools absent from the registry or declared level 1: {missing}"
+        )
     tools = []
     for name in hosted:
-        tool = OUTCOMES[name]
+        tool = today[name]
         title = tool.listed_title or tool.annotations.get("title")
         if not title:
             raise RuntimeError(f"hosted tool {name!r} carries no title annotation")
@@ -1137,7 +1409,7 @@ def listed_tools() -> list[dict]:
                 "toolset": tool.toolset,
                 "group": tool_group(name),
                 "read_only": bool(tool.annotations.get("readOnlyHint", False)),
-                "description": _one_line(tool.listed_description or tool.description),
+                "description": _hosted_line(tool.listed_description or tool.description),
             }
         )
     tools.sort(key=lambda t: (_TOOLSET_ORDER.index(t["toolset"]), t["name"]))
@@ -1189,13 +1461,10 @@ def registry_tools() -> list[dict]:
     """
     if str(SDK_ROOT) not in sys.path:
         sys.path.insert(0, str(SDK_ROOT))
-    from keel.tools.outcomes import OUTCOMES, _bootstrap
-
-    _bootstrap()
+    # Level 1 tools are left out: the inventory is the surface a caller with level 1 off is served.
+    today = today_outcomes()
     hosted = hosted_tool_names()
-    if not OUTCOMES:
-        raise RuntimeError("the outcome registry is empty — _bootstrap() registered nothing")
-    unknown = sorted({t.toolset for t in OUTCOMES.values()} - set(_INVENTORY_TOOLSET_ORDER))
+    unknown = sorted({t.toolset for t in today.values()} - set(_INVENTORY_TOOLSET_ORDER))
     if unknown:
         raise RuntimeError(
             f"toolset(s) {unknown} have no place in _INVENTORY_TOOLSET_ORDER — "
@@ -1208,7 +1477,7 @@ def registry_tools() -> list[dict]:
             "local_only": bool(tool.local_only),
             "hosted": name in hosted,
         }
-        for name, tool in OUTCOMES.items()
+        for name, tool in today.items()
     ]
     tools.sort(key=lambda t: (_INVENTORY_TOOLSET_ORDER.index(t["toolset"]), t["name"]))
     return tools
@@ -1251,8 +1520,9 @@ def render_tool_inventory_block(tools: list[dict] | None = None) -> str:
         )
     lines += [
         "",
-        "Do not invent wrapper or meta-tool names: call the `keel_*` tools your "
-        "active `tools/list` returns.",
+        # QD-103 (Q-10942): a fact, not a prohibition.
+        "The `keel_*` tools are called by the names the active `tools/list` returns; "
+        "there is no wrapper or meta-tool.",
     ]
     head = f"{TOOL_INVENTORY_BEGIN_MARKER}\n<!-- {TOOL_INVENTORY_NOTE} -->\n"
     return f"{head}{chr(10).join(lines)}\n{TOOL_INVENTORY_END_MARKER}"
@@ -1266,16 +1536,67 @@ def _compact_json(text: str) -> str:
     return json.dumps(json.loads(text), separators=(", ", ": "))
 
 
-def _client_one_liner(client: dict, endpoint: str) -> str:
+_YAML_PLAIN_RE = re.compile(r"^[A-Za-z0-9_./~-]+$")
+
+
+def _yaml_flow(node) -> str:
+    """One YAML node in flow style, on one line: the same mapping a block snippet
+    states, pasteable as it is (a JSON string is a valid YAML scalar)."""
+    if isinstance(node, dict):
+        return "{" + ", ".join(f"{k}: {_yaml_flow(v)}" for k, v in node.items()) + "}"
+    if isinstance(node, list):
+        return "[" + ", ".join(_yaml_flow(v) for v in node) + "]"
+    if isinstance(node, bool):
+        return "true" if node else "false"
+    if isinstance(node, (int, float)):
+        return str(node)
+    text = str(node)
+    if _YAML_PLAIN_RE.match(text) and text not in {
+        "true",
+        "false",
+        "null",
+        "yes",
+        "no",
+        "on",
+        "off",
+    }:
+        return text
+    return json.dumps(text)
+
+
+def _inline_config(client: dict, snippet: str) -> str:
+    """A config snippet inside a bullet, on one line: JSON compacted, YAML in
+    flow style. A fenced block inside a list item would make the whole list
+    loose, and the prettier-formatted briefing would no longer equal the render."""
+    if client["snippet_language"] == "json":
+        return f": `{_compact_json(snippet)}`"
+    import yaml  # the SDK's own dependency (pyproject: pyyaml)
+
+    return f": `{_yaml_flow(yaml.safe_load(snippet))}`"
+
+
+def _client_one_liner(client: dict, endpoint: str, other: dict | None = None) -> str:
     """One markdown bullet per client: the exact thing to do."""
     snippet = render_snippet(client["snippet"], endpoint)
     steps = [render_snippet(step, endpoint) for step in client["steps"]]
     kind = client["kind"]
+    if client.get("auth") == "api_key":
+        # J7: the local server with a key. Install, key, then the host's own
+        # block; never "sign in", which a gateway host cannot show.
+        key_url = (other or {}).get("api_key", {}).get("create_url")
+        key = f"create a key at {key_url}" if key_url else "create an API key in Keel"
+        if "${KEEL_API_KEY}" in snippet:
+            # The host reads the key from its own environment (LibreChat's .env).
+            key += " and set KEEL_API_KEY to it where the host reads its environment"
+        lead = f"- **{client['name']}** (local server, API key): `pipx install keel-trade`, {key}, then "
+        if kind == "command":
+            return f"{lead}`{snippet}`."
+        return f"{lead}add Keel to {client['config_path']}{_inline_config(client, snippet)}."
     if kind == "command":
         cmds = " then ".join(f"`{line}`" for line in snippet.splitlines())
         return f"- **{client['name']}**: {cmds}. {steps[1]}."
     if kind == "config_file":
-        return f"- **{client['name']}**: {steps[0]}: `{_compact_json(snippet)}`. {steps[1]}."
+        return f"- **{client['name']}**: {steps[0]}{_inline_config(client, snippet)}. {steps[1]}."
     if kind == "directory":
         paste = [render_snippet(step, endpoint) for step in client["paste_steps"]]
         return (
@@ -1302,9 +1623,29 @@ def _listing_phrase(data: dict, *, link) -> str:
 
 
 def _url_clients(data: dict) -> str:
-    """The clients that take the URL by hand: the paste_url rows, then the usual others."""
-    names = [c["name"] for c in data["clients"] if c["kind"] == "paste_url" and c["id"] != "other"]
-    return ", ".join([*names, "Cursor", "Windsurf"])
+    """The clients that take the URL by hand: the oauth paste-URL and config-file rows, in AS-11 order.
+
+    Derived since J7 (2026-12-17): the typed tail "Cursor, Windsurf" kept naming Windsurf as a URL client after
+    the product became Devin Desktop, which cannot finish Keel's sign-in (Q-10501)."""
+    names = [
+        c["name"]
+        for c in data["clients"]
+        if c["kind"] in ("paste_url", "config_file")
+        and c.get("auth") == "oauth"
+        and c["id"] != "other"
+    ]
+    return ", ".join(names)
+
+
+def _local_clients(data: dict) -> str:
+    """The rows that run the local server with an API key, in AS-11 order (J7)."""
+    names = [c["name"] for c in data["clients"] if c.get("auth") == "api_key"]
+    return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
+
+
+#: The hosted URL's sign-in, said once wherever a block says "any remote-MCP client" (Q-10500): only a client
+#: with Client ID Metadata Document support finds it by itself; Keel offers no dynamic registration.
+_CIMD_CLAUSE = "any remote-MCP client that supports Client ID Metadata Documents"
 
 
 def render_agent_surface_block(data: dict, kind: str, tools: list[dict] | None = None) -> str:
@@ -1321,12 +1662,12 @@ def render_agent_surface_block(data: dict, kind: str, tools: list[dict] | None =
     if kind == "full":
         lines = [
             f"Hosted endpoint URL: `{endpoint}` — one endpoint, a {count}-tool "
-            "research/backtest/read surface, nothing to install. Sign in or sign up "
+            "research/backtest/read surface with simulated paper runs, nothing to install. Sign in or sign up "
             "on the Keel page that opens (no account needed beforehand); "
             "authentication is your MCP client's OAuth flow, never a tool call.",
             "",
         ]
-        lines.extend(_client_one_liner(c, endpoint) for c in data["clients"])
+        lines.extend(_client_one_liner(c, endpoint, data["other_ways"]) for c in data["clients"])
         lines += [
             "",
             handoff,
@@ -1348,12 +1689,12 @@ def render_agent_surface_block(data: dict, kind: str, tools: list[dict] | None =
         # the one measured arrival never saw a connect surface.
         lines = [
             f"Hosted endpoint URL: `{endpoint}` — one endpoint, a {count}-tool "
-            "research/backtest/read surface, nothing to install. Sign in or sign up "
+            "research/backtest/read surface with simulated paper runs, nothing to install. Sign in or sign up "
             "on the Keel page that opens (no account needed beforehand); "
             "authentication is your MCP client's OAuth flow, never a tool call.",
             "",
         ]
-        lines.extend(_client_one_liner(c, endpoint) for c in data["clients"])
+        lines.extend(_client_one_liner(c, endpoint, data["other_ways"]) for c in data["clients"])
         lines += [
             "",
             handoff,
@@ -1365,22 +1706,58 @@ def render_agent_surface_block(data: dict, kind: str, tools: list[dict] | None =
         listing = _listing_phrase(data, link=lambda u: u)
         body = (
             f"- **Hosted endpoint (default)** — `{endpoint}`: one endpoint, a {count}-tool "
-            f"research/backtest/read surface, nothing to install. {listing[0].upper()}{listing[1:]}; "
-            f"in {_url_clients(data)} or any remote-MCP client, paste the URL and sign in or sign up "
-            f"when prompted; Claude Code: `{cc_cmd}`; Codex: `{codex_cmd}`. {handoff} "
+            f"research/backtest/read surface with simulated paper runs, nothing to install. {listing[0].upper()}{listing[1:]}; "
+            f"in {_url_clients(data)} or {_CIMD_CLAUSE}, paste the URL and sign in or sign up "
+            f"when prompted; Claude Code: `{cc_cmd}`; Codex: `{codex_cmd}`. {_local_clients(data)} run "
+            f"the local server with an API key instead (below). {handoff} "
             f"Per-client steps: {data['agents_page_url']}"
         )
     elif kind == "llms":
         body = (
             f"- [Hosted MCP endpoint]({endpoint}): The one hosted Keel MCP endpoint and the "
             f"default way to connect an agent — {_listing_phrase(data, link=lambda u: u)}; in "
-            f"{_url_clients(data)} or any remote-MCP client, paste the URL and sign in or "
+            f"{_url_clients(data)} or {_CIMD_CLAUSE}, paste the URL and sign in or "
             f"sign up when prompted (Claude Code: `{cc_cmd}`; Codex: `{codex_cmd}`). "
-            f"{count} research/backtest/read tools, nothing to install. {handoff}"
+            f"{count} research/backtest/read tools with simulated paper runs, nothing to install. {handoff}"
         )
     else:
         raise ValueError(f"unknown agent-surface block kind {kind!r}")
     return f"{head}{body}\n{AS_END_MARKER}"
+
+
+def render_agent_hosts_block(data: dict) -> str:
+    """The generated other-hosts block (J7), markers included: every row the
+    surrounding text does not already name, by how it reaches Keel, each as its
+    one-liner. Hosted sign-in first, then the local server with a key."""
+    endpoint = data["endpoint"]["hosted"]
+    other = data["other_ways"]
+    rows = [c for c in data["clients"] if c["id"] not in AGENT_HOSTS_EXCLUDED]
+    hosted = [c for c in rows if c.get("auth") == "oauth"]
+    local = [c for c in rows if c.get("auth") == "api_key"]
+    agents = data["agents_page_url"]
+    example = next((c["id"] for c in hosted if c["id"] == "hermes"), hosted[0]["id"])
+    lines = [
+        f"Other agent hosts. Each has a guide of its own on {agents} (for example {agents}/{example}).",
+        "",
+        "Hosted URL with a browser sign-in: these hosts publish a Client ID Metadata Document of the kind "
+        "Keel's sign-in accepts. None has been walked end to end against Keel yet.",
+        "",
+        *(_client_one_liner(c, endpoint, other) for c in hosted),
+        "",
+        "Local server with an API key: these hosts cannot finish the hosted sign-in, or run where no browser "
+        f"opens, so they launch `{other['local_mcp']['command']}` on their own machine with `KEEL_API_KEY` "
+        "in its environment. The package needs Python 3.11 or newer. No browser is needed, so a server or a "
+        "chat gateway works.",
+        "",
+        *(_client_one_liner(c, endpoint, other) for c in local),
+    ]
+    # Blank lines around the body: the block sits in a hand-written, prettier-formatted file
+    # (agent-setup.md), and prettier separates an HTML comment from a paragraph.
+    return (
+        f"{AH_BEGIN_MARKER}\n<!-- {GENERATED_NOTE} -->\n\n"
+        + "\n".join(lines)
+        + f"\n\n{AH_END_MARKER}"
+    )
 
 
 def render_agent_card(data: dict, tools: list[dict] | None = None) -> str:
@@ -1456,7 +1833,9 @@ def render_ts_module(data: dict, tools: list[dict] | None = None) -> str:
         "// The drift gate (tests/test_surface_routing.py) fails CI when either drifts.",
         "",
         'export type AgentClientKind = "directory" | "paste_url" | "command" | "config_file";',
-        'export type SnippetLanguage = "text" | "bash" | "json";',
+        "/** How a client reaches Keel: the hosted URL and its browser sign-in, or the local server with an API key. */",
+        'export type AgentClientAuth = "oauth" | "api_key";',
+        'export type SnippetLanguage = "text" | "bash" | "json" | "yaml";',
         "",
         "export interface AgentClientSupports {",
         "  /** null = not yet verified against the client (research/client-matrix.md). */",
@@ -1466,9 +1845,14 @@ def render_ts_module(data: dict, tools: list[dict] | None = None) -> str:
         "  readonly instructions: boolean | null;",
         "}",
         "",
+        "/** What is true of a client today (QF3): walked end to end on `date`, against `version` where the",
+        " *  client has one (null for a web app); `badge` is its directory's own verification label, verbatim;",
+        " *  `listed` the month Keel joined that directory. */",
         "export interface AgentClientVerified {",
-        "  readonly version: string;",
+        "  readonly version: string | null;",
         "  readonly date: string;",
+        "  readonly badge: string | null;",
+        "  readonly listed: string | null;",
         "}",
         "",
         "/** Where the client's menu path / command form was verified, and when (Q-1466). */",
@@ -1482,6 +1866,8 @@ def render_ts_module(data: dict, tools: list[dict] | None = None) -> str:
         "  readonly name: string;",
         "  readonly vendor: string | null;",
         "  readonly kind: AgentClientKind;",
+        "  /** `api_key`: the host launches `keel mcp serve` with KEEL_API_KEY; no browser sign-in (J7). */",
+        "  readonly auth: AgentClientAuth;",
         "  /** Template: substitute `{{endpoint}}` with renderSnippet()/connectSnippet(). */",
         "  readonly snippet: string;",
         "  readonly snippet_language: SnippetLanguage;",
@@ -1508,6 +1894,8 @@ def render_ts_module(data: dict, tools: list[dict] | None = None) -> str:
         "  readonly login: string;",
         "  readonly config_path: string | null;",
         "  readonly config_alt: string | null;",
+        "  /** The client's documented check where its CLI has no `mcp list`; null = none (absent = derived). */",
+        "  readonly verify_command?: string | null;",
         "  readonly first_prompt: string;",
         "  readonly starter_prompts: readonly string[];",
         "  /** The third pair is the AS-14 handoff (`{{handoff}}`, filled by renderSnippet). */",
@@ -1610,12 +1998,18 @@ def render_ts_module(data: dict, tools: list[dict] | None = None) -> str:
         " * me.research is served). Not counted in TOOL_COUNT: the hosted listing binds them per caller. */",
         f"export const RESEARCH_TOOLS: readonly AgentResearchTool[] = {_ts(research_tools())};",
         "",
-        "/** Fixed client order (AS-11): Claude, ChatGPT, Claude Code, Cursor, Codex, Windsurf, Other. */",
+        "/** Fixed client order (AS-11), then the other hosts (J7); Other last. */",
         f"export const CLIENTS: readonly AgentClient[] = {_ts(_published(data['clients']))};",
         "",
         f"export const OTHER_WAYS = {_ts(data['other_ways'])} as const;",
         "",
         f"export const ASK_PROMPT = {_ts(ask['prompt'])};",
+        "",
+        "/**",
+        " * The one first prompt (QF4/QF5, CONNECT walk F4/F5): the library path, the fastest first result. Every",
+        " * client's `first_prompt`, the consent screen's prompt and the end of SETUP_PROMPT / CONNECT_PROMPT are it.",
+        " */",
+        f"export const FIRST_PROMPT = {_ts(ask['first_prompt'])};",
         "",
         "/**",
         " * The prompt the paste-anywhere boxes carry (AS-24): connect here, then a first",
@@ -1763,16 +2157,28 @@ def _verify_lines(client: dict) -> list[str]:
     # MCP client"; say the same thing here so the two surfaces read alike.
     name = "your MCP client" if client["id"] == "other" else client["name"]
     subject = name[0].upper() + name[1:]
+    local = client.get("auth") == "api_key"
     out: list[str] = ["", f"**{VERIFY_TITLE}**", ""]
 
     snippet = (client.get("snippet") or "").strip().split()
-    if client["kind"] == "command" and len(snippet) >= 2 and snippet[1] == "mcp":
+    if "verify_command" in client:
+        # J7: the client's documented check where its CLI has no `mcp list`
+        # (Hermes's `mcp test`, OpenClaw's `mcp doctor --probe`); null = none.
+        command = client["verify_command"]
+    elif client["kind"] == "command" and len(snippet) >= 2 and snippet[1] == "mcp":
+        command = f"{snippet[0]} mcp list"
+    else:
+        command = None
+    if command:
         out.append(f"- In {name}:")
         out.append("")
-        out.append(_fence("bash", f"{snippet[0]} mcp list"))
+        out.append(_fence("bash", command))
         out.append("")
         out.append(
-            "  Keel should be listed there with its sign-in recorded. If it is, you are "
+            "  Keel should be listed there and answering. If it is, the local server is "
+            "running with your key."
+            if local
+            else "  Keel should be listed there with its sign-in recorded. If it is, you are "
             "connected — signing in again changes nothing."
         )
     elif client.get("directory_url") and client.get("directory_path"):
@@ -1795,32 +2201,161 @@ def _verify_lines(client: dict) -> list[str]:
 
     out.append(f"- Ask the agent: {_mdx_text(VERIFY_PROMPT)}")
     out.append("")
+    absent = (
+        "the host did not start the server: check that keel runs in a terminal on that "
+        "machine and that the key is set."
+        if local
+        else "the sign-in did not finish."
+    )
     out.append(
         f"  `{STATUS_TOOL}` answers with the Keel account the session is signed in as, "
-        "which nothing but a live connection can return. If the agent says it has no "
-        "Keel tools, the sign-in did not finish."
+        f"which nothing but a live connection can return. If the agent says it has no "
+        f"Keel tools, {absent}"
     )
     return out
 
 
 def _verified_line(client: dict) -> str:
-    """Stated BOTH ways (Q-1570).
+    """Stated BOTH ways (Q-1570), and true both ways (QF3).
 
     Every client shipped ``verified: null`` and the page rendered nothing for
     it, so "checked against 0.155.1" and "nobody has ever run this" looked
-    identical — which is how an unverified snippet reads as verified.
+    identical — which is how an unverified snippet reads as verified. Then
+    every client but Codex read "Not verified yet", Claude and ChatGPT
+    included, while Keel was listed in both directories and walked through
+    both (CONNECT walk F3, 2026-12-16): a client with no stamp now says what
+    its steps follow, and a stamped one what was walked, when, and its listing.
+    Mirrors keel-site's ``verifiedNote`` (``src/lib/agent-verify.ts``).
     """
     v = client.get("verified")
     label = "your MCP client" if client["id"] == "other" else client["name"]
     if v:
+        parts = []
+        if v.get("listed"):
+            badge = f" as {v['badge']}" if v.get("badge") else ""
+            parts.append(f"Keel is in {label}'s directory{badge}, listed {v['listed']}.")
+        if v.get("version"):
+            parts.append(
+                f"Verified against {label} {v['version']} on {v['date']}. "
+                "An older version may not complete the sign-in."
+            )
+        else:
+            parts.append(f"Connecting Keel was walked end to end in {label} on {v['date']}.")
+        return " ".join(parts)
+    if client["id"] == "other":
         return (
-            f"Verified against {label} {v['version']} on {v['date']}. "
-            "An older version may not complete the sign-in."
+            "Any client that speaks remote MCP over HTTP and signs in with OAuth using a Client ID "
+            "Metadata Document should connect; one that only registers dynamically cannot, and runs the "
+            "local server with an API key instead. Keel has not yet stamped these steps against a "
+            "particular client. If the sign-in does not finish, tell us."
         )
-    return (
-        f"Not verified yet against a {label} version. The steps follow the "
-        "vendor's documentation; if the sign-in does not finish, tell us."
+    failure = (
+        "the server does not start"
+        if client.get("auth") == "api_key"
+        else "the sign-in does not finish"
     )
+    return (
+        f"These steps follow {label}'s own documentation; Keel has not yet stamped them against a "
+        f"particular {label} version. If {failure}, tell us."
+    )
+
+
+def first_prompt_errors(data: dict) -> list[str]:
+    """One first prompt everywhere (QF4/QF5): every client's ``first_prompt`` is ``ask_prompts.first_prompt``, and
+    the paste-anywhere and directory prompts end with its request, so no first prompt starts by asking the person
+    to design a strategy (the walk's agents asked for entries, exits and stops before anything ran)."""
+    errors: list[str] = []
+    ask = data["ask_prompts"]
+    first = ask.get("first_prompt")
+    if not first:
+        return ["shared/agent-surface.json: ask_prompts.first_prompt is missing"]
+    for client in data["clients"]:
+        if client["first_prompt"] != first:
+            errors.append(
+                f"shared/agent-surface.json: clients[{client['id']}].first_prompt is not ask_prompts.first_prompt"
+            )
+    request = first.split(" to ", 1)[1] if " to " in first else first
+    for key in ("setup_prompt", "connect_prompt"):
+        if not ask[key].endswith(request):
+            errors.append(
+                f"shared/agent-surface.json: ask_prompts.{key} does not end with the first prompt's request"
+            )
+    # J26: the briefing's first result names the library path (list, fork, backtest) in order, before the compose
+    # route, so the agent the first prompt sends to /agents.md reads the three calls the prompt asks for.
+    result = data.get("first_result") or ""
+    order = [result.find(name) for name in FIRST_RESULT_ORDER]
+    if -1 in order or order != sorted(order):
+        errors.append(
+            "shared/agent-surface.json: first_result does not name "
+            + ", ".join(FIRST_RESULT_ORDER)
+            + " in that order"
+        )
+    return errors
+
+
+#: The first result's calls in the order the briefing names them: the library path, then the compose route's first call.
+FIRST_RESULT_ORDER = (
+    "keel_library_list",
+    "keel_library_fork",
+    "keel_backtest_run",
+    "keel_components_search",
+)
+
+
+def auth_errors(data: dict) -> list[str]:
+    """Every row says how it reaches Keel, and its snippet agrees (J7).
+
+    An ``oauth`` row's snippet carries the hosted URL (``{{endpoint}}``); an
+    ``api_key`` row's launches the local server (``keel … mcp serve``), never
+    the hosted URL, and has a place for the key (``<your-api-key>`` or the
+    host's own ``${KEEL_API_KEY}``), and its steps start with the install. A
+    row that said "sign in" over a snippet that cannot sign in is exactly the
+    stale Windsurf row this replaces (Q-10501)."""
+    errors: list[str] = []
+    for client in data["clients"]:
+        where = f"shared/agent-surface.json: clients[{client['id']}]"
+        auth = client.get("auth")
+        if auth not in CLIENT_AUTHS:
+            errors.append(f"{where}.auth must be one of {CLIENT_AUTHS}, not {auth!r}")
+            continue
+        snippet = client["snippet"]
+        if auth == "oauth":
+            if "{{endpoint}}" not in snippet:
+                errors.append(f"{where}: an oauth row's snippet must carry {{{{endpoint}}}}")
+            continue
+        if "{{endpoint}}" in snippet:
+            errors.append(f"{where}: an api_key row's snippet must not carry the hosted URL")
+        if not _LOCAL_SERVER_RE.search(snippet):
+            errors.append(f"{where}: an api_key row's snippet must launch keel mcp serve")
+        if not _KEY_PLACE_RE.search(snippet):
+            errors.append(
+                f"{where}: an api_key row's snippet must carry <your-api-key> or ${{KEEL_API_KEY}}"
+            )
+        if "pipx install keel-trade" not in client["steps"][0]:
+            errors.append(
+                f"{where}: an api_key row's first step must be the install (pipx install keel-trade)"
+            )
+    return errors
+
+
+def verified_errors(data: dict) -> list[str]:
+    """A ``verified`` stamp carries a YYYY-MM-DD date, and a badge only beside a listing (QF3)."""
+    errors: list[str] = []
+    for client in data["clients"]:
+        v = client.get("verified")
+        if v is None:
+            continue
+        where = f"shared/agent-surface.json: clients[{client['id']}].verified"
+        if set(v) != {"version", "date", "badge", "listed"}:
+            errors.append(f"{where} must carry exactly version, date, badge and listed")
+            continue
+        try:
+            datetime.strptime(v["date"], "%Y-%m-%d")
+        except (TypeError, ValueError):
+            errors.append(f"{where}.date {v['date']!r} is not YYYY-MM-DD")
+        if v["badge"] and not v["listed"]:
+            errors.append(f"{where}.badge names a directory label with no listing")
+    return errors
 
 
 def render_docs_setup_page(data: dict, tools: list[dict] | None = None) -> str:
@@ -1838,7 +2373,7 @@ def render_docs_setup_page(data: dict, tools: list[dict] | None = None) -> str:
     lines = [
         "---",
         "title: Agent Setup",
-        "description: Connect an AI agent to Keel. Add it from the Claude or ChatGPT listing, or give any other MCP client the hosted endpoint URL.",
+        "description: Connect an AI agent to Keel. Add it from the Claude or ChatGPT listing, give another MCP client the endpoint URL, or run the local server with an API key.",
         f'updated: "{_load_sibling("release_date").keel_trade_release_date()}"',
         "---",
         "",
@@ -1849,11 +2384,13 @@ def render_docs_setup_page(data: dict, tools: list[dict] | None = None) -> str:
         _fence("text", endpoint),
         "",
         f"{listing[0].upper()}{listing[1:]}: one click, then sign in. "
-        f"In {_url_clients(data)} or any client that takes a "
-        "remote MCP server, paste the URL. Sign in or sign up on the Keel page that opens (no "
+        f"In {_url_clients(data)} or {_CIMD_CLAUSE}, paste the URL. "
+        "Sign in or sign up on the Keel page that opens (no "
         "account needed beforehand), and "
-        f"the agent has Keel: a {count}-tool research/backtest/read surface, nothing to install, "
-        "no API key to create. Authentication is your MCP client's OAuth flow, never a tool call.",
+        f"the agent has Keel: a {count}-tool research/backtest/read surface with simulated paper runs, nothing to install, "
+        "no API key to create. Authentication is your MCP client's OAuth flow, never a tool call. "
+        f"{_local_clients(data)} cannot finish that sign-in, so they run the local server with an API key "
+        "instead; their steps are below.",
         "",
         data["handoff"],
         "",
@@ -1872,6 +2409,9 @@ def render_docs_setup_page(data: dict, tools: list[dict] | None = None) -> str:
             lines.append("")
         for i, step in enumerate(client["steps"], 1):
             lines.append(f"{i}. {_mdx_text(render_snippet(step, endpoint))}")
+        if client.get("auth") == "api_key":
+            lines.append("")
+            lines.append(f"Create the key: {_host_link(other['api_key']['create_url'])}")
         if client.get("paste_steps"):
             lines.append("")
             lines.append("Or add it by URL:")
@@ -1913,15 +2453,13 @@ def render_docs_setup_page(data: dict, tools: list[dict] | None = None) -> str:
     lines.extend(f"- `{t['name']}` — {_mdx_text(t['description'])}." for t in tools)
     lines += [
         "",
-        # S10 §9.4 (PT2-90): Claude sessions also get the two simulated paper
-        # tools. Named by what they do, not by tool name: the paper tool names
-        # stay out of every launch render but the paper page's Claude section
-        # while the SDK wheel is held (tests/test_launch_renders_hold_paper.py).
-        # No link: this page is held to the listing copy law, which refuses
-        # the paper page's URL (its path carries "trading").
-        "In Claude, the connector also offers two paper tools that start and change "
-        "simulated runs, with no real orders and no real capital; the paper docs page "
-        "describes them in its Claude section.",
+        # QF13 (R9) and Q-9838: the paper tools are in the list above while prod serves them to every host (the
+        # Claude-only sentence that stood here dated from FDR-10's first switch). Research's tools are served per
+        # caller while keel-api's research.enabled is on, a setting no file here can read, so they are named, never
+        # counted. No link: this page is held to the listing copy law, which refuses the paper page's URL.
+        "The paper tools start and change simulated runs, with no real orders and no real capital. "
+        "While Research is on, the connector also serves `keel_research_plan`, `keel_research_run` "
+        "and `keel_research_get` (a study's plan, its run and its read).",
         "",
         "`tools/list` is authoritative; use the live schemas for exact argument names. "
         "The file-based workspace tools and `keel_auth_login` / `keel_auth_logout` are not "
@@ -1945,6 +2483,9 @@ def render_docs_setup_page(data: dict, tools: list[dict] | None = None) -> str:
         "### Local MCP over stdio",
         "",
         other["local_mcp"]["note"],
+        "",
+        f"{_local_clients(data)} run this server with `KEEL_API_KEY` in its environment, since they cannot "
+        "finish the hosted sign-in; each one's block is under Connect your client above.",
         "",
         _fence("bash", f"{other['local_mcp']['claude_code']}\n{other['local_mcp']['codex']}"),
         "",
@@ -2003,12 +2544,12 @@ def render_briefing(data: dict, tools: list[dict] | None = None) -> str:
         "## How to connect",
         "",
         f"The hosted MCP endpoint is `{endpoint}` — one endpoint, a {count}-tool "
-        "research/backtest/read surface, nothing to install. Sign in or sign up on the Keel "
+        "research/backtest/read surface with simulated paper runs, nothing to install. Sign in or sign up on the Keel "
         "page that opens (no account needed beforehand); authentication is your MCP client's "
         "OAuth flow, never a tool call.",
         "",
     ]
-    lines.extend(_client_one_liner(c, endpoint) for c in data["clients"])
+    lines.extend(_client_one_liner(c, endpoint, data["other_ways"]) for c in data["clients"])
     lines += [
         "",
         f"Other ways in: the `keel` CLI (`{other['cli']['install']}`, then "
@@ -2016,6 +2557,11 @@ def render_briefing(data: dict, tools: list[dict] | None = None) -> str:
         f"(`{other['local_mcp']['command']}`), the Claude Desktop bundle "
         f"({other['mcpb']['url']}), or the REST API with an API key "
         f"({other['api_key']['docs_url']}).",
+        "",
+        # J26 (CONNECT F4, L4-C2): the agent the first prompt sends here reads the fastest first result as a fact.
+        "## Your first result",
+        "",
+        data["first_result"],
         "",
         "## What you can do",
         "",
@@ -2088,6 +2634,12 @@ _AS_BLOCK_RE = re.compile(
 
 _TOOL_INVENTORY_BLOCK_RE = re.compile(
     re.escape(TOOL_INVENTORY_BEGIN_MARKER) + r".*?" + re.escape(TOOL_INVENTORY_END_MARKER),
+    flags=re.DOTALL,
+)
+
+
+_AH_BLOCK_RE = re.compile(
+    re.escape(AH_BEGIN_MARKER) + r".*?" + re.escape(AH_END_MARKER),
     flags=re.DOTALL,
 )
 
@@ -2215,6 +2767,8 @@ def _docs_md_expected() -> dict[str, str]:
     out: dict[str, str] = {}
     for mdx in sorted(content_dir.rglob("*.mdx")):
         rel = mdx.relative_to(content_dir)
+        if rel.parts[0] in DOCS_MD_NO_STATIC_VARIANT:
+            continue
         if rel.name == "index.mdx":
             if rel.parent == Path("."):
                 target = Path(DOCS_MD_ROOT_FILE)
@@ -2290,6 +2844,19 @@ def check_agent_surface(*, write: bool = False) -> list[str]:
                 source="shared/agent-surface.json",
             )
         )
+    hosts = render_agent_hosts_block(data)
+    for rel in AGENT_HOSTS_TARGETS:
+        errors.extend(
+            _check_markdown_target(
+                rel,
+                hosts,
+                write,
+                block_re=_AH_BLOCK_RE,
+                markers=(AH_BEGIN_MARKER, AH_END_MARKER),
+                label="agent-hosts",
+                source="shared/agent-surface.json",
+            )
+        )
     errors.extend(
         _check_whole_file_target(
             AGENT_CARD_TARGET,
@@ -2319,6 +2886,26 @@ def check_agent_surface(*, write: bool = False) -> list[str]:
             source="keel.skills + shared/agent-surface.json (build_skills_manifest.py)",
         )
     )
+    # Site-only skills (build_skills_manifest.SITE_SKILLS): a published one is
+    # served as a byte copy of its source; one whose service is not deployed in
+    # prod (no values-prod.yaml) is not served at all.
+    skills_builder = _load_sibling("build_skills_manifest")
+    for rel, text in skills_builder.render_site_skill_files().items():
+        if write:
+            (REPO_ROOT / rel).parent.mkdir(parents=True, exist_ok=True)
+        errors.extend(
+            _check_whole_file_target(
+                rel, text, write, source="services/keel-site/skills (build_skills_manifest.py)"
+            )
+        )
+    for path in skills_builder.unpublished_served_site_skills():
+        if write:
+            path.unlink()
+            continue
+        errors.append(
+            f"{path.relative_to(REPO_ROOT)}: served while its service is not in prod "
+            "(run the checker with --write to remove it)"
+        )
     for rel, mdx in TOOL_REFERENCE_TARGETS:
         errors.extend(
             _check_whole_file_target(

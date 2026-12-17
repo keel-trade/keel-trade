@@ -324,5 +324,123 @@
     "12h": 720,
     "1d": 1440
   },
-  "live_lookback_days": 365
+  "live_lookback_days": 365,
+  "asset_classes": [
+    {
+      "id": "crypto",
+      "display": "Crypto"
+    },
+    {
+      "id": "stocks",
+      "display": "Stocks"
+    },
+    {
+      "id": "indices",
+      "display": "Indices"
+    },
+    {
+      "id": "commodities",
+      "display": "Commodities"
+    },
+    {
+      "id": "fx",
+      "display": "FX"
+    },
+    {
+      "id": "preipo",
+      "display": "Pre-IPO"
+    }
+  ],
+  "asset_class_hints": {
+    "equities": "stocks",
+    "equity": "stocks",
+    "stock": "stocks",
+    "etf": "stocks",
+    "etfs": "stocks",
+    "index": "indices",
+    "commodity": "commodities",
+    "forex": "fx",
+    "currency": "fx",
+    "currencies": "fx",
+    "pre-ipo": "preipo",
+    "pre_ipo": "preipo"
+  },
+  "supported_builder_dexes": [
+    "xyz"
+  ],
+  "universe_tags": [
+    {
+      "id": "etf",
+      "display": "ETFs"
+    },
+    {
+      "id": "leveraged_etf",
+      "display": "leveraged ETFs"
+    },
+    {
+      "id": "inverse_etf",
+      "display": "inverse ETFs"
+    },
+    {
+      "id": "preipo",
+      "display": "pre-IPO names"
+    }
+  ],
+  "universe_tag_hints": {
+    "etfs": "etf",
+    "fund": "etf",
+    "funds": "etf",
+    "leveraged": "leveraged_etf",
+    "leveraged_etfs": "leveraged_etf",
+    "leveraged-etf": "leveraged_etf",
+    "levered": "leveraged_etf",
+    "3x": "leveraged_etf",
+    "inverse": "inverse_etf",
+    "inverse_etfs": "inverse_etf",
+    "inverse etf": "inverse_etf",
+    "short": "inverse_etf",
+    "pre-ipo": "preipo",
+    "pre_ipo": "preipo",
+    "pre ipo": "preipo",
+    "preipos": "preipo",
+    "pre-ipos": "preipo",
+    "private": "preipo"
+  },
+  "pick_fields": [
+    "classes",
+    "top_n",
+    "top_fraction",
+    "all",
+    "min_history"
+  ],
+  "pick_size_fields": [
+    "top_n",
+    "top_fraction",
+    "all"
+  ],
+  "min_history_pattern": "^[1-9][0-9]*d$",
+  "min_history_unit_days": {
+    "d": 1,
+    "day": 1,
+    "days": 1,
+    "w": 7,
+    "wk": 7,
+    "week": 7,
+    "weeks": 7,
+    "m": 30,
+    "mo": 30,
+    "month": 30,
+    "months": 30,
+    "y": 365,
+    "yr": 365,
+    "year": 365,
+    "years": 365
+  },
+  "max_universe_symbols": 200,
+  "universe_too_large_options": {
+    "symbols": "Remove markets from the list.",
+    "top_n": "Lower top_n, or narrow it by category or quartile.",
+    "picks": "Lower the picks' sizes, or drop a pick.",
+    "resolved": "Lower top_n, or narrow it by category or quartile."
+  }
 }

@@ -121,6 +121,11 @@ APPEARS: dict[str, tuple[dict, str]] = {
         {"view": _VIEW_BT, "floor_notice": "Note: paper and live on Free need 1h or slower."},
         "need 1h or slower",
     ),
+    # Q-8761 part 1: what one study runs, on the fifth run of one strategy in 30 minutes.
+    "study": (
+        {"view": _VIEW_BT, "sweep_note": "A settings map runs variations like these as one study."},
+        "runs variations like these as one study",
+    ),
     # Plans v3 (spec 02 §C4.2, §C4.3a): compose's plan findings, and what the coin cap kept.
     "plan limit": (
         {
@@ -187,6 +192,19 @@ APPEARS: dict[str, tuple[dict, str]] = {
             },
         },
         "fees 10 bps",
+    ),
+    # Founder ruling 2026-12-07: the basket's coverage, the worker's note as one line.
+    "basket": (
+        {
+            "view": _VIEW_BT,
+            "basket": {
+                "line": (
+                    "Basket: 30 → 33 of 33 markets tradable · all from Dec 23, 2025 "
+                    "(last 40% of the run) · rerun from 2025-12-23"
+                )
+            },
+        },
+        "Basket: 30 → 33 of 33 markets tradable · all from Dec 23, 2025",
     ),
     "exposure": (
         {
@@ -292,6 +310,7 @@ ABSENT: dict[str, dict] = {
     "facts": {"view": {"kind": "strategy", "markdown": "x"}},
     "quota": {"view": _VIEW_BT, "quota": []},
     "plan": {"view": _VIEW_BT},
+    "study": {"view": _VIEW_BT, "sweep": {"runs": 5, "minutes": 30, "settings_map": True}},
     "plan limit": {"view": _VIEW_BT, "plan_findings": []},
     "plan kept": {"view": _VIEW_BT, "plan_narrowed": None},
     "error": {"view": _VIEW_BT},
@@ -309,6 +328,8 @@ ABSENT: dict[str, dict] = {
     # A run from before the worker's stamp carries no exposure: no line.
     "costs": {"view": _VIEW_BT, "cost_model": None},
     "exposure": {"view": _VIEW_BT, "exposure": None},
+    # Every market traded for the whole run (or a run before the note): no block, no line.
+    "basket": {"view": _VIEW_BT, "basket": None},
     # A run recorded before the side counts: no block, no line.
     "sides": {"view": _VIEW_BT, "sides": None},
     # No start/end/capital asked: no slice block, no line.
@@ -333,10 +354,10 @@ def _labels(lines: list[str]) -> list[str]:
 
 
 def test_the_catalogue_is_exercised_in_full() -> None:
-    """Non-vacuity: every listed label has both arms (26), and the full
+    """Non-vacuity: every listed label has both arms (28), and the full
     profile's one extra label is counted separately."""
     labels = [label for _, label, _ in _OPERATIONAL_FIELDS]
-    assert len(labels) == 26 == len(set(labels))
+    assert len(labels) == 28 == len(set(labels))
     assert set(APPEARS) == set(ABSENT) == set(labels)
     assert [label for _, label, _ in _FULL_PROFILE_FIELDS] == ["deploy", "capital"]
 
@@ -367,7 +388,7 @@ def test_no_line_is_evaluative(monkeypatch) -> None:
             for word in EVALUATIVE:
                 assert word not in text, (label, word, line)
             checked += 1
-    assert checked == 26
+    assert checked == 28
 
 
 def test_the_first_week_sentence_rides_the_quota_line_only(monkeypatch) -> None:

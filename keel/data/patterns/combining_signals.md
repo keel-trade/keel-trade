@@ -17,6 +17,10 @@ Each signal must be independently normalized and scaled before combining.
 For simple strategies (Level 1-2), skip step 3 — go straight from
 ForecastCombiner to ForecastCapper to ForecastWeightNormalizer.
 
+Step 5 makes the blend a strategy, which a backtest reads. The same blend
+kept as a signal, with no sizing step and `Outputs(...)` declared in place
+of `Execution(...)`, is read by `keel_screener_run` (the `screener` topic).
+
 ## Within-Family vs Across-Family
 
 **Within a family** (e.g., EWMAC at 3 speeds): equal weights are fine — signals

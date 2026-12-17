@@ -490,7 +490,8 @@
             }
           ]
         }
-      }
+      },
+      "level1": true
     },
     "ui": {
       "resourceUri": "ui://keel/cards/study.html"
@@ -498,7 +499,7 @@
   },
   "content": [
     {
-      "text": "card: where the host draws Keel cards, the user sees what follows as a card carrying its name, links and ids, so a reply can call it by name; the ids and links here serve tool calls and hosts without cards.\n\nMap a strategy's settings · Lookback × hold · version 1 · Done · Oct 29\nNearby settings as a share of yours: −0.78 (nearby −0.23 against yours 0.29)\nDays Mar 23, 2025 to Oct 29, 2026, split Apr 17, 2026 · 100 coins: the coins Momentum rotation trades · costs 9 bp a fill · data as of Oct 29, 2026\nIn short:\n- Nearby settings as a share of yours: −0.78 (nearby −0.23 against yours 0.29), no interval; Mar 23, 2025 to Oct 28, 2026\n- Rank among nearby settings: 3 of 9, no interval; Mar 23, 2025 to Oct 28, 2026\n- Rank agreement before and after the split: 0.041, no interval (No range shown: these numbers use the same days); Mar 23, 2025 to Oct 28, 2026\nBest settings (of 384): hold 30 · lookback 7: Sharpe 1.38; hold 6 · lookback 18: Sharpe 1.38; hold 5 · lookback 90: Sharpe 1.38; hold 14 · lookback 8: Sharpe 1.37; hold 7 · lookback 12: Sharpe 1.37\nRuns: 0 runs, 0 reused, none failed\nCharts (4): Lookback × hold · Before vs after the split · Every setting · Across holds. keel_research_get(study_id=\"stu_000005\", view=0) reads the numbers behind any of them.\nMeasured with nearby settings and before and after the split.\nMomentum rotation v3 has a newer version, v4. Plan it: keel_research_plan(study_id=\"stu_000005\", source=\"Study(\\n    title=\\\"Lookback × hold\\\",\\n    question=\\\"How do the results change around lookback 10, hold 28?\\\",\\n)\\n\\nSubjects(\\n    v3=Strategy(\\\"str_momrotpro00000000000000000@4\\\"),\\n)\\n\\nRun(\\n    days=Days(\\\"2025-03-23\\\", \\\"2026-10-29\\\"),\\n    split=Split(\\\"2026-04-17\\\"),\\n    coins=Coins([\\\"BTC\\\", \\\"ETH\\\", \\\"SOL\\\", \\\"HYPE\\\", \\\"XRP\\\", \\\"DOGE\\\", \\\"SUI\\\", \\\"BNB\\\", \\\"ADA\\\", \\\"LINK\\\", \\\"AVAX\\\", \\\"TRX\\\", \\\"LTC\\\", \\\"BCH\\\", \\\"DOT\\\", \\\"NEAR\\\", \\\"APT\\\", \\\"ARB\\\", \\\"OP\\\", \\\"INJ\\\", \\\"TIA\\\", \\\"SEI\\\", \\\"WLD\\\", \\\"JUP\\\", \\\"kPEPE\\\", \\\"WIF\\\", \\\"kBONK\\\", \\\"TON\\\", \\\"ATOM\\\", \\\"FIL\\\", \\\"ETC\\\", \\\"UNI\\\", \\\"AAVE\\\", \\\"MKR\\\", \\\"LDO\\\", \\\"CRV\\\", \\\"ENA\\\", \\\"ONDO\\\", \\\"PENDLE\\\", \\\"RENDER\\\", \\\"FET\\\", \\\"TAO\\\", \\\"STX\\\", \\\"IMX\\\", \\\"GALA\\\", \\\"SAND\\\", \\\"ILV\\\", \\\"AXS\\\", \\\"APE\\\", \\\"DYDX\\\", \\\"GMX\\\", \\\"SNX\\\", \\\"COMP\\\", \\\"SUSHI\\\", \\\"UMA\\\", \\\"BLUR\\\", \\\"JTO\\\", \\\"PYTH\\\", \\\"W\\\", \\\"STRK\\\", \\\"ZK\\\", \\\"ZRO\\\", \\\"EIGEN\\\", \\\"ETHFI\\\", \\\"REZ\\\", \\\"BOME\\\", \\\"MEW\\\", \\\"POPCAT\\\", \\\"TRUMP\\\", \\\"FARTCOIN\\\", \\\"AI16Z\\\", \\\"VIRTUAL\\\", \\\"KAITO\\\", \\\"BERA\\\", \\\"IP\\\", \\\"MOVE\\\", \\\"ME\\\", \\\"PNUT\\\", \\\"GOAT\\\", \\\"HBAR\\\", \\\"XLM\\\", \\\"ALGO\\\", \\\"KAS\\\", \\\"ORDI\\\", \\\"MINA\\\", \\\"ZEC\\\", \\\"DASH\\\", \\\"NEO\\\", \\\"ICP\\\", \\\"RUNE\\\", \\\"ENS\\\", \\\"ZEN\\\", \\\"CFX\\\", \\\"BLAST\\\", \\\"SAGA\\\", \\\"NOT\\\", \\\"MEME\\\", \\\"ALT\\\", \\\"DYM\\\", \\\"MANTA\\\"], chosen=SubjectUniverse(\\\"v3\\\")),\\n    costs=Costs(fee=0.00045, slippage=0.00045),\\n    data=Data(\\\"snap_6c1f0e8a2b9d4f37\\\"),\\n)\\n\\nSteps(\\n    map=SettingsGrid(axes=[SettingAxis(\\\"step[2].period\\\", [2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 21, 24, 28, 32, 36, 42, 48, 56, 64, 72, 80, 90], name=\\\"lookback\\\", stamp=Stamp(\\\"ROC\\\", version=1, param=\\\"period\\\", value=10, written=True)), SettingAxis(\\\"step[7].branch[max_hold].step[1].threshold\\\", [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 30], name=\\\"hold\\\", stamp=Stamp(\\\"AboveThresholdFilter\\\", version=1, param=\\\"threshold\\\", value=28, written=True))]),\\n    split=SplitCompare(grid=\\\"map\\\"),\\n    nearby=Neighbours(grid=\\\"map\\\"),\\n)\\n\\nViews(\\n    Page(default=\\\"Lookback × hold\\\", switch=[\\\"Lookback × hold\\\", \\\"Before vs after the split\\\", \\\"Every setting\\\"]),\\n    Heatmap(\\\"Lookback × hold\\\", of=\\\"map\\\", x=Axis(\\\"hold\\\"), y=Axis(\\\"lookback\\\"), colour=Raw(Control(\\\"measure\\\", \\\"sharpe\\\", options=[\\\"sharpe\\\", \\\"cagr\\\", \\\"max_drawdown\\\"])), marks=[Ring(Yours()), Box(Selected())], select=\\\"cell\\\"),\\n    Scatter(\\\"Before vs after the split\\\", of=\\\"split\\\", x=Raw(\\\"sharpe_before\\\"), y=Raw(\\\"sharpe_after\\\")),\\n    Distribution(\\\"Every setting\\\", of=\\\"map\\\", x=Raw(\\\"sharpe\\\"), marker=Final(\\\"map\\\", measure=\\\"sharpe\\\", at={\\\"lookback\\\": 10, \\\"hold\\\": 28})),\\n    Curve(\\\"Across holds\\\", of=\\\"map\\\", x=Axis(\\\"hold\\\"), y=Raw(\\\"sharpe\\\"), where=Is(\\\"lookback\\\", Selected(\\\"lookback\\\"))),\\n)\\n\", base={\"version\": 1, \"revision\": 1, \"evidence_hash\": \"b351b78da4ef4314590c9d6503b40d821b040901cbe85c139f24a92dccfd43cf\"})\nView in Keel: https://app.usekeel.io/research/stu_000005",
+      "text": "Map a strategy's settings · Lookback × hold · version 1 · Done · Oct 29\nNearby settings as a share of yours: −0.78 (nearby −0.23 against yours 0.29)\nDays Mar 23, 2025 to Oct 28, 2026, split Apr 17, 2026; the end, Oct 29, 2026, is not included · 100 coins: the coins Momentum rotation trades · costs 9 bp a fill (fee 4.5 bp, slippage 4.5 bp) · data as of Oct 28, 2026\nIn short:\n- Nearby settings as a share of yours: −0.78 (nearby −0.23 against yours 0.29), no interval; Mar 23, 2025 to Oct 28, 2026\n- Rank among nearby settings: 3 of 9, no interval; Mar 23, 2025 to Oct 28, 2026\n- Rank agreement before and after the split: 0.041, no interval (No range shown: these numbers use the same days); Mar 23, 2025 to Oct 28, 2026\nBest settings (of 384): hold 30 · lookback 7: Sharpe 1.38; hold 6 · lookback 18: Sharpe 1.38; hold 5 · lookback 90: Sharpe 1.38; hold 14 · lookback 8: Sharpe 1.37; hold 7 · lookback 12: Sharpe 1.37\nRuns: 0 runs, 0 reused, none failed\nTried: Across your account: 0 versions tried.\nCharts (4); keel_research_get(study_id=\"stu_000005\", view=0) reads the numbers behind one (its index as view):\n- 0 Lookback × hold\n- 1 Before vs after the split\n- 2 Every setting\n- 3 Across holds\nMeasured with nearby settings and before and after the split.\nMomentum rotation v3 has a newer version, v4. Plan it: keel_research_plan(study_id=\"stu_000005\", source=\"Study(\\n    title=\\\"Lookback × hold\\\",\\n    question=\\\"How do the results change around lookback 10, hold 28?\\\",\\n)\\n\\nSubjects(\\n    v3=Strategy(\\\"str_momrotpro00000000000000000@4\\\"),\\n)\\n\\nRun(\\n    days=Days(\\\"2025-03-23\\\", \\\"2026-10-29\\\"),\\n    split=Split(\\\"2026-04-17\\\"),\\n    coins=Coins([\\\"BTC\\\", \\\"ETH\\\", \\\"SOL\\\", \\\"HYPE\\\", \\\"XRP\\\", \\\"DOGE\\\", \\\"SUI\\\", \\\"BNB\\\", \\\"ADA\\\", \\\"LINK\\\", \\\"AVAX\\\", \\\"TRX\\\", \\\"LTC\\\", \\\"BCH\\\", \\\"DOT\\\", \\\"NEAR\\\", \\\"APT\\\", \\\"ARB\\\", \\\"OP\\\", \\\"INJ\\\", \\\"TIA\\\", \\\"SEI\\\", \\\"WLD\\\", \\\"JUP\\\", \\\"kPEPE\\\", \\\"WIF\\\", \\\"kBONK\\\", \\\"TON\\\", \\\"ATOM\\\", \\\"FIL\\\", \\\"ETC\\\", \\\"UNI\\\", \\\"AAVE\\\", \\\"MKR\\\", \\\"LDO\\\", \\\"CRV\\\", \\\"ENA\\\", \\\"ONDO\\\", \\\"PENDLE\\\", \\\"RENDER\\\", \\\"FET\\\", \\\"TAO\\\", \\\"STX\\\", \\\"IMX\\\", \\\"GALA\\\", \\\"SAND\\\", \\\"ILV\\\", \\\"AXS\\\", \\\"APE\\\", \\\"DYDX\\\", \\\"GMX\\\", \\\"SNX\\\", \\\"COMP\\\", \\\"SUSHI\\\", \\\"UMA\\\", \\\"BLUR\\\", \\\"JTO\\\", \\\"PYTH\\\", \\\"W\\\", \\\"STRK\\\", \\\"ZK\\\", \\\"ZRO\\\", \\\"EIGEN\\\", \\\"ETHFI\\\", \\\"REZ\\\", \\\"BOME\\\", \\\"MEW\\\", \\\"POPCAT\\\", \\\"TRUMP\\\", \\\"FARTCOIN\\\", \\\"AI16Z\\\", \\\"VIRTUAL\\\", \\\"KAITO\\\", \\\"BERA\\\", \\\"IP\\\", \\\"MOVE\\\", \\\"ME\\\", \\\"PNUT\\\", \\\"GOAT\\\", \\\"HBAR\\\", \\\"XLM\\\", \\\"ALGO\\\", \\\"KAS\\\", \\\"ORDI\\\", \\\"MINA\\\", \\\"ZEC\\\", \\\"DASH\\\", \\\"NEO\\\", \\\"ICP\\\", \\\"RUNE\\\", \\\"ENS\\\", \\\"ZEN\\\", \\\"CFX\\\", \\\"BLAST\\\", \\\"SAGA\\\", \\\"NOT\\\", \\\"MEME\\\", \\\"ALT\\\", \\\"DYM\\\", \\\"MANTA\\\"], chosen=SubjectUniverse(\\\"v3\\\")),\\n    costs=Costs(fee=0.00045, slippage=0.00045),\\n    data=Data(\\\"snap_6c1f0e8a2b9d4f37\\\"),\\n)\\n\\nSteps(\\n    map=SettingsGrid(axes=[SettingAxis(\\\"step[2].period\\\", [2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 21, 24, 28, 32, 36, 42, 48, 56, 64, 72, 80, 90], name=\\\"lookback\\\", stamp=Stamp(\\\"ROC\\\", version=1, param=\\\"period\\\", value=10, written=True)), SettingAxis(\\\"step[7].branch[max_hold].step[1].threshold\\\", [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 30], name=\\\"hold\\\", stamp=Stamp(\\\"AboveThresholdFilter\\\", version=1, param=\\\"threshold\\\", value=28, written=True))]),\\n    split=SplitCompare(grid=\\\"map\\\"),\\n    nearby=Neighbours(grid=\\\"map\\\"),\\n)\\n\\nViews(\\n    Page(default=\\\"Lookback × hold\\\", switch=[\\\"Lookback × hold\\\", \\\"Before vs after the split\\\", \\\"Every setting\\\"]),\\n    Heatmap(\\\"Lookback × hold\\\", of=\\\"map\\\", x=Axis(\\\"hold\\\"), y=Axis(\\\"lookback\\\"), colour=Raw(Control(\\\"measure\\\", \\\"sharpe\\\", options=[\\\"sharpe\\\", \\\"cagr\\\", \\\"max_drawdown\\\"])), marks=[Ring(Yours()), Box(Selected())], select=\\\"cell\\\"),\\n    Scatter(\\\"Before vs after the split\\\", of=\\\"split\\\", x=Raw(\\\"sharpe_before\\\"), y=Raw(\\\"sharpe_after\\\")),\\n    Distribution(\\\"Every setting\\\", of=\\\"map\\\", x=Raw(\\\"sharpe\\\"), marker=Final(\\\"map\\\", measure=\\\"sharpe\\\", at={\\\"lookback\\\": 10, \\\"hold\\\": 28})),\\n    Curve(\\\"Across holds\\\", of=\\\"map\\\", x=Axis(\\\"hold\\\"), y=Raw(\\\"sharpe\\\"), where=Is(\\\"lookback\\\", Selected(\\\"lookback\\\"))),\\n)\\n\", base={\"version\": 1, \"revision\": 1, \"evidence_hash\": \"b351b78da4ef4314590c9d6503b40d821b040901cbe85c139f24a92dccfd43cf\"})\nView in Keel: https://app.usekeel.io/research/stu_000005",
       "type": "text"
     }
   ],
@@ -652,7 +653,7 @@
         "units": [
           {
             "limit": 400,
-            "resets_at": "2026-12-22",
+            "resets_at": "2027-01-16",
             "unit": "research_studies",
             "used": 0
           }
@@ -685,7 +686,7 @@
       },
       "costs_words": "9 bp a fill (fee 4.5 bp, slippage 4.5 bp)",
       "data": "snap_6c1f0e8a2b9d4f37",
-      "data_words": "Data as of Oct 29, 2026",
+      "data_words": "Data as of Oct 28, 2026",
       "days": {
         "end": "2026-10-29",
         "start": "2025-03-23"
@@ -702,6 +703,16 @@
       "app": "https://app.usekeel.io/research/stu_000005"
     },
     "locked": [],
+    "next_call": {
+      "args": {
+        "base": 3,
+        "dry_run": true,
+        "settings_from": ["stu_000005@1/out:map/cell:{hold=30,lookback=7}"],
+        "strategy_id": "str_momrotpro00000000000000000"
+      },
+      "reason": "The map's best cell by Sharpe (1.38), saved as a new version of the strategy it ran on: a dry run shows the change first. Any other cell's reference is on the map's rows (include=reference).",
+      "tool": "keel_strategy_compose"
+    },
     "not_measured": [],
     "notes": {
       "notes_total": 0
@@ -765,6 +776,23 @@
     "subjects": {
       "total": 1
     },
+    "tried": {
+      "account": {
+        "backtest_configs": 0,
+        "backtests": 0,
+        "by": {
+          "keel_grid": 0,
+          "old_rule": 0,
+          "person": 0,
+          "source": 0
+        },
+        "configs": 0,
+        "study_rows": 0
+      },
+      "elsewhere": "unknown",
+      "rule": "level1",
+      "sentence": "Across your account: 0 versions tried."
+    },
     "url_line": "View in Keel: https://app.usekeel.io/research/stu_000005",
     "view": {
       "at": "2026-11-17T00:00:07.000Z",
@@ -776,6 +804,24 @@
       "version": 1
     },
     "views": {
+      "rows": [
+        {
+          "index": 0,
+          "title": "Lookback × hold"
+        },
+        {
+          "index": 1,
+          "title": "Before vs after the split"
+        },
+        {
+          "index": 2,
+          "title": "Every setting"
+        },
+        {
+          "index": 3,
+          "title": "Across holds"
+        }
+      ],
       "total": 4
     },
     "words": {

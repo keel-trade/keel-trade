@@ -16,9 +16,11 @@ from keel.errors import KeelError
 from . import register
 from ._base import OutcomeResult, OutcomeTool, ToolContext
 from ._ownership import (
+    EVIDENCE_CAPABILITY,
     fetch_projection,
     ownership_envelope_fields,
     projection_unavailable_fields,
+    readiness_evidence_fields,
 )
 from ._surface_hints import strategy_ids_hint, usage_hint
 from .open_in_app import app_url_for
@@ -74,7 +76,12 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             + strategy_ids_hint(),
         )
 
-    fetch = fetch_projection(ctx, strategy_id)
+    from ._toolsets import level1_on
+
+    # Level 1 (Q-9640): what the strategy rests on, from every surface, asked only while the caller's service
+    # lists the capability. Off, the request and the answer are today's.
+    ask_evidence = level1_on(EVIDENCE_CAPABILITY)
+    fetch = fetch_projection(ctx, strategy_id, include_evidence=ask_evidence)
     resource_uri = f"keel://ownership/strategy/{strategy_id}"
     body: dict[str, Any] = {
         "strategy_id": strategy_id,
@@ -87,10 +94,18 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         # "not started" arrives as computed evidence, never as a guess.
         from ._toolsets import is_listed_profile
 
+        evidence = readiness_evidence_fields(fetch.projection) if ask_evidence else {}
         body["projection"] = (
             listed_projection(fetch.projection) if is_listed_profile() else fetch.projection
         )
-        body.update(ownership_envelope_fields(fetch.projection))
+        body.update(
+            ownership_envelope_fields(
+                fetch.projection,
+                before_live=(evidence.get("evidence") or {}).get("before_live"),
+            )
+        )
+        # In the answer the model reads (``structured``; this tool is not a card kind, so the whole envelope).
+        body.update(evidence)
     else:
         # Honest unavailability with its reason. Deliberately carries NO
         # ownership_status / missing_evidence / live_readiness_blockers: this
@@ -136,7 +151,7 @@ OWNERSHIP_STATUS = register(
             },
         },
         annotations={
-            "title": "Get Strategy Readiness",
+            "title": "Check What a Strategy Still Needs",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,

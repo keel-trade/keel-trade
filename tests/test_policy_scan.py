@@ -1904,12 +1904,15 @@ def test_floor_refusal_is_a_plan_limit_handoff_with_structured_facts(
     assert body["message"].startswith(f"Paper and live on {own} run {floor_words(floor)}"), body
     # The agent-facing message names the DSL field, as the talking points do;
     # only the card's `limit_view` keeps plain words (Q-7601 fix round).
-    assert f"Change `target_timeframe` to {floor} to deploy it" in body["message"], body
+    assert f"A version with `target_timeframe` {floor} runs on paper and live here." in body["message"], body
     assert body["message"] == " ".join(body["talking_points"]), body
-    assert (
-        body["limit_view"]["reset"] == f"Change the strategy's timeframe to {floor} to deploy it."
+    # Q-10631: a clock floor has no reset; what runs instead is the card's note.
+    assert body["limit_view"]["note"] == (
+        f"A {floor} version runs here. It trades a different clock, so it has its own backtest."
     )
-    assert set(body["limit_view"]) >= {"headline", "reset", "plans"}, body["limit_view"]
+    # The card's words name no plan (card audit F6, QD-104): no plans line; the message keeps them.
+    assert set(body["limit_view"]) == {"headline", "note"}, body["limit_view"]
+    assert own not in body["limit_view"]["headline"], body["limit_view"]
     assert body["limit_details"]["more_plans"] == list(payload.more_plans)
     assert payload.more_plans, "non-vacuity: a v2 plan below Pro has faster plans"
     blob = json.dumps(body).lower()
@@ -2029,7 +2032,10 @@ def test_g4_plan_names_appear_only_in_the_generated_clauses(g4_payloads):
     assert free.more_plans and all(n in free.text for n in free.more_plans), free.text
     top = g4_payloads["top_wall"]
     assert top.more_plans == ()
-    assert "include" not in top.text and "Plans are changed" not in top.text
+    # Q-10662: the top plan's wall states the fact "no plan includes more" (a talking point, no plan named); any
+    # other "include" on it would be a more clause.
+    assert "include" not in top.text.replace("no plan includes more", "")
+    assert "Plans are changed" not in top.text
 
 
 def test_g4_plan_name_rule_can_fail():
@@ -2816,6 +2822,12 @@ _STUDY_ENVELOPE_FIELDS = frozenset(
         # MCP-CARDS (D-420): the run face's dots read the study read's progress counts by state
         # (keel-api StudyProgress.by_status: running, failed, cancelled)
         "by_status",
+        # Level 3 (lane L3B, F-C9): the SDK's plan answer serves the text's runs-without sentence for the card
+        # (research_plan.plan_result, `words.card_runs_without`, level 1 only).
+        "card_runs_without",
+        # Level 3 (lane L3E, card audit F3): the plan card's what-does-not-count line, in its Show steps
+        # (research_plan.split_free_actions, level 1 only).
+        "card_free_actions",
     }
 )
 

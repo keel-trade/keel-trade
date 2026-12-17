@@ -223,6 +223,20 @@ def _saved_result(args, saved, ctx):
     return result
 
 
+#: Level 1, the hosted connector (QD-85): this tool's reviewed listed copy differs by host, so its new copy
+#: is edits to the copy each host is served (`_base.listed_level1_text`), instructions to the model taken out
+#: and no fact cut; served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_EDITS = (
+    (
+        (
+            "Start from `keel_screener_view(include_view_source=true)` and change only the asked-for "
+            "lines. "
+        ),
+        "The current source is `keel_screener_view(include_view_source=true)`. ",
+    ),
+)
+
+
 TOOL = register_command(
     "screener_view_set",
     ("screener", "view-set"),
@@ -233,4 +247,5 @@ TOOL = register_command(
     _handler,
     title="Edit Screen View",
     rate_tier="mutation",
+    listed_level1_description=_LISTED_LEVEL1_EDITS,
 )

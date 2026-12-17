@@ -98,13 +98,34 @@ def bound_violation(name: str, spec: dict, value: Any) -> str | None:
 def _effective_schema(tool: Any) -> dict:
     """The schema served on the active profile — the same choice as
     `_mcp_adapter.effective_input_schema` (imported lazily: that module
-    imports this package)."""
+    imports this package).
+
+    Round 3d item 3D-13: the bounds are read as this caller is served them.
+    The level 1 view of the profile's schema (`_base.level1_schema_view`, then
+    `_level1_enums.level1_enum_view`, the adapters' two calls) is laid over
+    its properties, so a NEW caller's compare with `members` is held to the
+    `minItems` it was published (1), not the reviewed 2. Only properties the
+    profile's schema already has are replaced; a caller who is off is served
+    no changed property, so this returns the profile's schema itself."""
+    from ._base import level1_schema_view
+    from ._level1_enums import level1_enum_view
     from ._toolsets import is_listed_profile
 
+    on_listed = is_listed_profile()
     listed = getattr(tool, "listed_input_schema", None)
-    if listed is not None and is_listed_profile():
-        return listed
-    return tool.input_schema
+    schema = listed if listed is not None and on_listed else tool.input_schema
+    served = level1_enum_view(
+        tool.name, level1_schema_view(schema, listed=on_listed, tool_name=tool.name)
+    )
+    properties = schema.get("properties") or {}
+    changed = {
+        name: spec
+        for name, spec in (served.get("properties") or {}).items()
+        if name in properties and spec is not properties[name] and spec != properties[name]
+    }
+    if not changed:
+        return schema
+    return {**schema, "properties": {**properties, **changed}}
 
 
 def enforce_declared_bounds(tool: Any, args: dict) -> None:

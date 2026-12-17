@@ -15,6 +15,7 @@ Do NOT use to discover components — use `keel_components_search`.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from keel.api_path import seg
@@ -159,11 +160,97 @@ def _clock_block(detail: dict) -> dict | None:
 
 
 def _shape_detail(detail: dict) -> dict:
-    """Project the bundled registry record into the outcome shape."""
+    """Project the bundled registry record into the outcome shape, without its ledger ids (3C-41)."""
     clock = _clock_block(detail)
     if clock is not None:
-        return {**_shape_detail_base(detail), "clock": clock}
-    return _shape_detail_base(detail)
+        return without_ledger_ids(
+            {**_shape_detail_base(detail), "clock": clock, **wiring_fields(detail)}
+        )
+    return without_ledger_ids({**_shape_detail_base(detail), **wiring_fields(detail)})
+
+
+def _types_words(value: Any) -> str:
+    return " or ".join(str(v) for v in value) if isinstance(value, list) else str(value)
+
+
+def branch_types_line(detail: dict) -> str | None:
+    """K2 (L2-71): what each branch of a composer must carry, from the registry's ``composer_inputs`` (what the
+    validator checks the wiring against): ``signal_key: ForecastSeries · index_key: GlobalSeries or SignalSeries``,
+    or, for a composer whose every branch carries one type, ``every branch: ForecastSeries``. ``None`` for a
+    component that is not a composer. Type flow across a composer's branches was the top compile failure in level 2
+    (11 failed writes in 9 runs), 4 of 7 after a contract read that did not show it."""
+    inputs = detail.get("composer_inputs")
+    if not inputs:
+        return None
+    if isinstance(inputs, dict):
+        return " · ".join(f"{key}: {_types_words(types)}" for key, types in inputs.items())
+    return f"every branch: {_types_words(inputs)}"
+
+
+def wiring_fields(detail: dict) -> dict[str, Any]:
+    """K2 (L2-71): ``branches`` (:func:`branch_types_line`) and ``slot_reads`` (the registry's
+    ``implicit_slot_reads``, the stored slots the component reads with no input wired), each only when the component
+    has it. Level 1 on only: off, the contract is today's, byte for byte."""
+    from ._toolsets import level1_on
+
+    if not level1_on():
+        return {}
+    out: dict[str, Any] = {}
+    line = branch_types_line(detail)
+    if line:
+        out["branches"] = line
+    reads = detail.get("implicit_slot_reads")
+    if isinstance(reads, list) and reads:
+        out["slot_reads"] = [str(r) for r in reads]
+    return out
+
+
+def one_line_contract(detail: dict) -> str:
+    """K3 (L2-72), K5: one component's contract in one line, from its registry record: ``RegimeGate: dict →
+    ForecastSeries; branches signal_key: ForecastSeries · index_key: GlobalSeries or SignalSeries; needs signal_key,
+    index_key, condition``. The input and output types, the branch types (a composer), the slots it reads, and the
+    parameters with no default. Never a cut contract: the full read is ``keel_components_get_many``."""
+    parts = [f"{detail.get('name')}: {detail.get('input_type')} → {detail.get('output_type')}"]
+    line = branch_types_line(detail)
+    if line:
+        parts.append(f"branches {line}")
+    reads = detail.get("implicit_slot_reads")
+    if isinstance(reads, list) and reads:
+        parts.append(f"reads slots {', '.join(str(r) for r in reads)}")
+    params = detail.get("parameters")
+    if params is None and isinstance(detail.get("versions"), dict):
+        latest = detail["versions"].get(str(detail.get("latest") or detail.get("version")))
+        params = latest.get("parameters") if isinstance(latest, dict) else None
+    needed = [
+        str(p.get("name"))
+        for p in params or []
+        if isinstance(p, dict) and p.get("required") and p.get("default") is None
+    ]
+    if needed:
+        parts.append(f"needs {', '.join(needed)}")
+    return "; ".join(parts)
+
+
+#: 3C-41 (J03-opus): component docstrings cite Keel's internal ledger ("Zero vs NaN (Q-2369):"), and a read served
+#: them to the person. A parenthesis holding only ids, or an id closing a parenthesis (", Q-2369)"), is left out at
+#: serve time; the source docstrings are not edited (the generated registries would move). An id inside a sentence
+#: ("See Q-1017: ...") is left as written: cutting it would break the sentence.
+_LEDGER_PAREN = re.compile(r" ?\((?:Q-\d{3,5}(?:, *|; *| and )?)+\)")
+_LEDGER_TAIL = re.compile(r", *Q-\d{3,5}(?=\))")
+#: A field whose value IS a ledger id: a deprecated component's ``known_issue`` names its entry on purpose.
+_LEDGER_ID_FIELDS = frozenset({"known_issue"})
+
+
+def without_ledger_ids(value: Any) -> Any:
+    """``value`` with the ledger-id parentheses of :data:`_LEDGER_PAREN` taken out of every string, at any depth,
+    except under :data:`_LEDGER_ID_FIELDS`. Copied; nothing cached is changed."""
+    if isinstance(value, str):
+        return _LEDGER_TAIL.sub("", _LEDGER_PAREN.sub("", value))
+    if isinstance(value, dict):
+        return {k: v if k in _LEDGER_ID_FIELDS else without_ledger_ids(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [without_ledger_ids(v) for v in value]
+    return value
 
 
 def _with_ranges(parameters: list) -> tuple[list, bool]:
@@ -358,6 +445,115 @@ def _detail_bundled(name: str) -> dict:
         ) from e
 
 
+#: 3C-36 (W14-local-opus: the no-trade band could not be found): the four declarations a file states above its one
+#: Pipeline are no registered component, so a read of one answered "not found". Each answers with its parameters, read
+#: from the DSL's own definitions (``EXECUTION_PARAM_META``, the ``*Spec`` dataclasses), and the help topic that
+#: teaches it. Exact names only; ``(description, help topic)``.
+DECLARATIONS: dict[str, tuple[str, str]] = {
+    "Execution": (
+        "A strategy file's declaration of how target weights become trades: when the engine trades (`rebalance`) "
+        "and, when buffered, the no-trade band (`buffer_threshold`, `buffer_mode`, `rebalance_method`). Not a "
+        "component: it is written once, above the file's Pipeline, as `Execution(...)`. A screen declares Outputs "
+        "in its place.",
+        "dsl_syntax",
+    ),
+    "Globals": (
+        "A file's pipeline-wide settings: the clock the strategy runs on (`target_timeframe`) and, only when asked "
+        "for, a bar close other than the timeframe's own boundary (`bar_offset`). Not a component: it is written "
+        "once, above the file's Pipeline, as `Globals(...)`.",
+        "dsl_syntax",
+    ),
+    "Universe": (
+        "A file's markets: named symbols, or a rule (top by volume, categories, picks) that the save resolves to a "
+        "list. Not a component: it is written once, above the file's Pipeline, as `Universe(...)`.",
+        "universe_selection",
+    ),
+    "Outputs": (
+        "A screen file's stored slots, in order (`slots`), and what each one is (`roles`). A screen declares "
+        "Outputs in place of Execution. Not a component: it is written once, above the file's Pipeline, as "
+        "`Outputs(...)`.",
+        "screener",
+    ),
+}
+
+#: Execution's ``EXECUTION_PARAM_META`` types, as the component tables name them.
+_META_TYPES = {"select": "str", "number": "float"}
+_RANGE_KEYS = ("min", "max", "min_exclusive", "max_exclusive", "typical", "step")
+
+
+def _execution_parameters() -> list[dict[str, Any]]:
+    from pipeline_engine.dsl.spec import EXECUTION_PARAM_META
+
+    params: list[dict[str, Any]] = []
+    for name, meta in EXECUTION_PARAM_META.items():
+        param: dict[str, Any] = {
+            "name": name,
+            "type": _META_TYPES.get(meta.get("type"), meta.get("type")),
+            "default": meta.get("default"),
+            "required": False,
+            "description": meta.get("description"),
+        }
+        if meta.get("options"):
+            param["options"] = list(meta["options"])
+        constraints = {k: meta[k] for k in _RANGE_KEYS if k in meta}
+        if constraints:
+            param["constraints"] = constraints
+        if meta.get("modes"):
+            param["read_in_modes"] = list(meta["modes"])
+        if meta.get("required_for"):
+            param["required_in_modes"] = list(meta["required_for"])
+        params.append(param)
+    return params
+
+
+def _spec_parameters(name: str) -> list[dict[str, Any]]:
+    """The declaration's inputs, read off its ``*Spec`` dataclass: never its parse position, a resolution's outputs
+    or a deprecated alias (``spec.UNIVERSE_*`` say which those are)."""
+    import dataclasses
+
+    from pipeline_engine.dsl import spec
+
+    cls = {"Globals": spec.GlobalsSpec, "Universe": spec.UniverseSpec, "Outputs": spec.OutputsSpec}[
+        name
+    ]
+    skip = {
+        "location",
+        *spec.UNIVERSE_RESOLUTION_FIELDS,
+        *spec.UNIVERSE_POSITIONAL_FIELDS,
+        *spec.UNIVERSE_FIELD_ALIASES,
+    }
+    params: list[dict[str, Any]] = []
+    for f in dataclasses.fields(cls):
+        if f.name in skip:
+            continue
+        required = f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING
+        params.append(
+            {
+                "name": f.name,
+                "type": str(f.type),
+                "default": None if required else f.default,
+                "required": required,
+            }
+        )
+    return params
+
+
+def declaration_detail(name: str) -> dict[str, Any] | None:
+    """The read of one of :data:`DECLARATIONS`, or ``None`` for any other name (3C-36)."""
+    if name not in DECLARATIONS:
+        return None
+    description, topic = DECLARATIONS[name]
+    parameters = _execution_parameters() if name == "Execution" else _spec_parameters(name)
+    return {
+        "name": name,
+        "category": "declaration",
+        "description": description,
+        "parameters": parameters,
+        "help_topic": topic,
+        "next_call": {"tool": "keel_help", "args": {"topic": topic}},
+    }
+
+
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     name = (args.get("name") or "").strip()
     if not name:
@@ -370,6 +566,10 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                 'Pass a component name, e.g. `name="RSI"`; `keel_components_search` finds names.',
             ),
         )
+
+    declaration = declaration_detail(name)
+    if declaration is not None:
+        return OutcomeResult(run_id=None, hero_url=None, share_url=None, extra=declaration)
 
     detail = _detail_via_api(ctx, name)
     if detail is None:
@@ -397,8 +597,8 @@ COMPONENTS_COMPOSE_HELP = register(
         # (§6 — read the full param list incl. slot params before wiring a
         # component in).
         description=(
-            "Fetch the full contract for ONE known pipeline component — several at once "
-            "are `keel_components_get_many`. It carries the parameter list, type "
+            "Reads one known pipeline component in full; several at once are "
+            "`keel_components_get_many`. Its parameter list, type "
             "signature, slot reads and writes, examples and common pitfalls: the exact "
             "names, types and slots a `ComponentRef(...)` in the DSL passed to "
             "`keel_strategy_compose` has to match. `name` is case-sensitive. Discovering "
@@ -418,7 +618,7 @@ COMPONENTS_COMPOSE_HELP = register(
             },
         },
         annotations={
-            "title": "Get Component",
+            "title": "Read a Strategy Component",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,

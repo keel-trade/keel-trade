@@ -85,6 +85,14 @@ def test_the_share_404_says_to_ask_for_the_link_again_and_the_step_404_keeps_its
                           "valid": ["Backtest"]}, {}, tool="keel_research_steps")  # fmt: skip
     assert step["detail"]["valid"] == ["Backtest"]
     assert "valid (1): Backtest" in refusal_text(step).splitlines()
+    # Q-9000: the sentence names the topic in plain words, as keel-api's fix for an unknown step does; only the call
+    # carries the key. Seed (reversed by the same edit): "research_steps help topic" put back in REFUSALS -> red.
+    said = step["suggested_next_action"]
+    assert (
+        said["reason"]
+        == "A step the catalog names; the research steps help topic lists every step."
+    )
+    assert said["args"] == {"topic": "research_steps"} and "research_steps" not in said["reason"]
     strategy = _refused(404, {"code": "RESEARCH_LIBRARY_ITEM_NOT_FOUND", "message": "x", "ref": "keel/hold@1"},
                         {"subjects": ['Strategy("keel/hold@1")']}, tool="keel_research_plan")  # fmt: skip
     assert strategy["suggested_next_action"]["args"] == {"library": "strategies"}

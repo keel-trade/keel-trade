@@ -72,6 +72,7 @@ def store_oauth_tokens(
     scope: str | None = None,
     client_name: str | None = None,
     api_url: str | None = None,
+    keep_org_context: bool = False,
 ) -> KeelConfig:
     """Persist tokens from a /v1/auth/oauth/token (or /refresh) response.
 
@@ -90,8 +91,12 @@ def store_oauth_tokens(
     if api_url:
         config.api_url = api_url
     # Spec 09 CL-9: a fresh login starts with a clean org context — the
-    # claim step re-sets it when it re-owns a workspace.
-    config.active_org_id = None
+    # claim step re-sets it when it re-owns a workspace. A refresh rotates
+    # the same login (keel-api keeps the token's org), so it keeps the org
+    # the claim pinned (Q-2605): clearing it there dropped X-Org-Id within
+    # an hour of a claim and put the CLI back on the pre-claim org.
+    if not keep_org_context:
+        config.active_org_id = None
     save_config(config)
     return config
 
@@ -304,6 +309,7 @@ def _send_refresh(config: KeelConfig, *, timeout: float) -> KeelConfig:
         scope=body.get("scope"),
         client_name=config.client_name,
         api_url=config.api_url,
+        keep_org_context=True,
     )
 
 

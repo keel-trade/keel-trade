@@ -157,4 +157,6 @@ TOOL = register_command(
     toolset="share",
     title="Publish Screen",
     rate_tier="mutation",
+    # AUDIT P4 (L1-10): it publishes a page at a public URL, publicly visible state, as keel_share_create does.
+    open_world=True,
 )

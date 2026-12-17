@@ -52,6 +52,8 @@ from keel.tools.outcomes._base import ToolContext
 from keel.tools.outcomes.help import (
     _DECLARATION_HEAD_LINES,
     _DECLARED_NAME,
+    EXECUTION_TOPIC,
+    EXECUTION_TOPICS,
     _bundled_index,
     _declared_aliases,
     _declared_names,
@@ -97,6 +99,10 @@ DECLARED_TOPICS = {
     "screen_view": "view_language",
     "screens": "screener",
     "screen": "screener",
+    # Round 3c (3C-36) declared `execution` here; Q-9713 then served `execution` as its own rendered topic
+    # (EXECUTION_TOPICS), which shadowed it, so Q-10191 (b7f5569839) moved the header to `globals`. The miss arms
+    # below ask by `target_timeframe`, a Globals field no doc declares.
+    "globals": "dsl_syntax",
 }
 
 _CITATION = re.compile(r"`([A-Za-z0-9_\-]+)` (?:pattern|topic|reference)s?\b")
@@ -145,14 +151,14 @@ def test_a_file_stem_still_serves_itself() -> None:
 
 
 def test_a_miss_names_the_docs_that_mention_the_word() -> None:
-    suggestion = _miss("Execution").suggestion or ""
+    suggestion = _miss("target_timeframe").suggestion or ""
     mentioned = re.search(r"Mentioned in: ([^.]+)\.", suggestion)
     assert mentioned, suggestion
     assert "dsl_syntax" in mentioned.group(1).split(", ")
 
 
 def test_a_miss_lists_every_topic() -> None:
-    suggestion = _miss("Execution").suggestion or ""
+    suggestion = _miss("target_timeframe").suggestion or ""
     listed = suggestion.split("Known topics: ", 1)[1].split(", ")
     expected = sorted([*_list_bundled_topics(), "skills", "rules"])
     assert listed == expected
@@ -204,6 +210,12 @@ def test_every_doc_to_doc_citation_resolves() -> None:
 @pytest.mark.parametrize("spelling", [str.lower, str.capitalize, str.upper])
 def test_a_declared_topic_serves_its_doc(declared: str, stem: str, spelling) -> None:
     envelope = _fetch(spelling(declared))
+    if declared in EXECUTION_TOPICS:
+        # FR1 (Q-9713): Execution's settings are rendered from the validators' table, ahead of the declared doc;
+        # the answer names that doc for which mode suits which weights.
+        assert envelope["topic"] == EXECUTION_TOPIC
+        assert f"`{stem}`" in envelope["body"]
+        return
     assert envelope["topic"] == stem
     assert envelope["body"] == _fetch(stem)["body"]
 
@@ -301,5 +313,7 @@ def test_a_miss_lists_the_doc_named_for_the_word_first(word: str, named: str) ->
 
 
 def test_a_miss_no_doc_is_named_for_keeps_the_old_order() -> None:
-    # Control: no doc name contains `execution`; the 10-06 order stands.
-    assert _mentioned("Execution") == ["capability_boundaries", "entry_exit_patterns", "dsl_syntax"]
+    # Control: no doc name contains `target_timeframe` (Globals became a declared name, Q-10191); the order is the
+    # mention order, nothing named-first.
+    assert not [t for t in _list_bundled_topics() if "target_timeframe" in t]
+    assert _mentioned("target_timeframe") == ["data_loading", "composition_mechanics", "dsl_syntax"]

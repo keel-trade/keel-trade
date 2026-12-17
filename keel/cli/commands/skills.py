@@ -15,12 +15,14 @@ from __future__ import annotations
 
 import click
 
+from keel.tools.outcomes._cli_adapter import HandWrittenCardGroup
+
 from keel.cli.main import _get_format
 from keel.output import emit, emit_error
 from keel.skills import BUNDLED_SKILLS, compose_skill, list_skills
 
 
-@click.group()
+@click.group(cls=HandWrittenCardGroup)
 def skills() -> None:
     """Behavioral skills — Anthropic Agent Skills bundled with keel-trade."""
 

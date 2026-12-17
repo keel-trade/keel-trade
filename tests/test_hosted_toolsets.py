@@ -59,7 +59,9 @@ def test_hosted_loads_everything_except_the_8(monkeypatch):
     monkeypatch.setenv("KEEL_EXECUTION_MODE", "hosted")
     hosted = set(loaded_tool_names(OUTCOMES))
     cli_only = {t.name for t in OUTCOMES.values() if t.cli_only}
-    assert hosted == set(OUTCOMES) - HOSTED_EXCLUDED - cli_only
+    # The suite's caller is level 1 off (tests/conftest.py): the level 1 tools are not loaded for it.
+    level1 = {t.name for t in OUTCOMES.values() if t.level1 is not None}
+    assert hosted == set(OUTCOMES) - HOSTED_EXCLUDED - cli_only - level1
     assert hosted.isdisjoint(HOSTED_EXCLUDED)
 
 
@@ -69,7 +71,9 @@ def test_local_mode_tool_surface_is_unchanged(monkeypatch):
     monkeypatch.setenv("KEEL_TOOLSETS", ALL_TOOLSETS_ENV)
     monkeypatch.delenv("KEEL_EXECUTION_MODE", raising=False)
     cli_only = {t.name for t in OUTCOMES.values() if t.cli_only}
-    assert set(loaded_tool_names(OUTCOMES)) == set(OUTCOMES) - cli_only
+    # The suite's caller is level 1 off (tests/conftest.py): the level 1 tools are not loaded for it.
+    level1 = {t.name for t in OUTCOMES.values() if t.level1 is not None}
+    assert set(loaded_tool_names(OUTCOMES)) == set(OUTCOMES) - cli_only - level1
 
 
 def test_exactly_the_five_cli_only_tools_and_the_cli_still_registers_them():
@@ -243,5 +247,7 @@ def test_hosted_status_reports_hosted_visible_tools(monkeypatch):
         result = OUTCOMES["keel_account_status"].handler({}, ToolContext(is_tty=False))
     visible = set(result.extra["tools_visible"])
     cli_only = {t.name for t in OUTCOMES.values() if t.cli_only}
-    assert visible == set(OUTCOMES) - HOSTED_EXCLUDED - cli_only
+    # The suite's caller is level 1 off (tests/conftest.py): the level 1 tools are not visible to it.
+    level1 = {t.name for t in OUTCOMES.values() if t.level1 is not None}
+    assert visible == set(OUTCOMES) - HOSTED_EXCLUDED - cli_only - level1
     assert json.loads(json.dumps(result.extra))  # envelope stays serializable

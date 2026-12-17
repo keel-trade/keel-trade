@@ -127,6 +127,15 @@ def _positions_vocab(value: Any) -> Any:
     return value
 
 
+def _positions_vocab_measures(measures: dict) -> dict:
+    """The trades read's ``measures`` block in this tool's words: ``round_trips`` is ``positions``."""
+    out = {}
+    for key, value in measures.items():
+        name = _ENVELOPE_KEYS.get(key, key)
+        out[name] = _positions_vocab(value) if key != "run" else value
+    return out
+
+
 def _slim(trip: dict) -> dict:
     return {
         k: trip.get(k)
@@ -213,6 +222,172 @@ def _compare(client, backtest_id: str, other_id: str, params: dict, limit: int) 
     return out
 
 
+# ── Level 1 (tool spec T5, X14; lanes B-5 and B-4) ─────────────────────────────────────────────────────────────
+
+
+def _prior_day(day: str) -> str | None:
+    from datetime import date, timedelta
+
+    try:
+        return (date.fromisoformat(day[:10]) - timedelta(days=1)).isoformat()
+    except ValueError:
+        return None
+
+
+def window_line(start: str | None, end: str | None, *, held: bool = False) -> str | None:
+    """3C-33: the window this read applied, in words. This tool's ``end`` is exclusive (entry time) where
+    ``keel_backtest_summarize``'s is inclusive (W36, W23); neither meaning changes, each answer says its own.
+
+    ``held`` (3D-34, c 03 W38; level 1's ``held_during``): the read lists every position held at any time in the
+    window, not the ones entered in it, so the line says "held at any time" (it said "entered", under a line saying
+    "held at any time")."""
+    if not start and not end:
+        return None
+    last = _prior_day(end) if end else None
+    what = "Positions held at any time" if held else "Positions entered"
+    if start and end:
+        line = f"{what} from {start[:10]} up to {end[:10]}, not including {end[:10]}"
+    elif end:
+        line = f"{what} before {end[:10]}, not including {end[:10]}"
+    else:
+        return f"{what} from {start[:10]} (included) to the run's end."
+    return line + (f" (the last day included is {last})." if last else ".")
+
+
+#: The paired figures keel-api's ``run_not_recorded`` names, in the words this tool's lines use.
+_NOT_RECORDED_NAMES: dict[str, str] = {
+    "trades": "trades",
+    "win_rate": "trade win rate",
+    "positions": "positions",
+    "position_win_rate": "position win rate",
+}
+
+
+def _not_recorded_clause(not_recorded: Any) -> str | None:
+    """``the run's positions and position win rate are not recorded for this run: runs of its era recorded trades
+    only, not positions`` (F36, 3C-7): the figures the ``measures`` ask leaves absent, with keel-api's words for why,
+    grouped by those words. None when the run recorded all four."""
+    if not isinstance(not_recorded, dict):
+        return None
+    groups: dict[str, list[str]] = {}
+    for field, name in _NOT_RECORDED_NAMES.items():
+        words = not_recorded.get(field)
+        if isinstance(words, str) and words.strip():
+            groups.setdefault(words.strip(), []).append(name)
+    clauses = []
+    for words, names in groups.items():
+        listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+        verb = "is" if len(names) == 1 else "are"
+        clauses.append(f"the run's {listed} {verb} {words}")
+    return "; ".join(clauses) or None
+
+
+def _counts_line(extra: dict, measures: Any, not_recorded: Any = None) -> str | None:
+    """Each count beside the rate of its own population, with its measure (Q-9650, X14).
+
+    From the served counts only: the run's positions (``count.engine.positions``, closed plus still open at the
+    end), those still open at the end (``count.engine.open_at_end``) and the positions this read lists, each with a
+    closing row (``count.read.positions``). Nothing is subtracted from anything. A figure the run did not record is
+    said as not recorded, in keel-api's words (``run_not_recorded``, F36), never left out in silence."""
+    run = (
+        measures.get("run")
+        if isinstance(measures, dict) and isinstance(measures.get("run"), dict)
+        else {}
+    )
+
+    def stated(key: str) -> tuple[Any, Any]:
+        row = run.get(key)
+        return (row.get("value"), row.get("measure")) if isinstance(row, dict) else (None, None)
+
+    parts = []
+    listed = extra.get("listed_positions")
+    summary = extra.get("summary") if isinstance(extra.get("summary"), dict) else {}
+    # RW-12 (round 3b item 8): under a scope (a window, a coin), the summary's count is the population the rows
+    # and the rate belong to; the service's `listed_round_trips` can count the whole run. The line takes the
+    # scope's count and says what the field counts, so "80 listed" never sits above 8 rows.
+    in_scope = summary.get("positions")
+    scoped = isinstance(extra.get("scope"), dict) and isinstance(in_scope, int)
+    count = in_scope if scoped else listed
+    if count is not None:
+        rate = summary.get("win_rate_pct")
+        where = " in this scope" if scoped else ""
+        clause = f"{count} listed{where}, each with a closing row (count.read.positions)"
+        if rate is not None:
+            clause += f", {rate}% of them with a profit after fees (win_rate.read.positions)"
+        if scoped and listed is not None and listed != in_scope:
+            clause += f" (`listed_positions` {listed} counts the whole run, not this scope)"
+        parts.append(clause)
+    positions, positions_id = stated("positions")
+    open_end, open_id = stated("open_at_end")
+    rate, rate_id = stated("position_win_rate")
+    if positions is not None:
+        clause = f"the run's {positions} positions ({positions_id or 'not stated'})"
+        if open_end is not None:
+            clause += f", {open_end} still open at the end ({open_id or 'not stated'})"
+        if rate is not None:
+            clause += f", {rate}% of the closed ones with a profit ({rate_id or 'not stated'})"
+        parts.append(clause)
+    trades, trades_id = stated("trades")
+    trade_rate, trade_rate_id = stated("win_rate")
+    if trades is not None and trade_rate is not None:
+        parts.append(
+            f"the run's {trades} trades ({trades_id or 'not stated'}), {trade_rate}% of the closed ones with a "
+            f"profit ({trade_rate_id or 'not stated'}): the card's win rate"
+        )
+    unrecorded = _not_recorded_clause(not_recorded)
+    if unrecorded:
+        parts.append(unrecorded)
+    if not parts:
+        return None
+    line = "; ".join(parts) + "."
+    return line[0].upper() + line[1:]
+
+
+def _measure_ids(node: Any) -> list[str]:
+    """Every measure id a served ``measures`` block names, in order: its string values and each row's
+    ``measure``."""
+    found: list[str] = []
+
+    def walk(value: Any) -> None:
+        if isinstance(value, str):
+            if value.count(".") >= 2 and value not in found:
+                found.append(value)
+        elif isinstance(value, dict):
+            for item in value.values():
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    walk(node)
+    return found
+
+
+def _level1_additions(
+    extra: dict, client: Any, backtest_id: str, args: dict, start: str | None, end: str | None
+) -> None:
+    """Holdings as of a day and orders by coin at a capital (``GET /holdings``, ``GET /orders``), asked by the
+    caller, so a refusal is the result. Lane D1's guard has refused either input where ``series`` is not listed."""
+    from ._backtest_view import run_read
+
+    capital = args.get("capital")
+    if args.get("as_of"):
+        extra["holdings"] = run_read(
+            client, backtest_id, "holdings", strict=True, as_of=args["as_of"], capital=capital
+        )
+    if args.get("orders"):
+        # This tool's `end` is exclusive (entry time); the orders read takes days inclusive.
+        extra["orders"] = run_read(
+            client,
+            backtest_id,
+            "orders",
+            strict=True,
+            capital=capital,
+            start=start[:10] if start else None,
+            end=_prior_day(end) if end else None,
+        )
+
+
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     backtest_id = (args.get("backtest_id") or "").strip()
     if not backtest_id:
@@ -245,6 +420,25 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     for key, value in (("asset", asset), ("start", start), ("end", end), ("cursor", cursor)):
         if value is not None:
             params[key] = value
+    # Level 1: `held_during` is sent only when given (lane D1's guard refused it where `measures` is not listed);
+    # the measure ids are asked whenever the service lists `measures`, and served only when it applied them.
+    from ._backtest_view import MEASURES_CAPABILITY, level1_on_for
+
+    if args.get("capital") is not None and not (args.get("as_of") or args.get("orders")):
+        raise ValidationError(
+            "`capital` scales `as_of` holdings or `orders`; neither was asked.",
+            suggestion="Add `orders=true`, or `as_of` with a day.",
+        )
+    held_during = bool(args.get("held_during"))
+    if held_during:
+        if not (start or end):
+            raise ValidationError(
+                "`held_during` widens a `start`/`end` window to every position held in it; no window was given."
+            )
+        params["held_during"] = "true"
+    asked_measures = level1_on_for(MEASURES_CAPABILITY)
+    if asked_measures:
+        params["measures"] = "true"
 
     client = ctx.get_client()
     hero_url = app_url_for("backtest", backtest_id, ctx, query={"tab": "trades"})
@@ -254,11 +448,21 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         extra["backtest_id"] = backtest_id
         extra["scope"] = {"asset": asset, "start": start, "end": end}
         extra["basis"] = _BASIS
+        window = window_line(start, end)
+        if window:
+            extra["window_line"] = window
         return OutcomeResult(run_id=backtest_id, hero_url=hero_url, share_url=None, extra=extra)
 
     block = _fetch(client, backtest_id, params)
     if not isinstance(block, dict):
         raise KeelError(f"Unexpected positions response for {backtest_id}.")
+    if held_during:
+        from ._base import require_applied
+
+        # The echo (handoffs/B-4.md §3): a window widened to held positions says `scope.window_on == "held"`.
+        scope = block.get("scope") if isinstance(block.get("scope"), dict) else {}
+        echo = {"held_during": True} if scope.get("window_on") == "held" else {}
+        require_applied("keel_backtest_positions", {"held_during": True}, echo)
 
     extra: dict[str, Any] = {"backtest_id": backtest_id}
     for key in (
@@ -283,8 +487,45 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         extra["position_count_note"] = _NOT_RECORDED
     extra["carry"] = _carry(block)
     extra["basis"] = _BASIS
+    if asked_measures and isinstance(block.get("measures"), dict):
+        # Served only when the service applied it; a block that is absent was not served (an older service).
+        extra["measures"] = _positions_vocab_measures(block["measures"])
+        # F36 (3C-7): the ask leaves a figure the run did not record ABSENT; keel-api's `run_not_recorded` says why,
+        # by the run's era, and it rides beside the measures so an absent row never reads as one nobody computed.
+        not_recorded = block.get("run_not_recorded")
+        if isinstance(not_recorded, dict) and not_recorded:
+            extra["measures"]["not_recorded"] = dict(not_recorded)
+        counts = _counts_line(extra, block["measures"], not_recorded)
+        if counts:
+            extra["counts_line"] = counts
+            # Round 3b item 34 (L2-14): where two win rates (or two counts) of one family meet, each one's
+            # definition, as the service serves it.
+            from ._backtest_view import measure_lines
+
+            said = measure_lines(client, _measure_ids(block["measures"]))
+            if said:
+                extra["measure_lines"] = said
+    if held_during:
+        extra["held_during"] = (
+            "Every position held at any time in the window is listed whole, with its whole realised P&L."
+        )
+    _level1_additions(extra, client, backtest_id, args, start, end)
+    window = window_line(start, end, held=held_during)
+    if window:
+        extra["window_line"] = window
     if block.get("scope") is None:
         extra["narrow"] = _narrow_hint(block)
+        # L2-23 (T16; J06, all three tiers): positions read for "what does price do after my entries" hold a question
+        # the entries study answers; a summary of a run that held positions offers its plan call (level 1, where
+        # Research is served; the one run read it needs is made only then).
+        held = extra.get("position_count") or (block.get("summary") or {}).get("round_trips")
+        summary_read = not (
+            asset or start or end or cursor or args.get("as_of") or args.get("orders")
+        )
+        if summary_read and isinstance(held, int) and held > 0:
+            from ._backtest_view import add_more, entries_more
+
+            add_more(extra, entries_more(client, backtest_id))
     elif block.get("cursor"):
         extra["narrow"] = "More positions in scope: pass `cursor` for the next page."
     return OutcomeResult(run_id=backtest_id, hero_url=hero_url, share_url=None, extra=extra)
@@ -306,6 +547,15 @@ BACKTEST_POSITIONS = register(
             "positions (entry/exit time and price, side, entry value, net P&L, "
             "fees) and a `cursor`. `compare_to` pairs two runs' positions for one "
             "asset."
+        ),
+        level1_description=(
+            "The positions of ONE completed backtest, entry to exit — what drove "
+            "its result. Default: a summary (count, win rate, P&L by asset, five "
+            "best, five worst), each count beside the rate of its own population and the measure behind each. "
+            "`asset` and/or `start`/`end`: one page of positions (entry/exit time and price, side, entry value, "
+            "net P&L, fees) and a `cursor`; `held_during` lists every position held in the window. `as_of`: what "
+            "it held at a day's last bar. `orders`: its orders by coin and those under the order minimum, at "
+            "`capital`. `compare_to` pairs two runs' positions for one asset."
         ),
         input_schema={
             "type": "object",
@@ -355,10 +605,44 @@ BACKTEST_POSITIONS = register(
                         "positions by nearest entry time."
                     ),
                 },
+                # Level 1 (tool spec T5): published and sent only while the service lists the capability.
+                "held_during": {
+                    "type": "boolean",
+                    "description": (
+                        "With `start`/`end`: every position held at any time in the window, listed whole, not "
+                        "only those entered in it."
+                    ),
+                    "x-level1": "measures",
+                },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": (
+                        "A day (YYYY-MM-DD): what the run held at that day's last bar, by coin: side, size in "
+                        "coins, weight and value, at `capital`. The run's last day reads its last bar."
+                    ),
+                    "x-level1": "series",
+                },
+                "orders": {
+                    "type": "boolean",
+                    "description": (
+                        "The run's orders by coin over `start`/`end`, at `capital`: their count, usual size, "
+                        "value and fees, and how many fall under the venue's order minimum at that capital."
+                    ),
+                    "x-level1": "series",
+                },
+                "capital": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": (
+                        "With `as_of` or `orders`: the starting capital to scale to, in USD. Omitted: the run's own."
+                    ),
+                    "x-level1": "series",
+                },
             },
         },
         annotations={
-            "title": "Get Backtest Positions",
+            "title": "Read a Backtest's Positions",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,

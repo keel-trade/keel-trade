@@ -19,29 +19,44 @@ import sys
 from typing import Any, Callable
 
 
-def emit(data: Any, fmt: str = "json", columns: list[str] | None = None) -> None:
-    """Write formatted data to stdout."""
-    text = _format(data, fmt, columns)
+def emit(
+    data: Any, fmt: str = "json", columns: list[str] | None = None, *, compact: bool = False
+) -> None:
+    """Write formatted data to stdout. ``compact`` (JSON only, round 3d item 3D-27): no indent and no spaces
+    between items; asked only by the outcome adapter's level 1 JSON, so every other caller prints as before."""
+    text = format_json_compact(data) if compact and fmt == "json" else _format(data, fmt, columns)
     sys.stdout.write(text)
     if not text.endswith("\n"):
         sys.stdout.write("\n")
     sys.stdout.flush()
 
 
-def emit_error(error: Any, fmt: str = "json") -> None:
+def emit_error(
+    error: Any, fmt: str = "json", *, tool: str | None = None, args: dict | None = None
+) -> None:
     """Write error to stderr.
 
     Structured modes (json / table / tsv) emit the spec §13.5 5-field
     envelope when the error is a `KeelError` (or any object exposing
     `to_envelope()`). Human mode prints the message + the next-action
     reason on two lines.
+
+    ``tool`` and ``args`` are the command's own call: with level 1 on they
+    name what was refused and complete the call that would work (the one
+    refusal shape, ``keel.errors.refusal_shape``); off, nothing reads them.
+    In human mode that call is one more line, level 1 on only.
     """
     if hasattr(error, "to_envelope"):
         envelope = error.to_envelope()
+        if tool is not None:
+            from keel.errors import refusal_shape
+
+            envelope = refusal_shape(envelope, tool=tool, args=args)
     elif hasattr(error, "to_dict"):
         envelope = error.to_dict()
     else:
         envelope = {"code": "error", "message": str(error)}
+    envelope = _next_as_commands(envelope)
 
     if fmt in {"json", "table", "tsv"}:
         text = json.dumps(envelope, indent=2)
@@ -51,9 +66,36 @@ def emit_error(error: Any, fmt: str = "json") -> None:
         sna = envelope.get("suggested_next_action")
         if isinstance(sna, dict) and sna.get("reason"):
             lines.append(f"  → {sna['reason']}")
+        nxt = envelope.get("next_call")
+        if isinstance(nxt, dict) and nxt.get("tool"):
+            # Present only with level 1 on (the refusal shape): the call that would work, as the command.
+            said = nxt.get("command") or (
+                f"{nxt['tool']} {json.dumps(nxt.get('args') or {}, default=str)}"
+            )
+            lines.append(f"  next: {said}")
         text = "\n".join(lines)
     sys.stderr.write(text + "\n")
     sys.stderr.flush()
+
+
+def _next_as_commands(envelope: dict) -> dict:
+    """3C-43 (R3b-H "Left out"): the refusal of a CLI-only verb (``keel context``, ``keel universe``) as the outcome
+    adapter serves one with level 1 on: each next call gains ``command``, the ``keel`` command that makes it, through
+    the one formatter (``_cli_adapter.cli_next``, ``_research_commands.cli_call``), and a reason names commands. A
+    refusal carries a ``next_call`` only with level 1 on, so off nothing is read and nothing changes."""
+    if not isinstance(envelope, dict) or not isinstance(envelope.get("next_call"), dict):
+        return envelope
+    # Imported here: the CLI adapter imports this module at its own import (a cycle at module level).
+    from keel.tools.outcomes._cli_adapter import cli_names, cli_next
+    from keel.tools.outcomes._toolsets import level1_on
+
+    if not level1_on():
+        return envelope
+    out = cli_next(envelope)
+    sna = out.get("suggested_next_action")
+    if isinstance(sna, dict) and isinstance(sna.get("reason"), str):
+        out["suggested_next_action"] = {**sna, "reason": cli_names(sna["reason"])}
+    return out
 
 
 def _format(data: Any, fmt: str, columns: list[str] | None) -> str:
@@ -71,6 +113,11 @@ def _format(data: Any, fmt: str, columns: list[str] | None) -> str:
 def format_json(data: Any) -> str:
     """Format as indented JSON."""
     return json.dumps(data, indent=2, default=str)
+
+
+def format_json_compact(data: Any) -> str:
+    """JSON with no indent and no spaces between items (3D-27: a third of an indented answer was white space)."""
+    return json.dumps(data, separators=(",", ":"), default=str)
 
 
 def format_table(data: Any, columns: list[str] | None = None) -> str:

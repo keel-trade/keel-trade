@@ -7,6 +7,7 @@ from keel.api_path import seg
 
 from ._screener_commands import S, lines_result, register_command
 from ._screener_view import invalid
+from ._share_ref import share_argument
 
 
 REQUIRED_ACTION = "sharing.update"
@@ -17,7 +18,8 @@ def _handler(args, ctx):
     note = (args.get("note") or "").strip()
     if not note or len(note) > NOTE_MAX:
         invalid(f"note must be one sentence of 1–{NOTE_MAX} characters.")
-    path = f"/v1/screener-shares/{seg(str(args['share_id']))}"
+    # A share link is read as its id while level 1 is on (T14); a bare id, every call today, is untouched.
+    path = f"/v1/screener-shares/{seg(str(share_argument(args['share_id'])))}"
     client = ctx.get_client()
     current = client.get(path)
     share = client.patch(

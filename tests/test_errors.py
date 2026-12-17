@@ -1198,7 +1198,8 @@ def test_the_timeframe_floor_refusal_is_the_floor_wall_with_structured_facts():
     # No `applies` (a server older than the plans v3 floor split): the one floor names both sides.
     assert env["message"] == (
         "Paper and live on Free run at 1 hour or slower; this strategy is 15min. "
-        "Change `target_timeframe` to 1h to deploy it; the backtest stays as it is. "
+        "A version with `target_timeframe` 1h runs on paper and live here. It trades a different clock, so "
+        "this 15min backtest does not describe it; its own backtest does. "
         "Trader, Quant and Pro run faster. Plans are changed in the Keel web app."
     )
     assert env["detail"] == {
@@ -1220,7 +1221,8 @@ def test_the_timeframe_floor_refusal_is_the_floor_wall_with_structured_facts():
     )
     assert str(old) == (
         "Paper and live on this plan run at 1 hour or slower; this strategy is 15min. "
-        "Change `target_timeframe` to 1h to deploy it; the backtest stays as it is."
+        "A version with `target_timeframe` 1h runs on paper and live here. It trades a different clock, so "
+        "this 15min backtest does not describe it; its own backtest does."
     )
     # Control: any other coded 422 keeps the generic coded advice.
     other = translate_http_error(422, _coded_422("WINDOW_EMPTY", "empty")).to_envelope()
@@ -1316,7 +1318,10 @@ _NON_RESEARCH_403 = [
 
 #: sha256 of every envelope above on both server kinds, computed by the code
 #: BEFORE RI-237 (the same on 3.13 and 3.11): the research arm moves none.
-_NON_RESEARCH_403_DIGEST = "5f66f5a18cae2fcdbbd4305faa143a8333039010ef2746532b6a37504aae30e4"
+#: Moved once since, on purpose: J9's not_provisioned suggestion (Q-10540, QD-103: "Direct the user to finish
+#: onboarding at ..." -> "The account is not set up yet: onboarding at ... sets it up, ..."). With that sentence
+#: mapped back in both envelopes that carry it, the envelopes hash to the old pin 5f66f5a18cae... exactly (TAIL).
+_NON_RESEARCH_403_DIGEST = "d45d0519d8bf833566323df0cdf8945de041c79b4f6b30af125bbbf107651104"
 
 
 def _envelopes_403(monkeypatch, bodies: list[str]) -> list[dict]:

@@ -211,6 +211,9 @@ def _run_corpus(engine: str) -> dict:
                     lock=lock,
                     expansions=fixture.get("uses"),
                     consumer_id=fixture.get("consumer_id"),
+                    # As libs' validator_parity_test passes it (S00 §2): the
+                    # fixture's org has these builder dexes active.
+                    active_builder_dexes=tuple(fixture.get("active_builder_dexes", ())),
                 )
             ),
         }

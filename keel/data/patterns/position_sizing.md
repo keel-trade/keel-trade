@@ -34,13 +34,15 @@ Requires slots: `return_vol` (from ReturnVolatility) and the stored combined
 forecast (`Store("forecast_combined")` after the combiner). Use when: multiple
 signals, want diversification benefit, a portfolio volatility target.
 
-## Path C: EqualWeightAllocator (for rank-and-select strategies)
+## Path C: EqualWeightSizer (for rank-and-select strategies)
 
 Best for: Rank-and-select strategies where all selected assets get
-equal allocation.
+equal allocation: k selected coins hold 1/k each, 1x gross.
+`EqualWeightAllocator` divides by every column of its input, so on a
+selection mask ten picks of fifty hold 0.2x.
 
 ```text
-TopNAssetSelector mask → EqualWeightAllocator → WeightCadence(duration="7d") → FillNaN(fill_value=0.0) → WeightSeries
+TopNAssetSelector mask → EqualWeightSizer(target_leverage=1.0) → WeightCadence(duration="7d") → FillNaN(fill_value=0.0) → WeightSeries
 ```
 
 ## Path D: EqualWeightAllocator (for factor tilts)
@@ -136,7 +138,7 @@ names.
 | Combined forecasts (vol-targeted) | ForecastCombiner → FDM → ForecastCapper → VolTargetWeightConverter chain | Full vol-targeted sizing                     |
 | BinarySignal (entry/exit)         | EqualWeightSizer                                                         | Default for TradeManager-based strategies    |
 | BinarySignal (mixed-vol)          | VolWeightSizer                                                           | Equal risk contribution across positions     |
-| Selections (rank-and-select)      | EqualWeightAllocator → WeightCadence → FillNaN                           | Equal allocation to selected assets          |
+| Selections (rank-and-select)      | EqualWeightSizer → WeightCadence → FillNaN                               | Equal allocation to selected assets          |
 | TopN + conviction weighting       | ApplyMask(signal, TopN mask) → ForecastWeightNormalizer                  | Weight selected assets by signal strength    |
 | Raw signal (factor tilt)          | EqualWeightAllocator                                                     | Equal allocation to all assets               |
 | Hold / index basket (no signal)   | ConstantForecast → ForecastWeightNormalizer                              | Constant conviction, the normalizer sizes it |
@@ -145,7 +147,7 @@ names.
 
 - Sizing a continuous forecast with an equal-weight sizer discards its
   conviction (the validator warns, `FORECAST_MAGNITUDE_DISCARDED`);
-  EqualWeightAllocator IS correct for TopN/filter scenarios where selection is
+  EqualWeightSizer IS correct for TopN/filter scenarios where selection is
   the signal.
 - Pair and basket legs merged by WeightConcatenator: each leg ends in its own
   sizer, and the book's gross leverage is the sum of the leg targets.

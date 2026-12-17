@@ -368,9 +368,114 @@ process.stdout.write(JSON.stringify(results));
     )
     first, segments, second = json.loads(result.stdout)
     assert "Main perps profit: 0 USDC · complete" in first["text"]
-    assert "Main perps return: Unavailable · unavailable" in first["text"]
+    # Card audit F9 (Q-9795): a value nobody measured is one line, never an "Unavailable · unavailable" tile.
+    assert "Main perps return: not yet measured" in first["text"]
+    assert "Unavailable" not in first["text"]
     assert "Account NAV return: 10% · valuation_linked" in first["text"]
     assert first["paths"][0].count("M") == 2 and "L" not in first["paths"][0]
     assert segments["paths"][0].count("M") == 2 and "L" not in segments["paths"][0]
     assert "10%" not in second["text"] and second["paths"] == []
     assert "No measured history" in second["text"]
+
+
+# ── Q-9507: a practice read never negotiates; Q-9509: finite errors agree ────
+#
+# Proof it can fail (seeded 2026-12-10, each reversed): disabling the client's
+# ``performance.practice_read`` early return reds exactly
+# ``test_a_practice_read_after_selection_sends_no_header`` (the legacy body is
+# refused as incompatible) and ``test_a_practice_read_retries_like_any_read``
+# (a versioned read does not retry); restoring ``error.retryable = False`` in
+# place of ``performance.finite(error)`` reds exactly
+# ``test_a_server_stated_retryable_refusal_keeps_its_verdict`` and the
+# ``generic`` arm of ``test_a_generic_failure_is_not_retryable_and_never_says_try_again``
+# ("Try again in a few seconds" beside ``retryable: false``). 34 others green.
+
+SUMMARY = "/v1/deployments/portfolio/summary"
+
+
+@respx.mock
+def test_a_practice_read_after_selection_sends_no_header():
+    """MCP.md journey 4: the real read selects the contract, then the paper
+    read is sent without the header and keel-api's ordinary body is returned
+    as is. The real read is the control: it still negotiates."""
+    real = respx.get(BASE + SUMMARY, params={"capital_class": "real"}).mock(
+        side_effect=[httpx.Response(409, json=WITNESS), httpx.Response(200, json=report())]
+    )
+    practice = respx.get(BASE + SUMMARY, params={"capital_class": "practice"}).respond(
+        200, json={"capital_class": "practice", "deployments": [{"deployment_id": "d"}]}
+    )
+    with client() as c:
+        assert c.get(SUMMARY, capital_class="real")["contract_version"] == p.CONTRACT
+        paper = c.get(SUMMARY, headers={p.HEADER: p.CONTRACT}, capital_class="practice")
+    assert paper == {"capital_class": "practice", "deployments": [{"deployment_id": "d"}]}
+    assert p.selected(BASE)
+    assert [call.request.headers.get(p.HEADER) for call in real.calls] == [None, p.CONTRACT]
+    # Not even a caller-supplied header rides a practice read.
+    assert [p.HEADER in call.request.headers for call in practice.calls] == [False]
+
+
+@respx.mock
+def test_a_practice_read_retries_like_any_read():
+    """No negotiation means the client's ordinary 5xx retries apply."""
+    from unittest.mock import patch
+
+    practice = respx.get(BASE + SUMMARY).mock(
+        side_effect=[httpx.Response(503, json={}), httpx.Response(200, json={"deployments": []})]
+    )
+    p.select(BASE)
+    with client() as c, patch("keel.client.time.sleep"):
+        assert c.get(SUMMARY, capital_class="practice") == {"deployments": []}
+    assert len(practice.calls) == 2
+
+
+@respx.mock
+def test_a_server_stated_retryable_refusal_keeps_its_verdict():
+    body = {
+        "detail": "Keel could not load these results just now.",
+        "code": "performance_sources_unavailable",
+        "retryable": True,
+        "next": "Try again in a minute.",
+        "supported_contract_version": p.CONTRACT,
+    }
+    respx.get(BASE + PATH).mock(
+        side_effect=[httpx.Response(409, json=WITNESS), httpx.Response(503, json=body)]
+    )
+    with client() as c, pytest.raises(KeelError) as error:
+        c.get(PATH)
+    assert error.value.error_code == "performance_sources_unavailable"
+    assert error.value.retryable is True
+    assert str(error.value) == "Keel could not load these results just now."
+    assert error.value.suggestion == "Try again in a minute."
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {
+            "detail": "These results are too large to load at once.",
+            "code": "performance_response_unavailable",
+            "retryable": False,
+            "next": "Choose a shorter range, or open them in the Keel app.",
+        },
+    ],
+    ids=["generic", "stated"],
+)
+@respx.mock
+def test_a_generic_failure_is_not_retryable_and_never_says_try_again(body):
+    """MCP.md issue 3: "Try again in a few seconds" beside ``retryable: false``."""
+    respx.get(BASE + PATH).mock(
+        side_effect=[httpx.Response(409, json=WITNESS), httpx.Response(503, json=body)]
+    )
+    with client() as c, pytest.raises(KeelError) as error:
+        c.get(PATH)
+    assert error.value.retryable is False
+    assert "try again" not in (error.value.suggestion or "").lower()
+    assert error.value.suggestion == (body.get("next") or p.NOT_RETRYABLE_NEXT)
+
+
+def test_an_incompatible_response_says_so_plainly():
+    error = p.unavailable()
+    assert error.retryable is False
+    assert "retry" not in str(error).lower() and "server response" not in str(error)
+    assert error.suggestion == p.NOT_RETRYABLE_NEXT

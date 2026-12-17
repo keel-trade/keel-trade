@@ -6,10 +6,74 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.11.0] — 2026-11-21 (unreleased)
+## [0.12.0] — 2026-12-17
 
-Release candidate; unreleased until the founder creates the SDK release tag.
-The release commit dates this heading and drops "(unreleased)" from it.
+Markets beyond crypto, for accounts Keel has turned them on for. A top_volume
+Universe can declare `asset_classes` and rank stocks, indices, commodities or
+FX markets on Hyperliquid's xyz dex, alone or mixed with crypto; with no
+`asset_classes` it is crypto, as before. Name single markets with their prefix,
+`xyz:NVDA`. Where these markets are not turned on, Keel refuses a class other
+than crypto with `BUILDER_DEX_NOT_AVAILABLE`.
+
+- `keel universe set --asset-classes`, `keel universe instruments
+--asset-classes`, and `keel universe classes`, which lists the classes with
+  their live market counts.
+- `keel_strategy_compose` previews a class universe in its dry run with the
+  number of markets each class got, and takes `refresh_universe=true` to resolve
+  a saved strategy's universe again when you ask for it.
+- `keel.data.claims` reads the bundled market claims (`market_claims.json`).
+- Strategies that use `asset_classes` need this version to edit locally: an
+  older keel-trade cannot read them, and Keel refuses an older version's save
+  that would drop them (`CLIENT_UPGRADE_REQUIRED`).
+
+- `--format json` on `keel backtest run`, `watch`, `summarize` and `compare`,
+  and on `keel research run`, `get` and `list`, now prints compact JSON on one
+  line for every account: the fields only a chat host's card draws (equity-curve
+  points, the card's tiles, its render block) are left out and named in
+  `left_out`. Add `--full` for the whole answer, indented, as before. Scripts
+  that read one of those fields pass `--full`. `keel --help` and
+  `docs/cli-reference.md` say so.
+- `keel --help` lists every command before you sign in, `keel find`, `keel get`,
+  `keel markets`, `keel overview` and `keel record` included.
+- An omitted boolean option is sent as not given: `keel share create str_…
+--permission fork` no longer refuses with "contradicts include_source=False".
+- A token refresh keeps the org a claim of your anonymous work switched to, so
+  the CLI no longer goes back to the pre-claim org within the hour.
+- `keel project init` names only commands and options that exist, counts the
+  bundled skills from the list, and its `## Keel` section is what
+  `keel://context/project` reads.
+- A strategy checked out with `--dir` is found by `keel strategy status`,
+  `push`, `pull`, `discard` and the workspace list.
+- Under `--format json`, a usage error (an unknown option, a missing argument,
+  an unknown command) answers in the same JSON refusal shape as every other
+  refusal, code `usage_error`, exit 2.
+- `keel auth`, `universe`, `context`, `arm`, `project` and `skills` print each
+  command with its arguments and options in their help, as the other groups do.
+- A share link uses the share page Keel serves for it when the answer names one.
+- `keel status` on the CLI reads `capabilities` and the live flags from the
+  CLI's own commands.
+
+- The CLI and a local `keel mcp serve` (the MCPB bundle included) now follow
+  whether stocks, indices, commodities and FX are on for your account, as the
+  hosted server does: `keel_strategy_compose`'s description, `keel help` and the
+  server's instructions say they are supported once Keel has turned them on for
+  you, instead of "coming soon". The check reads your account once and is
+  cached for five minutes; with no login, or when it cannot be read, the text
+  is unchanged.
+- `keel_live_monitor`'s portfolio view (and `keel live monitor` with no
+  arguments) no longer fails when its paper section cannot be read: the live
+  totals are returned, and the paper section says "Paper data is unavailable
+  right now."
+- Paper (practice) portfolio reads are sent and read as ordinary reads, so they
+  keep working once Keel reports live results in its newer format. An older
+  version fails those reads after its first live read in that format.
+- A failed read of live results says whether trying again can help: a refusal
+  Keel marks as temporary keeps "Try again in a minute."; any other is marked
+  not retryable and no longer says "Try again in a few seconds".
+- `keel_strategy_compose`'s dry run refuses a universe its save would refuse for
+  being past 200 markets (`UNIVERSE_TOO_LARGE`), instead of calling it valid.
+
+## [0.11.0] — 2026-11-22
 
 Research. A study measures a strategy or signal you already have: what costs
 and delay do to it, how much of it could be chance, how well a signal ranks

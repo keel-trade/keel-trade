@@ -1,0 +1,424 @@
+{
+  "study": {
+    "study_id": "stu_01aaaaaaaaaaaaaaaaaaaaaaaa",
+    "version": 1,
+    "revision": 1,
+    "title": "Settings map of Momentum long-short",
+    "kind_label": {
+      "key": "map",
+      "name": "Map a strategy's settings",
+      "short": "Settings map"
+    },
+    "state": "completed",
+    "linked_to": [],
+    "linked_to_total": 0,
+    "evidence_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "presentation_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "run_set_id": "rus_01aaaaaaaaaaaaaaaaaaaaaaaa",
+    "set_aside": false,
+    "archived": false,
+    "can_delete": false
+  },
+  "pagination": {
+    "has_more": false
+  },
+  "facts": {
+    "rows_total": 9,
+    "axes": [
+      {
+        "name": "result",
+        "kind": "run",
+        "role": "entity",
+        "values": 1,
+        "label": "Result",
+        "one": "result",
+        "many": "results"
+      },
+      {
+        "name": "lookback",
+        "kind": "param",
+        "role": "ordered",
+        "values": 9,
+        "address": "step[2].period",
+        "label": "lookback",
+        "one": "lookback value",
+        "many": "lookback values"
+      }
+    ],
+    "measures": [
+      {
+        "name": "sharpe",
+        "label": "Sharpe",
+        "unit": "ratio",
+        "precision": "exact",
+        "signed": true,
+        "sign": "signed",
+        "interval": false
+      },
+      {
+        "name": "cagr",
+        "label": "CAGR",
+        "unit": "fraction",
+        "precision": "exact",
+        "signed": true,
+        "sign": "signed",
+        "interval": false
+      },
+      {
+        "name": "max_drawdown",
+        "label": "Max drawdown",
+        "unit": "fraction",
+        "precision": "exact",
+        "signed": false,
+        "sign": "nonpositive",
+        "interval": false
+      },
+      {
+        "name": "total_return",
+        "label": "Total return",
+        "unit": "fraction",
+        "precision": "exact",
+        "signed": true,
+        "sign": "signed",
+        "interval": false
+      },
+      {
+        "name": "turnover",
+        "label": "Turnover a day",
+        "unit": "fraction",
+        "precision": "exact",
+        "signed": false,
+        "sign": "nonnegative",
+        "interval": false
+      }
+    ],
+    "cells": {
+      "computed": 9
+    },
+    "ranges": {
+      "sharpe": {
+        "low": {
+          "value": 0.08572623311857644,
+          "at": {
+            "result": "Momentum long-short",
+            "lookback": 60
+          },
+          "words": "0.086"
+        },
+        "high": {
+          "value": 1.0193906560686465,
+          "at": {
+            "result": "Momentum long-short",
+            "lookback": 10
+          },
+          "words": "1.02"
+        },
+        "below_zero": 0
+      },
+      "cagr": {
+        "low": {
+          "value": -0.005575813776540595,
+          "at": {
+            "result": "Momentum long-short",
+            "lookback": 60
+          },
+          "words": "−0.56%"
+        },
+        "high": {
+          "value": 0.24017633692193607,
+          "at": {
+            "result": "Momentum long-short",
+            "lookback": 20
+          },
+          "words": "24.0%"
+        },
+        "below_zero": 1
+      },
+      "max_drawdown": {
+        "low": {
+          "value": -0.39601868666255835,
+          "at": {
+            "result": "Momentum long-short",
+            "lookback": 60
+          },
+          "words": "−39.6%"
+        },
+        "high": {
+          "value": -0.15933877693836762,
+          "at": {
+            "result": "Momentum long-short",
+            "lookback": 15
+          },
+          "words": "−15.9%"
+        },
+        "below_zero": 9
+      },
+      "total_return": {
+        "low": {
+          "value": -0.01959750559079132,
+          "at": {
+            "result": "Momentum long-short",
+            "lookback": 60
+          },
+          "words": "−2.0%"
+        },
+        "high": {
+          "value": 1.1424256917851343,
+          "at": {
+            "result": "Momentum long-short",
+            "lookback": 20
+          },
+          "words": "114.2%"
+        },
+        "below_zero": 1
+      },
+      "turnover": {
+        "low": {
+          "value": 0.08668730650154799,
+          "at": {
+            "result": "Momentum long-short",
+            "lookback": 90
+          },
+          "words": "8.7%"
+        },
+        "high": {
+          "value": 0.26238390092879255,
+          "at": {
+            "result": "Momentum long-short",
+            "lookback": 5
+          },
+          "words": "26.2%"
+        }
+      }
+    },
+    "yours": {
+      "lookback": 20
+    },
+    "size_words": {
+      "words": "9 × 1",
+      "long": "9 lookback values × 1 results"
+    },
+    "around_yours": [
+      {
+        "measure": "sharpe",
+        "neighbours": 2,
+        "mean": 0.9410045448083453,
+        "yours": 0.980605401995415,
+        "words": "The 2 around average 0.94, against 0.98 for yours."
+      },
+      {
+        "measure": "cagr",
+        "neighbours": 2,
+        "mean": 0.21305197462310577,
+        "yours": 0.24017633692193607,
+        "words": "The 2 around average 21.3%, against 24.0% for yours."
+      },
+      {
+        "measure": "max_drawdown",
+        "neighbours": 2,
+        "mean": -0.16372870978551296,
+        "yours": -0.2191781252275704,
+        "words": "The 2 around average −16.4%, against −21.9% for yours."
+      },
+      {
+        "measure": "total_return",
+        "neighbours": 2,
+        "mean": 0.9829463415364563,
+        "yours": 1.1424256917851343,
+        "words": "The 2 around average 98.3%, against 114.2% for yours."
+      },
+      {
+        "measure": "turnover",
+        "neighbours": 2,
+        "mean": 0.1379643962848297,
+        "yours": 0.13506191950464397,
+        "words": "The 2 around average 13.8%, against 13.5% for yours."
+      }
+    ]
+  },
+  "links": {
+    "app": "https://app.example.test/research/stu_01aaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "data": [
+    {
+      "result": "Momentum long-short",
+      "lookback": 5,
+      "status": "computed",
+      "cell": "lookback 5",
+      "sharpe": 0.23301969754554885,
+      "cagr": 0.027626689565037887,
+      "max_drawdown": -0.3563966233424414,
+      "total_return": 0.10127044930907059,
+      "days": 1292,
+      "turnover": 0.26238390092879255,
+      "words": {
+        "sharpe": "0.23",
+        "cagr": "2.8%",
+        "max_drawdown": "−35.6%",
+        "total_return": "10.1%",
+        "turnover": "26.2%"
+      },
+      "reference": "stu_01aaaaaaaaaaaaaaaaaaaaaaaa@1/out:map/cell:{lookback=5}"
+    },
+    {
+      "result": "Momentum long-short",
+      "lookback": 10,
+      "status": "computed",
+      "cell": "lookback 10",
+      "sharpe": 1.0193906560686465,
+      "cagr": 0.23989251928873245,
+      "max_drawdown": -0.21982165681164378,
+      "total_return": 1.1406906691860663,
+      "days": 1292,
+      "turnover": 0.18537151702786378,
+      "words": {
+        "sharpe": "1.02",
+        "cagr": "24.0%",
+        "max_drawdown": "−22.0%",
+        "total_return": "114.1%",
+        "turnover": "18.5%"
+      },
+      "reference": "stu_01aaaaaaaaaaaaaaaaaaaaaaaa@1/out:map/cell:{lookback=10}"
+    },
+    {
+      "result": "Momentum long-short",
+      "lookback": 15,
+      "status": "computed",
+      "cell": "lookback 15",
+      "sharpe": 0.9705228093939869,
+      "cagr": 0.2304381398957147,
+      "max_drawdown": -0.15933877693836762,
+      "total_return": 1.0834686173329526,
+      "days": 1292,
+      "turnover": 0.15518575851393188,
+      "words": {
+        "sharpe": "0.97",
+        "cagr": "23.0%",
+        "max_drawdown": "−15.9%",
+        "total_return": "108.3%",
+        "turnover": "15.5%"
+      },
+      "reference": "stu_01aaaaaaaaaaaaaaaaaaaaaaaa@1/out:map/cell:{lookback=15}"
+    },
+    {
+      "result": "Momentum long-short",
+      "lookback": 20,
+      "status": "computed",
+      "cell": "lookback 20",
+      "sharpe": 0.980605401995415,
+      "cagr": 0.24017633692193607,
+      "max_drawdown": -0.2191781252275704,
+      "total_return": 1.1424256917851343,
+      "days": 1292,
+      "turnover": 0.13506191950464397,
+      "words": {
+        "sharpe": "0.98",
+        "cagr": "24.0%",
+        "max_drawdown": "−21.9%",
+        "total_return": "114.2%",
+        "turnover": "13.5%"
+      },
+      "reference": "stu_01aaaaaaaaaaaaaaaaaaaaaaaa@1/out:map/cell:{lookback=20}"
+    },
+    {
+      "result": "Momentum long-short",
+      "lookback": 25,
+      "status": "computed",
+      "cell": "lookback 25",
+      "sharpe": 0.9114862802227037,
+      "cagr": 0.19566580935049682,
+      "max_drawdown": -0.1681186426326583,
+      "total_return": 0.88242406573996,
+      "days": 1292,
+      "turnover": 0.12074303405572756,
+      "words": {
+        "sharpe": "0.91",
+        "cagr": "19.6%",
+        "max_drawdown": "−16.8%",
+        "total_return": "88.2%",
+        "turnover": "12.1%"
+      },
+      "reference": "stu_01aaaaaaaaaaaaaaaaaaaaaaaa@1/out:map/cell:{lookback=25}"
+    },
+    {
+      "result": "Momentum long-short",
+      "lookback": 30,
+      "status": "computed",
+      "cell": "lookback 30",
+      "sharpe": 0.36922469863897683,
+      "cagr": 0.058465678026034196,
+      "max_drawdown": -0.2954593576546025,
+      "total_return": 0.22278201034899037,
+      "days": 1292,
+      "turnover": 0.12461300309597523,
+      "words": {
+        "sharpe": "0.37",
+        "cagr": "5.8%",
+        "max_drawdown": "−29.5%",
+        "total_return": "22.3%",
+        "turnover": "12.5%"
+      },
+      "reference": "stu_01aaaaaaaaaaaaaaaaaaaaaaaa@1/out:map/cell:{lookback=30}"
+    },
+    {
+      "result": "Momentum long-short",
+      "lookback": 40,
+      "status": "computed",
+      "cell": "lookback 40",
+      "sharpe": 0.5414933189701291,
+      "cagr": 0.10205948339203519,
+      "max_drawdown": -0.2817469469727538,
+      "total_return": 0.41056877127404756,
+      "days": 1292,
+      "turnover": 0.09636222910216719,
+      "words": {
+        "sharpe": "0.54",
+        "cagr": "10.2%",
+        "max_drawdown": "−28.2%",
+        "total_return": "41.1%",
+        "turnover": "9.6%"
+      },
+      "reference": "stu_01aaaaaaaaaaaaaaaaaaaaaaaa@1/out:map/cell:{lookback=40}"
+    },
+    {
+      "result": "Momentum long-short",
+      "lookback": 60,
+      "status": "computed",
+      "cell": "lookback 60",
+      "sharpe": 0.08572623311857644,
+      "cagr": -0.005575813776540595,
+      "max_drawdown": -0.39601868666255835,
+      "total_return": -0.01959750559079132,
+      "days": 1292,
+      "turnover": 0.09094427244582043,
+      "words": {
+        "sharpe": "0.086",
+        "cagr": "−0.56%",
+        "max_drawdown": "−39.6%",
+        "total_return": "−2.0%",
+        "turnover": "9.1%"
+      },
+      "reference": "stu_01aaaaaaaaaaaaaaaaaaaaaaaa@1/out:map/cell:{lookback=60}"
+    },
+    {
+      "result": "Momentum long-short",
+      "lookback": 90,
+      "status": "computed",
+      "cell": "lookback 90",
+      "sharpe": 0.2287240427971086,
+      "cagr": 0.02600055012480662,
+      "max_drawdown": -0.254675715236121,
+      "total_return": 0.09511424282637115,
+      "days": 1292,
+      "turnover": 0.08668730650154799,
+      "words": {
+        "sharpe": "0.23",
+        "cagr": "2.6%",
+        "max_drawdown": "−25.5%",
+        "total_return": "9.5%",
+        "turnover": "8.7%"
+      },
+      "reference": "stu_01aaaaaaaaaaaaaaaaaaaaaaaa@1/out:map/cell:{lookback=90}"
+    }
+  ]
+}

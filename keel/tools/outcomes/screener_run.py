@@ -12,13 +12,22 @@ from keel.errors import BACKTEST_ALLOWANCE_CLAUSE, KeelError
 
 from . import register
 from ._base import OutcomeTool, listed_schema, present_param_schema
+from ._handoff import answer_next_call
 from ._plan_fit import (
     NARROW_PARAM,
     apply_narrow_recovery,
     narrowed_fields,
 )
 from ._screener_commands import _with_refusals, refusal_code
-from ._screener_view import SUBJECT, TERMINAL, VIEW, build_result, invalid, read_envelope
+from ._screener_view import (
+    SUBJECT,
+    TERMINAL,
+    VIEW,
+    build_result,
+    invalid,
+    read_envelope,
+    read_rows,
+)
 from .backtest_run import _poll_budget_s, _quota_envelope_fields
 
 
@@ -40,6 +49,8 @@ def _handler(args, ctx):
         invalid("Exactly one strategy_id, source or source_file is required.")
     if args.get("version") is not None and not args.get("strategy_id"):
         invalid("version requires strategy_id.")
+    if args.get("name") is not None and args.get("strategy_id"):
+        invalid("name titles an unsaved source; a saved screen is shown by its own name.")
     body = {
         wire: args[key]
         for key, wire in [("start_date", "start"), ("end_date", "end")]
@@ -113,11 +124,57 @@ def _handler(args, ctx):
             envelope = _in_flight(run, rid, args)
     except KeelError:
         envelope = _in_flight(run, rid, args)
-    result = build_result(envelope, ctx, size=args.get("present") or "receipt")
+    if args.get("name") and not args.get("strategy_id"):
+        # Q-10710 (level 1): the caller's title for an unsaved source, shown on its card and answer; nothing saves it.
+        envelope = {
+            **envelope,
+            "screener": {**(envelope.get("screener") or {}), "name": args["name"]},
+        }
+    # Level 1 (T20): the first page of rows and what is left of the meter. None while level 1 is off; a read that
+    # fails here never fails the call (the run is queued and charged once), as for the envelope above.
+    try:
+        page = read_rows(envelope, {k: v for k, v in args.items() if k != "cursor"}, ctx)
+    except KeelError:
+        page = None
+    result = build_result(envelope, ctx, size=args.get("present") or "receipt", page=page)
+    if envelope.get("completed") is None:
+        # Q-9726 (level 1): a run still queued or running when the wait ends says when to read it and with what
+        # (J06, W07: agents read a queued run too early, or guessed their waits). None while level 1 is off.
+        waited = int(time.monotonic() - started)
+        words = str(run.get("status_words") or run.get("status") or "queued").lower()
+        nxt = answer_next_call(
+            "keel_screener_view",
+            {"run_id": rid},
+            f"The run is {words}"
+            + (f" after {waited} s of waiting" if waited else "")
+            + "; this reads its values once it finishes.",
+        )
+        if nxt is not None:
+            nxt["after_s"] = IN_FLIGHT_AFTER_S
+            result.extra["next_call"] = nxt
+    elif not args.get("strategy_id"):
+        # Q-9727 (level 1): a run of unsaved source keeps nothing; the save is the next call (the reverse of L2-6's
+        # saved screen's run). The source is the one just run (named, not repeated: ``fill``).
+        source_arg = (
+            {"source_file": args["source_file"]} if args.get("source_file") else {"source": None}
+        )
+        nxt = answer_next_call(
+            "keel_strategy_compose",
+            {**source_arg, "name": args.get("name")},
+            "Saves this source as a screen: a saved screen keeps its runs and refreshes on the plan's pace, its "
+            "sort and columns are a saved view, and an edit is a new version.",
+        )
+        if nxt is not None:
+            result.extra["next_call"] = nxt
     result.extra.update(quota)
     # What the plan kept, said once (spec 02 §C4.3a): the submit's own answer.
     result.extra.update(narrowed_fields(submitted))
     return result
+
+
+#: Seconds before an in-flight screen run is worth reading again: staging's queue held runs 32 to 116 s (level 2
+#: wave 2), and the call already waited its budget.
+IN_FLIGHT_AFTER_S = 30
 
 
 def _in_flight(run, rid, args):
@@ -140,14 +197,34 @@ PROPERTIES.update(
         "start_date": {"type": "string", "format": "date", "description": "Inclusive first day."},
         "end_date": {"type": "string", "format": "date", "description": "Exclusive last day."},
         "view": VIEW,
+        # Q-10710 (level 1, published only while the caller's service lists `screens`): a one-off run's title.
+        "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "A one-off `source`'s title, not saved.",
+            "x-level1": "screens",
+        },
         "wait": {"type": "boolean", "default": True, "description": "Wait up to the poll budget."},
         "narrow_to_plan": NARROW_PARAM,
         "present": present_param_schema("`receipt`"),
     }
 )
+#: Level 1, the hosted connector (QD-85): this tool's reviewed listed copy differs by host, so its new copy
+#: is edits to the copy each host is served (`_base.listed_level1_text`), instructions to the model taken out
+#: and no fact cut; served only to a caller whose block says `hosted_definitions: "new"`.
+_LISTED_LEVEL1_EDITS = (
+    (
+        "Uses one backtest from the plan's allowance; see `keel_plan_usage`.",
+        "Uses one backtest from the plan's allowance (`keel_plan_usage`).",
+    ),
+)
+
+
 TOOL = register(
     OutcomeTool(
         name="keel_screener_run",
+        listed_level1_description=_LISTED_LEVEL1_EDITS,
         cli_path=("screener", "run"),
         toolset="backtest",
         description=DESCRIPTION,

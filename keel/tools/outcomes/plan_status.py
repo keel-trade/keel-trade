@@ -29,8 +29,12 @@ Read-only wrapper over ``GET /v1/me``. It returns:
   20 on Dec 5.`` Compute is silent (PLANS-REVIEW R7): no line until it is
   spent, then its refusal's sentence.
 
+On Claude only (QD-102, mcp-conversion D-16), one more talking point names
+Keel's plans page with a tracked link (``keel.plans_link``).
+
 **Never** another plan's limits or price, ``upgrade_options``,
-``builder_fee_bps`` or a billing/pricing URL (D-12, which D-14 keeps): an
+``builder_fee_bps`` or a billing/pricing URL (D-12, which D-14 keeps; the
+Claude plans page above is the one exception): an
 allow-list, so a future server field cannot reach a surface whose policy was
 not reviewed for it.
 
@@ -68,6 +72,7 @@ from keel.limit_copy import (
     floor_words,
     render_pieces,
 )
+from keel.plans_link import plan_read_line
 
 from . import register
 from ._base import OutcomeResult, OutcomeTool, ToolContext
@@ -308,9 +313,10 @@ def _screens_block(me: dict) -> dict[str, Any] | None:
 def _research_block(me: dict) -> dict[str, Any] | None:
     """``{templates_included, map_max_settings, templates_more?, repick?}`` from the served
     ``plan_status.research`` (spec 02 §C4.1, §L3; absent while Research is off). The studies meter rides ``quota``
-    like every meter. The other plans' templates (``templates_more``, the re-pick rows) are the full profile's
-    only: the listed profile shows no other plans' features (MC D-12, Q-2080; spec 02 §C3.2), while a limit the
-    person reaches still names the plans in its own words (MC D-14)."""
+    like every meter. The study types and the re-pick step other plans include (``templates_more``, ``repick``) are
+    served on both profiles (research spec 14 §3.7, SC-6; Q-8791): the plan-usage read is the person asking, where
+    plans are named by name (R6, D-14, D-422). Until Q-8791 the listed profile left them out (MC D-12, Q-2080), so
+    the one read that states the account's study types did not say which plans include the others."""
     served = _plan_status(me).get("research")
     if not isinstance(served, dict):
         return None
@@ -324,18 +330,15 @@ def _research_block(me: dict) -> dict[str, Any] | None:
             "limit": size.get("limit"),
             **({"more_plans": size["more_plans"]} if size.get("more_plans") else {}),
         }
-    from . import _toolsets
-
-    if not _toolsets.is_listed_profile():
-        more = []
-        for entry in served.get("templates_more") or ():
-            if isinstance(entry, dict) and isinstance(entry.get("template"), str):
-                more.append({"template": entry["template"], "more_plans": more_plan_names(entry)})
-        if more:
-            out["templates_more"] = more
-        repick = served.get("repick")
-        if isinstance(repick, dict) and repick.get("included") is False:
-            out["repick"] = {"included": False, "more_plans": more_plan_names(repick)}
+    more = []
+    for entry in served.get("templates_more") or ():
+        if isinstance(entry, dict) and isinstance(entry.get("template"), str):
+            more.append({"template": entry["template"], "more_plans": more_plan_names(entry)})
+    if more:
+        out["templates_more"] = more
+    repick = served.get("repick")
+    if isinstance(repick, dict) and repick.get("included") is False:
+        out["repick"] = {"included": False, "more_plans": more_plan_names(repick)}
     return out or None
 
 
@@ -433,7 +436,13 @@ def _metered_line(block: dict[str, Any], plan: str | None = None) -> str | None:
             resets_at=when,
             first_week=bonus if LIMIT_ROWS[unit].first_week is not None else None,
         )
-        return pieces.head if bonus is not None else fold_first_week(pieces.head, block)
+        if bonus is None:
+            return fold_first_week(pieces.head, block)
+        # Q-10612: the date the first-week part ends, which the row's "resets to 20 on Jan 16" does not name.
+        from ._status_view import first_week_end_sentence
+
+        end = first_week_end_sentence(block)
+        return f"{pieces.head} {end}" if end else pieces.head
     clause = render_first_week_clause(block)
     extras = f" {clause}" if clause else ""
     return f"{_label(unit)}: {quota_amount(unit, remaining)} of {quota_amount(unit, limit)} left{extras}."
@@ -450,16 +459,37 @@ def _cap_line(block: dict[str, Any], plan: str | None) -> str | None:
     return None
 
 
-def _opening(plan: str | None, names: list[str]) -> str:
+def _opening(plan: str | None, names: list[str], *, top: bool = False) -> str:
     """``Plan: Free. Trader, Quant and Pro include more; plans are changed in the Keel web app.`` — the names are
-    every plan the server says includes more of any limit listed here, in ladder order; none (the top plan) →
-    ``Plan: Pro.``"""
+    every plan the server says includes more of any limit listed here, in ladder order. ``top`` (the server's own
+    blocks say no plan includes more, :func:`_top_plan`) → ``Plan: Pro, the top plan; no plan includes more.``
+    (Q-10611); no names and nothing served about other plans → ``Plan: Pro.``, no claim either way."""
     head = f"Plan: {plan or 'unknown'}."
+    if top and not names and plan:
+        return f"Plan: {plan}, the top plan; no plan includes more."
     if not names:
         return head
     verb = "includes" if len(names) == 1 else "include"
     where = WEB_APP_SENTENCE[:1].lower() + WEB_APP_SENTENCE[1:]
     return f"{head} {join_plan_names(names)} {verb} more; {where}"
+
+
+def _top_plan(me: dict) -> bool:
+    """The server says, in data, that no plan includes more of any quota it sent: every served ``higher_plans`` (or
+    projected ``more_plans``) list is empty, and at least one was sent. An older server that sends neither key is
+    never read as the top plan (Q-10611)."""
+    served = _plan_status(me).get("quotas")
+    said = False
+    for block in served if isinstance(served, list) else ():
+        if not isinstance(block, dict):
+            continue
+        for key in ("higher_plans", "more_plans"):
+            value = block.get(key)
+            if isinstance(value, list):
+                if value:
+                    return False
+                said = True
+    return said
 
 
 def _ladder_order(found: list[list[str]], me: dict) -> list[str]:
@@ -587,10 +617,17 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             lines.feature(REPICK_UNIT, repick.get("more_plans") or [])
     # The same validator and plan-copy scan as every wall: no price, no destination, no pitch, no expiry urgency.
     # A fact proposes no action, so there is no do-nothing line to require.
+    top = not names and _top_plan(me)
     talking_points = validate_talking_points(
-        [assert_plan_copy(p) for p in [_opening(plan_name, names), *lines.points]],
+        [assert_plan_copy(p) for p in [_opening(plan_name, names, top=top), *lines.points]],
         require_do_nothing=False,
     )
+    # QD-102 step 2: on Claude only, the last point names Keel's plans page (its own copy check,
+    # `keel.plans_link.assert_link_copy`). Every other client: the points above, unchanged. The top plan reads
+    # none: no plan includes more, and a plans link there read as an offer of more (Q-10611, L4-11p).
+    link = None if top else plan_read_line("keel_plan_usage")
+    if link is not None:
+        talking_points.append(link)
 
     body: dict[str, Any] = {
         "plan": plan,
@@ -658,7 +695,7 @@ PLAN_STATUS = register(
         listed_paper_description=PLAN_USAGE_LISTED_PAPER_DESCRIPTION,
         input_schema={"type": "object", "properties": {}, "required": []},
         annotations={
-            "title": "Get Plan Usage",
+            "title": "Check Plan Limits",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,

@@ -16,7 +16,7 @@ than where the product decided they should.
 
 **Scope.** Only the four kinds `app_url_for` knows how to build: a strategy, a
 backtest, a live deployment, a share page. Routes with no canonical builder
-(`/accounts/{id}`, `/audit`, `/deploy/{id}`, the bare `/strategies` list) are
+(`/accounts`, `/deploy/{id}`, the bare `/strategies` list) are
 composed in place and are NOT flagged — a guard that fires on things its fix
 cannot express is a guard people switch off.
 
