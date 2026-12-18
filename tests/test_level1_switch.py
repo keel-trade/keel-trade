@@ -829,7 +829,7 @@ def test_the_hosted_build_registers_the_listed_level1_tools_and_builds_reviewed_
 
 
 def test_the_local_only_marker(world, local, monkeypatch):
-    # The fake local-only tool, beside the registry's own (lane S2's keel_shares_list); the hostable one is not.
+    # The fake local-only tool, beside the registry's own (keel_series, keel_shares_end); the hostable one is not.
     real = {name for name in OUTCOMES if name in _toolsets._LEVEL1_DECLARED}
     assert _l1_local.local_only_tools() - real == {LOCAL}
     assert OVERVIEW not in _l1_local.local_only_tools()

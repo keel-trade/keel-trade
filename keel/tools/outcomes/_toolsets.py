@@ -1005,7 +1005,15 @@ def forget_level1_declaration(name: str) -> None:
 #: A level 1 tool that is not here is never on hosted: the default denies.
 #: QD-85 (handoffs/R3-F.md): the one append-only write and the one read.
 #: Capabilities ``records`` and ``find``; rate tiers mutation and read.
-LISTED_LEVEL1_TOOLS: frozenset[str] = frozenset({"keel_find", "keel_record"})
+#: Q-11050 (option B, 2026-12-17): ``keel_backtest_cancel`` (no capability;
+#: mutation, gate ``backtest.cancel``) and ``keel_shares_list`` (``shares``;
+#: read, ``sharing.read``), added 2026-12-14, no money. Their room came from
+#: shorter new-definition copy elsewhere, no fact cut (``handoffs/HOSTED3.md``).
+#: ``keel_shares_end`` stays local only: its ``sharing.revoke`` is out of the
+#: connector set by rule (S-7).
+LISTED_LEVEL1_TOOLS: frozenset[str] = frozenset(
+    {"keel_find", "keel_record", "keel_backtest_cancel", "keel_shares_list"}
+)
 
 
 def listed_level1_tools() -> frozenset[str]:

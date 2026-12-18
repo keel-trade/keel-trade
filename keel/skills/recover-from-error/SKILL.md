@@ -23,6 +23,22 @@ references:
   - step: 4
     topic: universe_selection
     why: "Universe selectors and resolved semantics behind EMPTY_UNIVERSE / unknown-symbol errors"
+level1:
+  description: >
+    Get past a Keel refusal or a run of failures, and keep the person's
+    standing rules where Keel keeps them: each refusal's code and fix, the
+    connection and account checks, preferences recorded. Use when a call keeps
+    failing, someone pastes an error or asks "what's wrong?", or says
+    "remember how I work", "always ...", "never ..." or "what do you have
+    written about me?". Not for a single refusal whose answer already names its
+    fix.
+  references:
+    - step: 0
+      topic: "rule:<CODE>"
+      why: "the lesson behind a validation issue code"
+    - step: 0
+      topic: mistakes
+      why: "structural mistakes that validate but do not work"
 ---
 
 # Method
@@ -143,4 +159,36 @@ into a report.
 1. "This keeps failing — same error every time."
 2. "I can't get past this 422 on strategy compose, here's the trace ..."
 3. "Why does every backtest call return 401?"
+   <!-- /level1 -->
+   <!-- level1: on -->
+
+## Gotchas
+
+- **A refusal carries its fix.** An error answer has a `code`, a message and a
+  `suggestion` or `detail.allowed` (the values accepted), and often the next
+  call filled in. A validation code's lesson is `keel_help(topic="rule:<CODE>")`.
+- **The same call again** is the next step only where the answer says so: a
+  `rate_limited` answer says when. A plan limit gives the person's numbers and
+  the reset, and a retry meets the same limit.
+- **Failures with different codes in a row.** `keel_connection_check` says
+  whether the connection, the key and the account answer; `keel_account_status`
+  gives the plan, quota and capabilities.
+- **What Keel keeps for the person.** A standing rule Keel has a name for
+  (costs, cash, period, universe, measures, bars, report: the `preferences`
+  topic) is saved with `keel_record(kind="preference", prefers={...})`, and
+  later runs apply it. A rule with none (buy and hold beside every result, a
+  count of versions, a leverage limit) is kept where it outlasts this
+  conversation: a `stated_fact` about the strategy once there is one, and until
+  then the agent's own memory or notes. Say where each rule lives and who can
+  read it (the answer's `records_line` for Keel's).
+- **Something Keel has no home for**: say what was not saved and where it lives
+  instead.
+- **A Keel defect** goes to Keel with `keel_feedback`, with the codes and the
+  calls that met it.
+
+## Output
+
+What failed, the code, what it means, and the call that moves on; for kept
+rules, each with where it lives.
+
 <!-- /level1 -->

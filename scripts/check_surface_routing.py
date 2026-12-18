@@ -2358,6 +2358,33 @@ def verified_errors(data: dict) -> list[str]:
     return errors
 
 
+def _connector_key_section(key: dict) -> list[str]:
+    """The setup page's section for the hosted connector with no browser (agent-first-reach spec 03 §7).
+
+    Every sentence, the request and the anchor are ``other_ways.connector_key``'s ``setup_*`` in the source, so
+    the app's API keys page and this page cannot say different things. The heading carries the anchor the
+    directory listing's Claude API text links (``setup_url``)."""
+    lines = [
+        f"## {key['setup_title']} [#{key['setup_anchor']}]",
+        "",
+        key["setup_intro"],
+        "",
+    ]
+    lines.extend(f"{n}. {step}" for n, step in enumerate(key["setup_steps"], start=1))
+    lines += [
+        "",
+        _fence("bash", key["setup_request"]),
+        "",
+        key["setup_reuse"],
+        "",
+        key["setup_limits"],
+        "",
+        key["setup_local"],
+        "",
+    ]
+    return lines
+
+
 def render_docs_setup_page(data: dict, tools: list[dict] | None = None) -> str:
     """The WHOLE docs setup page (``content/docs/agents/setup.mdx``).
 
@@ -2472,6 +2499,7 @@ def render_docs_setup_page(data: dict, tools: list[dict] | None = None) -> str:
         "",
         _approvals_line(data, tools),
         "",
+        *_connector_key_section(other["connector_key"]),
         "## Other ways to connect",
         "",
         "### The keel CLI",

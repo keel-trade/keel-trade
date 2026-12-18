@@ -12,8 +12,8 @@ its state and dates, and ends any of them with End. An ended link stops working;
 copied stays with them.
 
 On the CLI and the local server, `keel_shares_list` lists the same links and `keel_shares_end` ends one by its id or
-the link itself (`keel share list`, `keel share end <share id>`). The hosted connector has neither tool, and a link
-is ended on the shares page.
+the link itself (`keel share list`, `keel share end <share id>`). The hosted connector lists them with
+`keel_shares_list` but does not end them: a link is ended on the shares page.
 
 A strategy's links are also listed on the strategy's page, and a paper run's, a live run's or a study's link on that
 run's or study's page, each with its own way to end it.

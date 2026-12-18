@@ -106,12 +106,14 @@ def _end(module, share_id, client):
 
 
 def test_the_tool_is_local_only_level_1_and_destructive(shares_end):
+    """Local only: sharing.revoke is out of the hosted connector by rule (S-7), so Q-11050 put the list on hosted and
+    kept this one off."""
     tool = shares_end.TOOL
     assert tool.name == "keel_shares_end" and tool.cli_path == ("share", "end")
     assert tool.level1 == _toolsets.Level1("shares", local_only=True)
     assert tool.annotations["destructiveHint"] is True and tool.annotations["readOnlyHint"] is False
     assert tool.confirm_in_cli is True and tool.required_action == "sharing.revoke"
-    assert not tool.hostable
+    assert not tool.hostable and tool.name not in _toolsets.LISTED_LEVEL1_TOOLS
 
 
 @pytest.mark.parametrize(

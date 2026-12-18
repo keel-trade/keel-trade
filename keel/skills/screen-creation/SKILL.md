@@ -203,13 +203,14 @@ version.
   `Rule(Raw("x") < 0.0)`.
 - **Clock and coins.** The person's clock, else `1h` for flow data (funding,
   open interest) and `1d` for price signals. A new screen covers
-  `Universe(mode="top_volume", top_n=30, market="perp")`; coins they named are
-  `mode="manual"`. Say the defaults taken.
+  `Universe(mode="top_volume", top_n=40, market="perp")`; coins they named are
+  `mode="manual"`; "top N" is `top_n=N`; all or every perp only when they say so.
+  Say the defaults taken.
 - **Readable values.** `ROC(period=7)` is a % change. Funding is a rate per
   hour, so `Scale(by=8760, unit="rate_per_year")` makes it a rate a year. A rank
   across coins replaces each coin's value with its place among the others;
   `CrossSectionalZScore` is a rank-normal score
-  whose label names the value then the scale,
+  (about ±1.97 at 40 coins) whose label names the value then the scale,
   `Column("Funding · rank across coins (σ scale)", unit="score")`. Rank a change
   or a ratio, never raw open interest or volume.
 - **"Unusual for them"** sets each coin against its own past (now against its

@@ -20,16 +20,18 @@ units").
   % change, funding through `Scale(by=8760, unit="rate_per_year")` is % a year.
 - **A rank across coins replaces each coin's own value** with where it stands
   among the others. `CrossSectionalZScore()` is a
-  rank-normal score (z = Φ⁻¹(rank/(N+1)), about ±1.85 at 30 coins) and
+  rank-normal score (z = Φ⁻¹(rank/(N+1)), about ±1.97 at 40 coins) and
   `RankTransform(pct=True)` a 0–1 rank. A z-score output's `Column` label names
   the value then the scale, e.g.
   `Column("Funding · rank across coins (σ scale)", unit="score")`, never a
   bare indicator name. Rank a change, a ratio or a
   score, never a raw open-interest or volume level (each coin's own units).
-- **Universe.** New screens start on `Universe(mode="top_volume", top_n=30,
-  market="perp")`, as every recipe below does (the default, not a plan fact).
-  `top_n` goes up to the plan's coins per screen (`keel_plan_usage` reports
-  `screens.coins_per_screen`); on a plan that screens every coin,
+- **Universe.** New screens start on `Universe(mode="top_volume", top_n=40,
+  market="perp")`, as every recipe below does: the default when the request
+  names no coins and no size, or the plan's coins per screen when that is lower
+  (`keel_plan_usage` reports `screens.coins_per_screen`). "Top N" is `top_n=N`.
+  A screen goes wider only when the person says all or every perp, or names a
+  larger number; on a plan that screens every coin,
   every active perp is `top_n=180`, the launch screens' width (`top_n` is
   a cap: a larger number only adds coins with no recent data). Coins the user names are
   `Universe(mode="manual", symbols=["BTC", "ETH"], market="perp")`. A
@@ -56,7 +58,7 @@ Screen:
 
 ```python
 Globals(target_timeframe="1h")
-Universe(mode="top_volume", top_n=30, market="perp")
+Universe(mode="top_volume", top_n=40, market="perp")
 Outputs(slots=["ret_7d", "rel_vol", "ret_1d"])
 Pipeline([
     PriceDataLoader(), Store("prices"), ROC(period=168), Store("ret_7d"), Load("prices"), RelativeVolume(lookback=168), CrossSectionalZScore(), Store("rel_vol"), Load("prices"), ROC(period=24), Store("ret_1d")
@@ -80,7 +82,7 @@ Screen:
 
 ```python
 Globals(target_timeframe="1h")
-Universe(mode="top_volume", top_n=30, market="perp")
+Universe(mode="top_volume", top_n=40, market="perp")
 Outputs(slots=["funding_7d", "funding_now", "funding_z"])
 Pipeline([
     FundingDataLoader(), RollingMean(window="7d"), Scale(by=8760, unit="rate_per_year"), Store("funding_7d"), FundingDataLoader(), Scale(by=8760, unit="rate_per_year"), Store("funding_now"), FundingDataLoader(), RollingMean(window="7d"), CrossSectionalZScore(), Store("funding_z")
@@ -104,7 +106,7 @@ Screen:
 
 ```python
 Globals(target_timeframe="1h")
-Universe(mode="top_volume", top_n=30, market="perp")
+Universe(mode="top_volume", top_n=40, market="perp")
 Outputs(slots=["funding_7d", "negative", "ret_7d"])
 Pipeline([
     FundingDataLoader(), RollingMean(window="7d"), Scale(by=8760, unit="rate_per_year"), Store("funding_7d"), BelowThresholdFilter(threshold=0.0), Store("negative"), PriceDataLoader(), ROC(period=168), Store("ret_7d")
@@ -122,13 +124,13 @@ Table("coins", columns=[Raw("funding_7d"), Raw("negative"), Raw("ret_7d"), Raw("
 
 ## Who's paying for the losing side
 
-Request: Every perp by seven-day return against annualized funding: who pays while losing. The view says: Top left: longs paying funding while price falls. Bottom right: shorts paying funding while price rises.
+Request: Perps by seven-day return against annualized funding: who pays while losing. The view says: Top left: longs paying funding while price falls. Bottom right: shorts paying funding while price rises.
 
 Screen:
 
 ```python
 Globals(target_timeframe="1h")
-Universe(mode="top_volume", top_n=30, market="perp")
+Universe(mode="top_volume", top_n=40, market="perp")
 Outputs(slots=["ret_7d", "funding_7d", "pain"])
 Pipeline([
     PriceDataLoader(), ROC(period=168), Store("ret_7d"), FundingDataLoader(), RollingMean(window="7d"), Scale(by=8760, unit="rate_per_year"), Store("funding_7d"), {"paid": [Load("funding_7d")], "lost": [Load("ret_7d"), NegateTransform()]}, SignalProduct(left_key="paid", right_key="lost"), Store("pain")
@@ -155,7 +157,7 @@ Screen:
 
 ```python
 Globals(target_timeframe="1h")
-Universe(mode="top_volume", top_n=30, market="perp")
+Universe(mode="top_volume", top_n=40, market="perp")
 Outputs(slots=["funding_now", "funding_7d"])
 Pipeline([
     {
@@ -176,7 +178,7 @@ Table("coins", columns=[Raw("funding_now"), Raw("funding_7d")], sort=Raw("fundin
 
 ## One indicator, ranked
 
-These presets rank across coins (the score is the last step); for a raw value, drop the score step and label the output in its own unit. Each preset is one output on `Globals(target_timeframe="1d")` and `Universe(mode="top_volume", top_n=30, market="perp")`, written as `Outputs(slots=["<slug>"])` and `Pipeline([PriceDataLoader(), <steps>, Store("<slug>")])` (the funding preset loads `FundingDataLoader()` instead).
+These presets rank across coins (the score is the last step); for a raw value, drop the score step and label the output in its own unit. Each preset is one output on `Globals(target_timeframe="1d")` and `Universe(mode="top_volume", top_n=40, market="perp")`, written as `Outputs(slots=["<slug>"])` and `Pipeline([PriceDataLoader(), <steps>, Store("<slug>")])` (the funding preset loads `FundingDataLoader()` instead).
 
 | Preset | Slug | Column label | Steps after the loader |
 | --- | --- | --- | --- |

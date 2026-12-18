@@ -336,8 +336,15 @@ used as workflow guidance in other Keel agent contexts:
 - `deploy-and-monitor`: when a backtested strategy is to run on the person's
   account, and for its first monitoring reads.
 
-Also bundled: `strategy-fork-and-iterate`, `overfit-check`, `portfolio-review`,
-`component-discovery` and `recover-from-error`.
+- `strategy-fork-and-iterate`: before changing a strategy the person has, or
+  copying one from the Library or a share.
+- `overfit-check`: when the person asks whether a result is real, fragile or
+  lucky.
+- `portfolio-review`: when the person asks about their running books together.
+- `component-discovery`: when the person names a concept and asks what in Keel
+  does it.
+- `recover-from-error`: after a refusal the answer's own fix does not move past,
+  and when the person asks Keel to keep how they work.
 
 ## MCP Resources
 

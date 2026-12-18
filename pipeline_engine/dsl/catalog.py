@@ -5757,8 +5757,9 @@ _ALL_RULES: tuple[Rule, ...] = (
             "(EMPTY_UNIVERSE), or a basket none of whose tickers exist on "
             "the venue (UNKNOWN_UNIVERSE_SYMBOLS at the run gates).\n\n"
             "**Choosing the set.** Use the assets the user named; otherwise "
-            "a criteria universe that fits the idea (`top_volume` for a "
-            "liquid cross-section, `category` for a sector); otherwise ask. "
+            "a criteria universe that fits the idea (`category` for a sector); "
+            "with no assets and no size named, the 40 most traded perps "
+            '(`top_volume`, `top_n=40`), and "top N perps" is `top_n=N`. '
             "Existing live deployments without a universe keep trading — "
             "scheduled evaluation does not re-validate — but deploying or "
             "updating one requires a Universe.\n\n"
@@ -5778,9 +5779,10 @@ _ALL_RULES: tuple[Rule, ...] = (
         suggestion_template=(
             'Add Universe(mode="manual", symbols=["BTC", "ETH"], market="perp") '
             "above the Pipeline with the assets to trade — or a criteria "
-            'universe, Universe(mode="top_volume", top_n=20, market="perp") / '
+            'universe, Universe(mode="top_volume", top_n=40, market="perp") / '
             'Universe(mode="category", categories=[...], market="perp"), which '
-            "the save resolves and bakes. If the request names no assets, ask."
+            "the save resolves and bakes. With no assets and no size named, the "
+            "40 most traded (top_n=40) is the default."
         ),
         applicability=Applicability.HAS_PLACEHOLDERS,
         staged_by="missing-universe",

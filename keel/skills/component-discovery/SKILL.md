@@ -25,6 +25,31 @@ references:
   - step: 4
     topic: strategy_patterns
     why: "the pattern a candidate usually lives in"
+level1:
+  description: >
+    Find the Keel component or pattern that does a concept the person names:
+    search by concept, read the candidates' contracts in one batch, and say
+    where the pick sits in a pipeline. Use when someone asks "is there a
+    component for X?", "what does Y in Keel?", "can Keel do Z?", or names a
+    trading concept and wants what implements it. Not for writing a whole
+    strategy (strategy-creation) or for a strategy's own result
+    (backtest-and-analyze).
+  references:
+    - step: 0
+      topic: composition_patterns
+      why: "worked compositions for rules no single component does"
+    - step: 0
+      topic: rank_select_patterns
+      why: "rank-and-select with its hold"
+    - step: 0
+      topic: entry_exit_patterns
+      why: "entries, exits, stops, targets and gates"
+    - step: 0
+      topic: universe_selection
+      why: "Universe modes: named coins, top N by volume, a past day's pick (pick_day)"
+    - step: 0
+      topic: types
+      why: "the type each component takes and gives"
 ---
 
 # Method
@@ -98,4 +123,36 @@ the `strategy-creation` workflow; adding it to an existing one is
 1. "Is there a component for beta hedging in Keel?"
 2. "How do I add a trailing stop to my strategy?"
 3. "What components handle regime detection on funding rates?"
+   <!-- /level1 -->
+   <!-- level1: on -->
+
+## Gotchas
+
+- **Search the concept, not only a name.** `keel_components_search(query=...)`
+  for each concept in the person's words ("coins as they stood back then", "a
+  trailing stop", "one scale"), and a near word when the first misses. A name
+  finds that indicator; the concept also finds the adapter or the selector
+  beside it.
+- **Read the candidates in one batch.** `keel_components_get_many(names=[...])`
+  gives each contract: the input and output types, the required settings and
+  the slots it reads. Say what comes before and after the pick (a raw indicator
+  value takes `ThresholdCross` before an entry slot).
+- **Patterns hold the rules no single part does.** The `composition_patterns`,
+  `rank_select_patterns` and `entry_exit_patterns` topics have worked
+  compositions: a running low, a regime gating a ranked book, hold until out of
+  the top N.
+- **Which coins is a declaration, not a component.** The coins named or the
+  top N by volume: `Universe(...)` (the `universe_selection` topic). A saved
+  strategy on its coins as they stood on a past day is a run, not a part:
+  `keel_backtest_run` with `pick_day`, beside the original run (a named list
+  is first `set` to a top-N rule).
+- **An empty search is a finding.** When nothing takes the shape asked for, say
+  so, with the nearest part that does and what it changes.
+
+## Output
+
+The component, its contract in one line (what it takes and gives, its
+settings), where it sits in a pipeline, and the nearest alternative. A question
+about a strategy's own result is answered by the run that measures it.
+
 <!-- /level1 -->

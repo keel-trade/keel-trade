@@ -29,6 +29,13 @@
 .gitignore
 .github/ISSUE_TEMPLATE/config.yml
 .github/ISSUE_TEMPLATE/*.md
+# The public repo's own release workflow (spec 05 §2.4, G0-5): it builds and
+# publishes PyPI, the attested .mcpb and the MCP Registry entry from this repo
+# with OIDC. Exact paths, so any other workflow or script still reddens G1.
+# Pushing a workflow file needs MIRROR_SYNC_TOKEN's Workflows permission.
+.github/workflows/release.yml
+.github/scripts/release_tools.py
+.github/release-publisher
 AGENTS.md
 CHANGELOG.md
 CODE_OF_CONDUCT.md

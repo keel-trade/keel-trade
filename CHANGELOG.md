@@ -6,6 +6,53 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-18 (unreleased)
+
+Release candidate; unreleased until the founder creates the SDK release tag.
+The release commit drops "(unreleased)" from this heading.
+
+The hosted connector with no browser. `keel connector token` prints a one-hour
+token for the hosted connector (`https://mcp.usekeel.io/mcp`) from a connector
+key, for places where no browser can open to sign in: CI, a server, another
+company's API. A connector key is made in the Keel app (Settings, API keys,
+"Hosted connector") and read from `KEEL_CONNECTOR_KEY`. It is a separate kind
+of key: it gets hosted-connector tokens and does nothing else, and an API key
+cannot get one.
+
+- `keel connector token` prints the token and nothing else. `--header` prints
+  `{"Authorization": "Bearer <token>"}` for a client's headers helper (Claude
+  Code's `headersHelper`, Codex's `http_headers_helper`), and `--fresh` asks
+  Keel again. From Python: `keel.connector_token()`.
+- The token is remembered in `~/.keel/connector-token.json`, an owner-only file
+  that never holds the key, and reused until five minutes before it ends, so a
+  helper that runs on every connection asks Keel about once an hour.
+- The key goes only to an `https` address you named (`--api-url` or
+  `KEEL_API_URL`, else Keel's own API): never to a stored login's address,
+  never through a redirect, and over plain `http` only to this computer. The
+  answer is printed or remembered only if it reads as a token for the hosted
+  connector that was asked for (`--resource` or `KEEL_CONNECTOR_RESOURCE`;
+  Keel's own when the API is Keel's own).
+- An error is one line on standard error with exit code 1 and nothing on
+  standard output, so a helper's output is always a token or empty.
+
+- With no coins and no size named, a new strategy or screen starts on the 40
+  most traded perps, `Universe(mode="top_volume", top_n=40, market="perp")`: the
+  starter templates, `keel_strategy_compose`'s description, the screen recipes
+  and the bundled knowledge now say so, and "top N perps" is `top_n=N`. A wider
+  universe is used when you ask for one.
+- A local `keel mcp serve` serves all nine bundled skills through the MCP
+  Skills extension (`skills/list`, `skills/get`), where Keel has turned that on
+  for your account; 0.12.0 served three. `strategy-fork-and-iterate`,
+  `overfit-check`, `portfolio-review`, `component-discovery` and
+  `recover-from-error` gained text written for the current tools.
+- `keel_backtest_cancel` and `keel_shares_list` are no longer local only: the
+  hosted connector lists them too. `keel_shares_end` stays on the CLI and the
+  local server; on the hosted connector a link is ended on the shares page in
+  the Keel web app, and the list's answer says so.
+- The bundled skills and the research reference say that one ask is one run or
+  one study: another window, more coins or a variant is offered in one line,
+  not run unasked.
+
 ## [0.12.0] — 2026-12-17
 
 Markets beyond crypto, for accounts Keel has turned them on for. A top_volume
@@ -57,9 +104,9 @@ than crypto with `BUILDER_DEX_NOT_AVAILABLE`.
   whether stocks, indices, commodities and FX are on for your account, as the
   hosted server does: `keel_strategy_compose`'s description, `keel help` and the
   server's instructions say they are supported once Keel has turned them on for
-  you, instead of "coming soon". The check reads your account once and is
-  cached for five minutes; with no login, or when it cannot be read, the text
-  is unchanged.
+  you, where they used to say these markets were not available yet. The check
+  reads your account once and is cached for five minutes; with no login, or
+  when it cannot be read, the text is unchanged.
 - `keel_live_monitor`'s portfolio view (and `keel live monitor` with no
   arguments) no longer fails when its paper section cannot be read: the live
   totals are returned, and the paper section says "Paper data is unavailable

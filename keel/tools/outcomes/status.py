@@ -685,6 +685,18 @@ STATUS = register(
         listed_description=_LISTED_DESCRIPTION.format(phrase=CAPABILITY_PHRASE),
         # The listed flag's twin (S06 §3.4.2): the amended clause (§3.4.5).
         listed_paper_description=_LISTED_DESCRIPTION.format(phrase=CAPABILITY_PHRASE_PAPER_LISTED),
+        # Q-11050: the new definitions say the plan and quota once; the capability clause stays verbatim.
+        listed_level1_description=(
+            (
+                "Report who is signed in to Keel, on which plan and with how much quota left — plan usage per unit "
+                "is `keel_plan_usage`, a failing connection `keel_connection_check`. It carries the account and "
+                "plan, the remaining quota (backtest runs, compute seconds) with the reset instant, and what this "
+                "connector can do:",
+                "Who is signed in to Keel, the plan, and the quota left (backtest runs, compute seconds) with its "
+                "reset instant; usage per unit is `keel_plan_usage`, a failing connection `keel_connection_check`. "
+                "What this connector can do:",
+            ),
+        ),
         input_schema={"type": "object", "properties": {}, "required": []},
         annotations={
             "title": "Check Account and Plan",

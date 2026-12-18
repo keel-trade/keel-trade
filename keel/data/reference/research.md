@@ -55,6 +55,10 @@ What a call can send plainly (Keel writes it in full and notes it), and what Kee
   for a check, a signal study and a map.
 - `costs={"fee": 0.00045, "slippage": 0.00045}`, fractions a fill, or `"none"`. Left out: 4.5 bp each; a signal, none.
 
+Leave `days`, `coins`, `split` and a template's grid out unless the person named them: the defaults above are
+what a study is sized for, and the plan states them. One ask is one study; a wider window, more coins or a further
+study is offered in one line, not planned or run unasked.
+
 The answer says what the account's plan includes and what it runs a study without; `keel_plan_usage` reports the plan.
 
 ## Changing what a study measures: start from Keel's document

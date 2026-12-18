@@ -56,11 +56,17 @@ from tests.test_policy_scan import FORBIDDEN_TEXT_RE, IMPERATIVE_RE, STEERING_RE
 
 
 #: QD-85: what level 1 lists on the hosted connector.
-HOSTED_LEVEL1_TOOLS = frozenset({"keel_find", "keel_record"})
+#: Q-11050 (option B, 2026-12-17): keel_backtest_cancel and keel_shares_list joined, their room taken from the
+#: shortenings marked Q-11050 below (keel_shares_end stays local only: sharing.revoke, S-7).
+HOSTED_LEVEL1_TOOLS = frozenset(
+    {"keel_find", "keel_record", "keel_backtest_cancel", "keel_shares_list"}
+)
 
 #: The existing hosted tools that carry shorter copy for the new definitions (handoffs/D7.md, QD-85).
 SHORTENED = frozenset(
     {
+        "keel_account_status",  # Q-11050
+        "keel_app_link",  # Q-11050
         "keel_backtest_compare",
         "keel_backtest_run",
         "keel_backtest_watch",
@@ -78,7 +84,9 @@ SHORTENED = frozenset(
         "keel_strategy_compose",
         "keel_strategy_diff",
         "keel_strategy_fork",
+        "keel_strategy_notes_add",  # Q-11050
         "keel_strategy_notes_read",
+        "keel_strategy_readiness",  # Q-11050
         "keel_strategy_restore",
         "keel_strategy_search",
     }
@@ -87,7 +95,17 @@ SHORTENED = frozenset(
 #: Shortened by edits to each host's reviewed copy (it differs by host), so on a host whose copy carries none of the
 #: edited text the tool is served as reviewed: the screen tools' Research copy is already short.
 EDITED = frozenset(
-    {"keel_live_monitor", "keel_screener_run", "keel_screener_view_set", "keel_strategy_compose"}
+    {
+        "keel_live_monitor",
+        "keel_screener_run",
+        "keel_screener_view_set",
+        "keel_strategy_compose",
+        # Q-11050: edits to each host's copy
+        "keel_account_status",
+        "keel_app_link",
+        "keel_strategy_notes_add",
+        "keel_strategy_readiness",
+    }
 )
 
 #: Reworded, not shortened (round L2, lane C3, handoffs/RL2-C3.md): one equal-length ``(old, new)`` edit each, so no
@@ -366,6 +384,8 @@ def test_every_hosted_lists_input_descriptions_stay_within_their_pin(
 #: Both switch values are measured.
 #:
 #: Measured 2026-12-16 (R9T2): picks on, screens+paper 16,984 (16 left) and screens+paper+research 16,976 (24 left).
+#: Re-measured 2026-12-17 (Q-11050, keel_backtest_cancel and keel_shares_list in, the Q-11050 shortenings): picks on,
+#: screens+paper 16,990 (10 left) and screens+paper+research 16,950 (50 left).
 #:
 #: SEED (2026-12-16, reversed by writing the file's bytes back, sha checked): 40 characters appended to
 #: ``_LIVE_LAST_SENTENCE`` in ``strategy_compose.py`` reds the two picks-on screens+paper arms (16 green).

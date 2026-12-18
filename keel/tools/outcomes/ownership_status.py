@@ -139,6 +139,15 @@ OWNERSHIP_STATUS = register(
             "`projection` (stage, latest run id and metrics), and `projection_available` "
             "with `unavailable_reason` when the strategy is not visible to the caller."
         ),
+        # Q-11050: the same facts in fewer words, for the new definitions.
+        listed_level1_description=(
+            (
+                "Report what evidence a saved strategy has and still lacks — a brief, a baseline backtest, named "
+                "failure modes — and the one next step;",
+                "What evidence a saved strategy has and lacks (a brief, a baseline backtest, named failure modes) "
+                "and the one next step;",
+            ),
+        ),
         input_schema={
             "type": "object",
             "required": ["strategy_id"],

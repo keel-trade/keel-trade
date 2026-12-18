@@ -7,8 +7,11 @@ is ended, and the call that ends it.
 
 - A read: nothing is published, changed or ended here. `keel_share_create` publishes; `keel_shares_end` ends a
   link (each row's `end` is the service's route that tool makes; round 3b item 14).
-- Local only (`Level1("shares", local_only=True)`): the CLI and the local server, never the hosted connector
-  (tool spec §3.2). It exists only while level 1 is on and the service lists `shares`.
+- Hosted since Q-11050 (it was ``local_only``, tool spec §3.2): the CLI, the local server and the hosted connector
+  (``_toolsets.LISTED_LEVEL1_TOOLS``; on hosted, for a caller served the new definitions). It exists only while
+  level 1 is on and the service lists `shares`. Its route checks ``sharing.read``, which the connector holds.
+  ``keel_shares_end`` is local only (``sharing.revoke`` is out of the connector set, S-7), so on hosted the answer's
+  last line names the shares page in the Keel web app instead of that tool, and the hosted copy names no end call.
 - Paged: 25 a page; `cursor` is the `next_cursor` of the answer before.
 
 REGISTRATION (the coordinator's, `handoffs/S2.md` §6): the module's line in `OUT/__init__.py::_bootstrap` and its
@@ -99,10 +102,17 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         lines = ["No share links." if not args.get("cursor") else "No more share links."]
     active = sum(1 for link in links if isinstance(link, dict) and link.get("state") == "active")
     head = f"{len(links)} share link{'' if len(links) == 1 else 's'} on this page, {active} active."
-    # RW-33 (round 3b item 14): a link is ended by `keel_shares_end` (the same capability, so it exists wherever this
-    # list does); each row's `end` stays the service's route for it.
-    tail = ([f'More: keel_shares_list with cursor="{next_cursor}".'] if next_cursor else []) + [
+    # RW-33 (round 3b item 14): a link is ended by `keel_shares_end` on the CLI and the local server; on hosted, where it
+    # is not served (Q-11050), on the shares page. Each row's `end` stays the service's route for it.
+    from ._toolsets import local_tools_registered
+
+    end_line = (
         'keel_shares_end(share_id="…") ends one by its id or its link; what a recipient already copied stays theirs.'
+        if local_tools_registered()
+        else HOSTED_END_LINE  # Q-11050: keel_shares_end is local only, never on hosted
+    )
+    tail = ([f'More: keel_shares_list with cursor="{next_cursor}".'] if next_cursor else []) + [
+        end_line
     ]
     return OutcomeResult(
         extra={
@@ -129,13 +139,28 @@ DESCRIPTION = (
     "that ends it. A read: it publishes and ends nothing. 25 a page; pass `cursor` for the next."
 )
 
+#: The hosted copy (Q-11050): the same facts in fewer words, for the hosted description budget. No end call: on hosted
+#: a link is ended on the shares page (the answer says so), since keel_shares_end is local only.
+LISTED_DESCRIPTION = (
+    "This workspace's share links of every kind (strategy, backtest, live run, paper run, study, screen), newest "
+    "first, 25 a page: what each points at, its dates and whether it is ended. A read."
+)
+
+#: The answer's last line where ``keel_shares_end`` is not served (the hosted connector): the shares page ends a link.
+HOSTED_END_LINE = (
+    "A link is ended on the shares page in the Keel web app (/share-links); what a recipient already copied stays "
+    "theirs."
+)
+
 TOOL = register(
     OutcomeTool(
         name="keel_shares_list",
         cli_path=("share", "list"),
         toolset="share",
         description=DESCRIPTION,
+        listed_description=LISTED_DESCRIPTION,
         input_schema=INPUT_SCHEMA,
+        listed_input_schema={"type": "object", "properties": {"cursor": {"type": "string"}}},
         annotations={
             "title": "List Share Links",
             "readOnlyHint": True,
@@ -145,7 +170,7 @@ TOOL = register(
         },
         handler=_handler,
         required_action="sharing.read",
-        # Exists only while level 1 is on and the service lists `shares`; never on the hosted connector.
-        level1=Level1(SHARES_CAPABILITY, local_only=True),
+        # Exists only while level 1 is on and the service lists `shares`; hosted through LISTED_LEVEL1_TOOLS (Q-11050).
+        level1=Level1(SHARES_CAPABILITY),
     )
 )

@@ -580,7 +580,7 @@ def test_a_declaration_only_save_is_a_real_change_not_a_silent_re_render(monkeyp
     assert "~ Globals · bar_offset   12h → 21h" in env["view"]["markdown"]
 
 
-_BAKED = [f"C{i:02d}" for i in range(30)]
+_BAKED = [f"C{i:02d}" for i in range(40)]
 
 
 def _bake(source: str) -> str:
@@ -613,11 +613,11 @@ def test_the_universe_bake_is_not_reported_as_an_edit(monkeypatch):
     codes = [w.get("code") for w in env["validation"]["warnings"] if isinstance(w, dict)]
     assert "UNRESOLVED_UNIVERSE" not in codes, codes
     # The universe block describes what the save STORED.
-    assert env["universe"]["as_stored"] is True and env["universe"]["resolved_count"] == 30
+    assert env["universe"]["as_stored"] is True and env["universe"]["resolved_count"] == 40
 
 
 _TEMPLATE_UNIVERSE = (
-    'Universe(mode="top_volume", top_n=30, market="perp", resolved=[], resolved_at="")'
+    'Universe(mode="top_volume", top_n=40, market="perp", resolved=[], resolved_at="")'
 )
 
 
@@ -781,9 +781,10 @@ def test_the_declared_universe_still_diffs(monkeypatch):
 
     assert "resolved" not in declaration_view(parse_strategy(_bake(_basic_source())))["universe"]
     source_a = _bake(_basic_source())
-    submitted = _basic_source().replace("top_n=30", "top_n=20")
+    assert "top_n=40" in _basic_source(), "template universe size moved"
+    submitted = _basic_source().replace("top_n=40", "top_n=20")
     env = _compose_save(monkeypatch, source_a, submitted, bake=_bake)
-    assert env["view"]["change"]["declarations"]["universe"] == {"top_n": {"a": 30, "b": 20}}
+    assert env["view"]["change"]["declarations"]["universe"] == {"top_n": {"a": 40, "b": 20}}
 
 
 def test_a_mixed_save_counts_the_declaration_AND_the_block(monkeypatch):
@@ -793,9 +794,10 @@ def test_a_mixed_save_counts_the_declaration_AND_the_block(monkeypatch):
     # SEED: as above — `touched` drops to 1 and `summary_text` says only
     # `1 changed`, which is the exact wrong statement staging made.
     source_a = _offset_source()
+    assert "top_n=40" in source_a, "template universe size moved"
     source_b = (
         source_a.replace('bar_offset="12h"', 'bar_offset="21h"')
-        .replace("top_n=30", "top_n=20")
+        .replace("top_n=40", "top_n=20")
         .replace("period=8", "period=42")
     )
     env = _compose_save(monkeypatch, source_a, source_b)
@@ -804,14 +806,14 @@ def test_a_mixed_save_counts_the_declaration_AND_the_block(monkeypatch):
     assert change["touched"] == 3, change
     assert [c["component"] for c in change["changed"]] == ["ROC"]
     assert change["declarations"]["globals"]["bar_offset"] == {"a": "12h", "b": "21h"}
-    assert change["declarations"]["universe"]["top_n"] == {"a": 30, "b": 20}
+    assert change["declarations"]["universe"]["top_n"] == {"a": 40, "b": 20}
     # Not vacuous: the BLOCK tally is still block arithmetic — one of the
     # five blocks moved, so four are unchanged, and the declarations are
     # named on their own lines rather than folded into that count.
     lines = env["view"]["markdown"].splitlines()
     assert "  4 blocks unchanged" in lines, lines
     assert "~ Globals · bar_offset   12h → 21h" in lines, lines
-    assert "~ Universe · top_n   30 → 20" in lines, lines
+    assert "~ Universe · top_n   40 → 20" in lines, lines
     assert "~ ROC   period 8 → 42" in lines, lines
 
 

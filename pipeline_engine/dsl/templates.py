@@ -32,7 +32,7 @@ TEMPLATES = {
             """\
 Globals(target_timeframe="1d")
 
-Universe(mode="top_volume", top_n=30, market="perp", resolved=[], resolved_at="")
+Universe(mode="top_volume", top_n=40, market="perp", resolved=[], resolved_at="")
 
 Execution(rebalance='buffered', buffer_threshold=0.2, buffer_mode='relative', rebalance_method='to_edge')
 
@@ -54,7 +54,7 @@ Pipeline([
             """\
 Globals(target_timeframe="1d")
 
-Universe(mode="top_volume", top_n=30, market="perp", resolved=[], resolved_at="")
+Universe(mode="top_volume", top_n=40, market="perp", resolved=[], resolved_at="")
 
 Execution(rebalance='buffered', buffer_threshold=0.2, buffer_mode='relative', rebalance_method='to_edge')
 
@@ -81,7 +81,7 @@ Pipeline([
             """\
 Globals(target_timeframe="1d")
 
-Universe(mode="top_volume", top_n=30, market="perp", resolved=[], resolved_at="")
+Universe(mode="top_volume", top_n=40, market="perp", resolved=[], resolved_at="")
 
 Execution(rebalance='buffered', buffer_threshold=0.2, buffer_mode='relative', rebalance_method='to_edge')
 
@@ -112,7 +112,7 @@ Pipeline([
             """\
 Globals(target_timeframe="1d")
 
-Universe(mode="top_volume", top_n=30, market="perp", resolved=[], resolved_at="")
+Universe(mode="top_volume", top_n=40, market="perp", resolved=[], resolved_at="")
 
 Execution(rebalance='buffered', buffer_threshold=0.2, buffer_mode='relative', rebalance_method='to_edge')
 

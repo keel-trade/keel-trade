@@ -29,7 +29,35 @@ _bootstrap()
 ON = _toolsets.Level1State(on=True, capabilities=frozenset(_toolsets.LEVEL1_CAPABILITIES))
 OFF = _toolsets.LEVEL1_OFF
 EDITED = "strategy-creation"  # has level 1 text
-WITHHELD = "overfit-check"  # level 1 withholds it
+WITHHELD = "overfit-check"  # level 1 withholds it under the ``withheld`` fixture (no skill is withheld since Q-11030)
+
+
+@pytest.fixture
+def withheld(monkeypatch):
+    """``WITHHELD`` read with its level 1 body cut to its heading, as lane E1 left five skills until lane SKILLS gave
+    each level 1 text (Q-11030). The mechanism (``served_level1``) still guards any skill withheld later."""
+    from keel import skills
+
+    real = skills._read_skill_file
+
+    def read(name: str) -> str:
+        raw = real(name)
+        if name != WITHHELD:
+            return raw
+        head, sep, _ = raw.partition("<!-- level1: on -->")
+        assert sep, "the subject carries a level 1 block to cut"
+        return head.rstrip("\n") + "\n"
+
+    monkeypatch.setattr(skills, "_read_skill_file", read)
+    # A withheld skill is never on the served list (F167 refuses one there); the subject may be served for real.
+    from keel.mcp import skills_over_mcp as som
+
+    monkeypatch.setattr(som, "SERVED_OVER_MCP", tuple(n for n in som.SERVED_OVER_MCP if n != WITHHELD))
+    skills.load_skill.cache_clear()
+    skills.list_skills.cache_clear()
+    yield
+    skills.load_skill.cache_clear()
+    skills.list_skills.cache_clear()
 
 
 def _help(name: str, state) -> str:
@@ -51,7 +79,7 @@ def _prompt(name: str, state) -> str:
     return asyncio.run(go())
 
 
-def test_the_texts_differ_where_level1_has_its_own() -> None:
+def test_the_texts_differ_where_level1_has_its_own(withheld) -> None:
     # Not vacuous: the edited skill's two texts differ, and the withheld skill's level 1 body is its heading.
     assert compose_skill(EDITED, level1=True) != compose_skill(EDITED, level1=False)
     assert level1_withheld(WITHHELD) and not level1_withheld(EDITED)
@@ -67,7 +95,7 @@ def test_a_prompt_serves_a_level1_caller_its_level1_text() -> None:
 
 
 @pytest.mark.parametrize("read", [_help, _prompt], ids=["help", "prompt"])
-def test_a_withheld_skill_serves_todays_text_not_its_heading(read) -> None:
+def test_a_withheld_skill_serves_todays_text_not_its_heading(read, withheld) -> None:
     assert read(WITHHELD, ON).strip() == compose_skill(WITHHELD, level1=False).strip()
 
 

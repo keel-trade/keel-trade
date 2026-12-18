@@ -416,6 +416,18 @@ LISTED_LEVEL1_ANNOTATION_JUSTIFICATIONS: dict[str, AnnotationJustification] = {
         "Append-only: " + LISTED_LEVEL1_APPEND_ONLY["keel_record"],
         _OWN_WORKSPACE,
     ),
+    # Q-11050: on hosted since 2026-12-17.
+    "keel_backtest_cancel": AnnotationJustification(
+        "Stops one of the caller's unfinished backtests.",
+        "Irreversible: a stopped run cannot be resumed; it ends without results (or completes if the stop came "
+        "after its last checkpoint).",
+        _OWN_WORKSPACE,
+    ),
+    "keel_shares_list": AnnotationJustification(
+        "Reads the caller's own share links and their state; publishes, changes and ends nothing.",
+        _NO_WRITE,
+        _OWN_WORKSPACE,
+    ),
 }
 
 

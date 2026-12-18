@@ -1,7 +1,8 @@
 """`keel_backtest_cancel` — stop a backtest that has not finished (tool spec §14: the route exists, the tool did not).
 
-Level 1, local only: the CLI and the local server carry it; the hosted connector's second batch is where it would
-join (tool spec §14). ``POST /v1/backtests/{id}/cancel`` (keel-api, Q-1220) decides by who holds the run:
+Level 1, on every surface: the CLI, the local server and, since Q-11050 (tool spec §14's second hosted batch), the
+hosted connector (``_toolsets.LISTED_LEVEL1_TOOLS``; the connector holds ``backtest.cancel``).
+``POST /v1/backtests/{id}/cancel`` (keel-api, Q-1220) decides by who holds the run:
 
 * queued: no worker holds it, so it is cancelled at once and nothing ran (the run unit stays spent, the compute
   estimate is returned);
@@ -60,9 +61,16 @@ TOOL = register(
     OutcomeTool(
         name="keel_backtest_cancel",
         required_action="backtest.cancel",
-        # No rate tier: local only (Level1(local_only=True)), so never hosted and never rate-limited by tier.
+        # Hosted (Q-11050): a stop, the class of keel_research_cancel (mutation).
+        rate_tier="mutation",
         cli_path=("backtest", "cancel"),
         toolset="backtest",
+        # The hosted copy (Q-11050): the same facts in fewer words, for the hosted description budget.
+        listed_description=(
+            "Stop an unfinished backtest. Queued: cancelled at once, nothing ran. Running: it stops at its next "
+            "phase boundary, or completes if asked after its last checkpoint. A finished run is refused; "
+            "asking twice answers the same."
+        ),
         description=(
             "Stop a backtest that has not finished. Queued: cancelled at once, nothing ran. Running: the worker "
             "stops at its next phase boundary, or completes if the ask came after its last checkpoint. A finished "
@@ -79,6 +87,11 @@ TOOL = register(
                 },
             },
         },
+        listed_input_schema={
+            "type": "object",
+            "required": ["backtest_id"],
+            "properties": {"backtest_id": {"type": "string", "x-cli-positional": True}},
+        },
         annotations={
             "title": "Cancel Backtest",
             "readOnlyHint": False,
@@ -88,7 +101,7 @@ TOOL = register(
         },
         handler=_handler,
         confirm_in_cli=True,
-        # Exists only while level 1 is on; never on the hosted connector.
-        level1=Level1(local_only=True),
+        # Exists only while level 1 is on; hosted through LISTED_LEVEL1_TOOLS (Q-11050).
+        level1=Level1(),
     )
 )

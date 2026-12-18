@@ -658,6 +658,8 @@ _STRATEGY = ChannelSpec(
             "next_call",
             "declarations_absent",
             "built_from_note",
+            # Q-11063: the variation runs `recent_runs` leaves out (strategy get), counted, with their ids.
+            "recent_runs_left_out",
             "settings",
             "words",
             "block",
@@ -1039,8 +1041,17 @@ _STUDY = ChannelSpec(
     # its families, the views that had no data, the settings a version applied (keel-api's level 1 keys, served when
     # asked), and the document a plan was built from when ``show_source`` asks for it (W11: ``source`` is the text
     # block's, so Claude Code, which reads the structured answer, never had it).
+    # Q-11068: a chart or output read of a part with no results answers the study with that part's state (`part`).
     level1_structured=frozenset(
-        {"tried", "config_set", "versions_tried_by_family", "no_data", "applied", "document"}
+        {
+            "tried",
+            "config_set",
+            "versions_tried_by_family",
+            "no_data",
+            "applied",
+            "document",
+            "part",
+        }
     ),
     fit_exempt=frozenset({"document"}),
 )
@@ -1226,6 +1237,8 @@ LEVEL1_TEXT_LINES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("backtests_left", "backtests left", None),
         # Fix round 3 (lane P3, Q-9757).
         ("dry_run_note", "dry run", None),
+        # Q-11063: the variation runs `recent_runs` leaves out, in their served words.
+        ("recent_runs_left_out", "runs left out", None),
     ),
     # Round 3b (lane R3b-H, item 32): the allowance and the paper slots.
     "status": (

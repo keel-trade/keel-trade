@@ -32,6 +32,11 @@ HAND_WRITTEN = (
     "services/keel-site/content/blog/tradestation-mcp-alternative.mdx",
     "packages/keel-trade/docs/agent-setup.md",
     "packages/keel-trade/docs/getting-started.md",
+    # the connector-key command (`keel connector token`'s help and the two CLI reference pages): printed without the
+    # scope from 2026-12-17 to release-v1.221's SDK Test, and read by no arm here until then
+    "packages/keel-trade/docs/cli-reference.md",
+    "packages/keel-trade/keel-sdk/keel/cli/commands/connector.py",
+    "services/keel-site/content/docs/sdk/cli-reference.mdx",
     "packages/keel-trade/keel-sdk/AGENTS.md",
     "packages/keel-trade/public-overlay/README.md",
     "services/momentum-lab-app/src/app/learn/agentic-trading/page.tsx",

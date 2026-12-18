@@ -428,6 +428,27 @@ OPEN_IN_APP = register(
         # app; navigation not action, readOnlyHint:true) + app_url_for kinds
         # (strategy overview / backtest tearsheet / share page).
         description=DESCRIPTION,
+        # Q-11050: the new definitions write each id as its prefix; every link and the lead sentence stay.
+        listed_level1_description=(
+            (
+                "A strategy id (`str_...`) links to the strategy editor, a backtest run id (`btr_...`) to the "
+                "tearsheet and charts, a running strategy's id (`dep_...`) to its page, and a share id (the token in "
+                "a `usekeel.io/share/<id>` URL) to the public share page. It returns the link as `url`; nothing is "
+                "opened.",
+                "`str_...` links to the strategy editor, `btr_...` to the tearsheet and charts, `dep_...` to the "
+                "running strategy's page, and a share id (the token in a `usekeel.io/share/<id>` URL) to the public "
+                "share page; the link is `url`, nothing is opened.",
+            ),
+            (
+                "A strategy id (`str_...`) links to the strategy editor, a backtest run id (`btr_...`) to the "
+                "tearsheet, a running strategy's id (`dep_...`) to its page, a study id (`stu_...`) to the study, a "
+                "project id (`prj_...`) to the project, and a share id to its public page (a shared study's "
+                "23-character id to its snapshot). It returns the link as `url`; nothing is opened.",
+                "`str_...` links to the strategy editor, `btr_...` to the tearsheet, `dep_...` to the running "
+                "strategy's page, `stu_...` to the study, `prj_...` to the project, a share id to its public page "
+                "(a shared study's 23-character id to its snapshot); the link is `url`, nothing is opened.",
+            ),
+        ),
         # The listed surface is frozen with the listed flag (test_listed_screens: the flag-off head): it keeps the
         # strategy-era copy, and the research copy rides Research only (`_base.LISTED_RESEARCH_COPY`, H14).
         listed_description=LISTED_HEAD_DESCRIPTION,

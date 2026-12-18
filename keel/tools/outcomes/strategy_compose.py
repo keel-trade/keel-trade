@@ -2843,6 +2843,13 @@ _LISTED_LEVEL1_EDITS = (
             "(`strategy_id`); components: `keel_components_search`, `keel_components_get_many`."
         ),
     ),
+    # Q-11050: the same facts in fewer words (room for keel_backtest_cancel and keel_shares_list on hosted).
+    (
+        "Each save of the source adds a new version to the strategy's history and makes it the latest; nothing "
+        "is deleted, and its earlier versions and their backtests stay in its history.",
+        "Each save adds the latest version; nothing is deleted, and earlier versions and their backtests stay in "
+        "its history.",
+    ),
 )
 
 

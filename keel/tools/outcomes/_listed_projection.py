@@ -296,6 +296,30 @@ def listed_live_data(view: str, data: Any, *, paper: bool = False) -> Any:
     return out
 
 
+def listed_fee_strings(value: Any) -> Any:
+    """``value`` (one result envelope, as parsed JSON) with every string VALUE in the listed connector's fee words.
+
+    Q-11066: D-12 keeps "builder fee" off the listed surface (the G4 commerce scan). The text path names the fee by
+    the owner's neutral name where it renders a line (``_toolsets.served_fee_words``, Q-10985); keel-api's raw fields
+    (a paper book's ``fees.test_is``, a Side by side read's ``facts.footing_words``, any field served later) ride the
+    structured content as served, so the adapter passes every string of a listed result through the SAME swap,
+    ``pipeline_engine.backtest_config.listed_fee_words``, once (``_mcp_adapter.listed_fee_envelope``).
+
+    Exact and narrow: only string values change, and only by that one phrase map (``BUILDER_FEE`` named ``KEEL_FEE``,
+    a phrase with a space and an apostrophe that no id carries). Keys, numbers, booleans and nulls are returned as
+    they came, and a dict keeps its key order.
+    """
+    from pipeline_engine.backtest_config import listed_fee_words
+
+    if isinstance(value, str):
+        return listed_fee_words(value)
+    if isinstance(value, dict):
+        return {key: listed_fee_strings(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [listed_fee_strings(item) for item in value]
+    return value
+
+
 __all__ = [
     "LISTED_DEPLOYMENT_FIELDS",
     "LISTED_INTERNAL_KEYS",
@@ -308,6 +332,7 @@ __all__ = [
     "LISTED_STRATEGY_METADATA_FIELDS",
     "LISTED_VERSION_FIELDS",
     "listed_deployment_fields",
+    "listed_fee_strings",
     "listed_live_data",
     "listed_strategy_metadata",
     "pick",

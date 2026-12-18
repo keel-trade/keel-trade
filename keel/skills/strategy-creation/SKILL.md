@@ -310,9 +310,8 @@ fix over curve-fitting one bad window; the next change is one small edit
   a measure ("put momentum on one scale at a few speeds"), write a signal file:
   `Outputs(slots=["momentum"], roles={"momentum": "signal"})` in place of
   `Execution(...)`, each output ending in `Store("name")`, with no sizer and no
-  weights. Its values now are a screen: after the save, `keel_screener_run`
-  shows them. `Execution` and a sizer come only when they ask for something
-  that trades.
+  weights. Its values now are a screen (step 7). `Execution` and a sizer come
+  only when they ask for something that trades.
 - **Compose before you settle.** When no single component does a rule, build it
   from parts: arithmetic on series, ranks, masks, branches and stored slots. The
   `composition_patterns` topic has worked ones: a rolling or running low, a
@@ -325,7 +324,10 @@ fix over curve-fitting one bad window; the next change is one small edit
   (`rank_select_patterns`). `WeightCadence` holds the final weights, so it holds
   every gate before it too: a daily BTC gate under a 7-day cadence acts weekly.
   A gate that acts daily over a longer hold is the position-layer pattern in
-  `composition_patterns`. Say which one the strategy does.
+  `composition_patterns`: its `TradeManager` rules (a `MaxHold`, an exit on the
+  gate) hold each trade until a rule closes it, which is one choice. A literal
+  rank-and-select re-picks every bar, so a coin leaves when it drops out of the
+  top N. The person's words decide which; say which one the strategy does.
 - **Branches** are a dict step with string keys, not a `Parallel(...)` call,
   followed by a composer or `Extract("name")`. After
   `PriceDataLoader(), Store("ohlcv")`:
@@ -339,8 +341,9 @@ fix over curve-fitting one bad window; the next change is one small edit
   for a constant basket. Set nothing the person did not ask for, and say how it
   trades ("orders only when the picks change").
 - **Universe** is required: coins they named are `mode="manual"`, a scope they
-  described is a criteria universe (`top_volume`, `category`); never write
-  `resolved=`.
+  described is a criteria universe (`top_volume`, `category`); with no coins and
+  no size named it is the 40 most traded (`top_n=40`), and "top N perps" is
+  `top_n=N`; never write `resolved=`.
 
 ## The steps
 
@@ -363,13 +366,19 @@ fix over curve-fitting one bad window; the next change is one small edit
 6. Save with a name and the person's words as the description. A change to a
    saved strategy takes the same steps with its `strategy_id` and saves as its
    next version. A backtest of the saved version is one run of the plan's
-   backtest allowance.
+   backtest allowance; one ask is one backtest, and a variant or another
+   window is offered in one line, not run unasked. "Try it with X" asks for numbers: the change saved and
+   read back, and a backtest beside the last one when their words ask how it
+   does.
+7. A signal file: after the save, `keel_screener_run` on it gives its values
+   now. Read back the values, their range, how many coins have one, and the
+   unit.
 
 ## The shape
 
 ```python
 Globals(target_timeframe="1d")
-Universe(mode="top_volume", top_n=30, market="perp")
+Universe(mode="top_volume", top_n=40, market="perp")
 Execution(rebalance="buffered", buffer_threshold=0.2)
 Pipeline([
     PriceDataLoader(),
@@ -377,7 +386,7 @@ Pipeline([
     ForecastScaler(avg_abs_target=10.0),
     ForecastCapper(limit=20.0),
     ForecastWeightNormalizer(target_leverage=1.0),
-], name="momentum_top30")
+], name="momentum_top40")
 ```
 
 Read it back in plain words: the rules as built, the clock, the coins, how it

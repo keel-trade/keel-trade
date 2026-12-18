@@ -1406,6 +1406,33 @@ def registration_mode(tool_name: str) -> str:
     return "legacy"
 
 
+def listed_fee_envelope(envelope_json: str) -> str:
+    """``envelope_json`` with every string value named in the listed connector's fee words (Q-11066), on the listed
+    profile; every other profile's envelope, and a listed one that does not carry the name, byte for byte.
+
+    The one listed pass over a whole result: :func:`result_for_mode` runs it before the envelope is split into its
+    channels, so the text block, ``structuredContent`` and the card's ``_meta`` all come from the swapped envelope, in
+    every registration mode, and no tool's raw keel-api field can carry "Keel's builder fee" past it
+    (``_listed_projection.listed_fee_strings``; the phrase map is ``listed_fee_words``, the text path's own). Keys are
+    never touched. A body that is not JSON is a plain string value, swapped whole.
+    """
+    if not is_listed_profile():
+        return envelope_json
+    from pipeline_engine.backtest_config import BUILDER_FEE, listed_fee_words
+
+    # JSON writes the name's characters as they are (an apostrophe and spaces are never escaped), so a body without
+    # the name needs no parse and is returned as it came.
+    if BUILDER_FEE not in envelope_json:
+        return envelope_json
+    from ._listed_projection import listed_fee_strings
+
+    try:
+        envelope = json.loads(envelope_json)
+    except ValueError:
+        return listed_fee_words(envelope_json)
+    return json.dumps(listed_fee_strings(envelope), default=str)
+
+
 def result_for_mode(mode: str, envelope_json: str, tool_name: str) -> Any:
     """The FastMCP result for one envelope, in this tool's registration mode.
 
@@ -1423,6 +1450,8 @@ def result_for_mode(mode: str, envelope_json: str, tool_name: str) -> Any:
     """
     from keel.plans_link import at_boundary, with_talking_point
 
+    # Q-11066: on the listed connector the whole result names Keel's fee as its text does (D-12), data included.
+    envelope_json = listed_fee_envelope(envelope_json)
     # QD-102, Q-10610: on Claude only, the plans-link line rides the structured result too (its last talking point),
     # for a host whose model reads `structuredContent` alone. Every other client: the same string.
     envelope_json = with_talking_point(envelope_json)

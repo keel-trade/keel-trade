@@ -251,13 +251,16 @@ def test_the_edge_goes_through_and_one_past_it_is_refused_over_the_wire(
     assert calls[0][2][param] == edge  # … exactly as asked
 
 
-def test_live_monitor_refuses_a_limit_past_the_views_own_cap():
-    """Orders, trades and executions stop at 200; weights-history at 5000."""
+def test_live_monitor_reads_a_limit_past_the_views_own_cap_at_the_cap():
+    """Orders, trades and executions stop at 200; weights-history at 5000. Q-11068: past the view's cap the read
+    asks for the cap and says so (``limit_note``), where it was refused (``argument_out_of_range``) before."""
     calls, body = _wire(
-        "keel_live_monitor", {"deployment_id": "dep_1", "view": "trade_history", "limit": 300}
+        "keel_live_monitor",
+        {"deployment_id": "dep_1", "view": "trade_history", "limit": 300},
+        get=lambda p, q: {"data": [], "pagination": {}},
     )
-    assert calls == [] and body.get("code") == "argument_out_of_range", body
-    assert "trade_history" in body["message"] and "200" in body["message"]
+    assert calls[-1][1] == "/v1/deployments/dep_1/trades" and calls[-1][2]["limit"] == 200, calls
+    assert "the trade_history view returns at most 200 per call" in body["limit_note"], body
 
     calls, body = _wire(
         "keel_live_monitor",

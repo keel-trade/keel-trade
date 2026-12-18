@@ -697,7 +697,11 @@ def test_the_hosted_note_schema_is_todays(tools):
     assert (
         "about" not in tool.listed_input_schema["properties"]
     )  # hosted: a record is keel_record (QD-85)
-    assert tool.listed_level1_description is None  # the hosted description budget is untouched
+    # Q-11050 trimmed one sentence of the hosted level 1 copy to fit keel_backtest_cancel and keel_shares_list in
+    # the budget; a trim only shortens, and it brings no `about` onto hosted.
+    trims = tool.listed_level1_description
+    assert trims and all(len(new) < len(old) for old, new in trims)
+    assert not any("about" in new for _, new in trims)
 
 
 def test_off_a_note_is_todays_call(tools):

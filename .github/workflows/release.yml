@@ -1,0 +1,333 @@
+name: Release
+
+# Builds and publishes keel-trade FROM THIS PUBLIC REPO, as Keel, from one
+# version (the tag), with no long-lived secrets: PyPI and the MCP Registry both
+# trust this repo's GitHub OIDC token, and the release upload uses the run's
+# own short-lived token. PyPI's provenance and the bundle's attestation then
+# name keel-trade/keel-trade, which anyone can verify.
+#
+# Triggers (nothing else, by design):
+#   - push of a v<X.Y.Z> tag: the Keel monorepo's mirror sync pushes it after
+#     its gates pass (sdk-v<X.Y.Z> there, v<X.Y.Z> here).
+#   - workflow_dispatch: a dry run that builds the chosen ref as <X.Y.Z>.dev<N>
+#     and publishes ONLY to TestPyPI. It never touches PyPI, the release or
+#     the registry.
+#
+# Who publishes is the one-word switch .github/release-publisher. While it says
+# `monorepo`, the private monorepo still uploads to PyPI and the release, and a
+# tag push here only BUILDS and verifies (a rehearsal on every release). When
+# it says `public`, the jobs below publish and the monorepo's upload steps skip
+# (they read the same file). Flipping it is a founder decision (spec 05 §2.4).
+#
+# Jobs: build (no publish rights) -> pypi (environment `pypi`, OIDC) ->
+# github-release (attest the bundle, attach it with SHA256SUMS, publish the
+# draft once) -> registry (server.json stamped from the tag, mcp-publisher
+# with GitHub OIDC). Only the publish jobs get id-token: write.
+#
+# Maintained in the Keel monorepo at
+# packages/keel-trade/public-overlay/.github/workflows/release.yml (the mirror
+# copies it here); infrastructure/ci/public_release_workflow_test.py holds its
+# shape (tag-only triggers, SHA pins, permissions, the version check).
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Dry run: build this ref as <X.Y.Z>.dev<N> and publish it to TestPyPI only"
+        type: choice
+        options:
+          - testpypi
+        default: testpypi
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and verify (no publish rights)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      publisher: ${{ steps.publisher.outputs.publisher }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node 20 (for @anthropic-ai/mcpb)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+
+      - name: Who publishes (.github/release-publisher)
+        id: publisher
+        run: |
+          set -euo pipefail
+          publisher=$(python .github/scripts/release_tools.py publisher)
+          echo "publisher=$publisher" >> "$GITHUB_OUTPUT"
+          echo "Publisher: $publisher"
+
+      # The one version: on a tag push the tag must be v<X.Y.Z> and equal
+      # pyproject.toml's version and keel/__init__.py's __version__, or the
+      # run stops here with nothing built. A dry run stamps <X.Y.Z>.dev<N>
+      # into both so TestPyPI accepts a fresh upload every time.
+      - name: Version from the tag (check) or a dev number (dry run)
+        id: version
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            version=$(python .github/scripts/release_tools.py check-version --tag "$GITHUB_REF_NAME")
+          else
+            version=$(python .github/scripts/release_tools.py dev-version --number "${GITHUB_RUN_NUMBER}${GITHUB_RUN_ATTEMPT}")
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version: $version"
+
+      - name: Build sdist and wheel from the public tree
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check build==1.6.1
+          python -m build --outdir dist-py .
+          ls -l dist-py
+          test -f "dist-py/keel_trade-${VERSION}-py3-none-any.whl"
+          test -f "dist-py/keel_trade-${VERSION}.tar.gz"
+          test "$(ls dist-py | wc -l)" -eq 2
+
+      - name: Smoke-test the wheel in a clean venv
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/smoke"
+          "$RUNNER_TEMP/smoke/bin/pip" install --disable-pip-version-check "dist-py/keel_trade-${VERSION}-py3-none-any.whl"
+          "$RUNNER_TEMP/smoke/bin/python" -c "import keel, pipeline_engine, timeframes, sys; sys.exit(0 if keel.__version__ == '${VERSION}' else 'version mismatch: ' + keel.__version__)"
+          "$RUNNER_TEMP/smoke/bin/keel" --help > /dev/null
+
+      - name: Build the .mcpb bundle
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          python scripts/build_mcpb.py
+          test -f "dist/keel-trade-${VERSION}.mcpb"
+
+      - name: Upload the Python distributions
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: python-dist
+          path: dist-py/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mcpb
+          path: dist/keel-trade-${{ steps.version.outputs.version }}.mcpb
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Summary
+        env:
+          PUBLISHER: ${{ steps.publisher.outputs.publisher }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            echo "## keel-trade ${VERSION}"
+            echo ""
+            echo "- Trigger: ${GITHUB_EVENT_NAME} on ${GITHUB_REF}"
+            echo "- Publisher switch: \`${PUBLISHER}\`"
+            if [[ "$GITHUB_EVENT_NAME" == "push" && "$PUBLISHER" != "public" ]]; then
+              echo "- Built and verified only: the monorepo still publishes this release."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  testpypi:
+    name: Publish the dry run to TestPyPI
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/keel-trade/${{ needs.build.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the Python distributions
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: python-dist
+          path: dist/
+
+      - name: Publish to TestPyPI (trusted publishing, attestations)
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          packages-dir: dist/
+          attestations: true
+
+  pypi:
+    name: Publish to PyPI
+    if: github.event_name == 'push' && needs.build.outputs.publisher == 'public'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The `pypi` environment is the gate: tag policy v*, a required reviewer
+    # (keel-trade) who approves once the monorepo's SDK Release tests are green.
+    environment:
+      name: pypi
+      url: https://pypi.org/project/keel-trade/${{ needs.build.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the Python distributions
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: python-dist
+          path: dist/
+
+      - name: Publish to PyPI (trusted publishing, PEP 740 attestations)
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+        with:
+          packages-dir: dist/
+          attestations: true
+
+  github-release:
+    name: Attest the bundle and publish the release
+    if: github.event_name == 'push' && needs.build.outputs.publisher == 'public'
+    needs: [build, pypi]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mcpb
+          path: dist/
+
+      # Minted in this PUBLIC repo, so the attestation is on public Sigstore:
+      # anyone can run `gh attestation verify keel-trade-<X.Y.Z>.mcpb -R
+      # keel-trade/keel-trade` (closes spec 07 Q9).
+      - name: Attest build provenance (versioned bundle)
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: dist/keel-trade-${{ needs.build.outputs.version }}.mcpb
+
+      # Publish-once-complete (spec 07 §8.3): the mirror sync creates the
+      # release as a DRAFT; every asset is attached before it is published,
+      # once. A published release is never touched again (re-runs no-op).
+      - name: Attach bundle, alias and SHA256SUMS, then publish once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          TAG="$GITHUB_REF_NAME"
+          REPO="$GITHUB_REPOSITORY"
+          cd dist
+          BUNDLE="keel-trade-${VERSION}.mcpb"
+          test -f "$BUNDLE"
+
+          for i in $(seq 1 18); do
+            if gh release view "$TAG" -R "$REPO" > /dev/null 2>&1; then
+              break
+            fi
+            echo "Waiting for the draft release $TAG (attempt $i/18)"
+            sleep 10
+          done
+          if ! gh release view "$TAG" -R "$REPO" > /dev/null 2>&1; then
+            echo "No release for $TAG after 3 min; creating the draft here."
+            gh release create "$TAG" -R "$REPO" --draft --verify-tag --title "$TAG" \
+              --notes "See [CHANGELOG.md](https://github.com/${REPO}/blob/main/CHANGELOG.md) for full notes."
+          fi
+          if [[ "$(gh release view "$TAG" -R "$REPO" --json isDraft --jq '.isDraft')" != "true" ]]; then
+            echo "Release $TAG is already published; its assets are frozen. Nothing to do."
+            exit 0
+          fi
+
+          cp "$BUNDLE" keel-trade-latest.mcpb
+          sha256sum "$BUNDLE" keel-trade-latest.mcpb > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$TAG" -R "$REPO" --clobber "$BUNDLE" keel-trade-latest.mcpb SHA256SUMS
+          gh release edit "$TAG" -R "$REPO" --draft=false
+          {
+            echo "## Release $TAG published"
+            echo ""
+            echo "- Verify the bundle: \`gh attestation verify $BUNDLE -R $REPO\`"
+            echo "- Or: \`sha256sum -c SHA256SUMS\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  registry:
+    name: Publish server.json to the MCP Registry
+    if: github.event_name == 'push' && needs.build.outputs.publisher == 'public'
+    needs: [build, github-release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # Pinned by content: the tarball's sha256 from the release's own digest,
+      # checked locally on 2026-12-18 (v1.8.23, published 2026-12-06: past the
+      # 7-day cooldown, spec 07 SC-1). Bump both together, deliberately.
+      MCP_PUBLISHER_VERSION: v1.8.23
+      MCP_PUBLISHER_SHA256: d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mcpb
+          path: dist/
+
+      - name: Stamp server.json (and glama.json if versioned) from the tag
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/release_tools.py stamp --version "$VERSION" \
+            --mcpb "dist/keel-trade-${VERSION}.mcpb" --repo "$GITHUB_REPOSITORY"
+          cat server.json
+
+      - name: Install mcp-publisher (version and sha256 pinned)
+        run: |
+          set -euo pipefail
+          test "$(uname -s)-$(uname -m)" = "Linux-x86_64"
+          archive=mcp-publisher_linux_amd64.tar.gz
+          curl --fail --location --silent --show-error --retry 3 --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/${archive}"
+          echo "${MCP_PUBLISHER_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" mcp-publisher
+
+      - name: Validate, log in with GitHub OIDC, publish
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/mcp-publisher" validate server.json
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish server.json

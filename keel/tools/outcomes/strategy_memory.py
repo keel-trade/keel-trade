@@ -166,9 +166,9 @@ def _read_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
 
 #: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
 #: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
-_LISTED_LEVEL1_STRATEGY_NOTES_READ = (
-    "Reads the notes saved on one of the caller's strategies, kept across sessions (adding one is "
-    "`keel_strategy_notes_add`). The result carries `notes`: the most recent `limit` notes (default "
+_LISTED_LEVEL1_STRATEGY_NOTES_READ = (  # Q-11050: "saved" and "The result carries" said in fewer words
+    "Reads the notes on one of the caller's strategies, kept across sessions (adding one is "
+    "`keel_strategy_notes_add`). It returns `notes`: the most recent `limit` notes (default "
     "10), newest first, each with its text, author and time — why prior changes were made, baseline "
     "metrics, known risks."
 )
@@ -452,6 +452,14 @@ STRATEGY_MEMORY_WRITE = register(
         ),
         # Listed copy (R-4): the same text minus the `role` sentence — the listed
         # schema omits `role` (every note from a connector is the agent's).
+        # Q-11050: the new definitions drop two words the sentence already carries.
+        listed_level1_description=(
+            (
+                "A note is a brief, strategy-specific record (a rationale, a baseline, a risk), not a transcript "
+                "of the conversation.",
+                "A note is a brief record (a rationale, a baseline, a risk), not a transcript.",
+            ),
+        ),
         listed_description=(
             "Add a note to a strategy's saved notes, kept with the strategy in the user's "
             "Keel account and returned by `keel_strategy_notes_read` in later sessions. "

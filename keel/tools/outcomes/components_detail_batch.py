@@ -163,11 +163,11 @@ def left_out_page(results: dict[str, Any]) -> dict[str, Any]:
 
 #: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
 #: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+#: Q-11050: the contract list is `keel_components_get`'s own (its description lists it), so it is named, not repeated.
 _LISTED_LEVEL1_COMPONENTS_GET_MANY = (
-    "Fetches the full contracts of several components in one call (one alone is "
-    "`keel_components_get`; finding them, `keel_components_search`). Each one's parameter list, type "
-    "signature, slot reads and writes and examples, what a pipeline's wiring is checked against, with"
-    " found / missing counts. An unknown name is reported as missing, not a failed call."
+    "Fetches the full contracts of several components in one call, each as `keel_components_get` reads one "
+    "(finding them is `keel_components_search`), with found / missing counts. An unknown name is reported as "
+    "missing, not a failed call."
 )
 
 COMPONENTS_DETAIL_BATCH = register(

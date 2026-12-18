@@ -104,8 +104,8 @@ sees it; elsewhere its markdown stands in. Then, in prose: the date range
 (always — comparisons across ranges are meaningless), the top-3 / bottom-3
 contributors (a Sharpe carried by one asset is a different result from one
 spread across thirty), best and worst month. `Sharpe > 3.0` or `Total Return >
-500%` on a long window is unusual for a real edge; say so plainly —
-`overfit-check` is the robustness check for a result like that.
+500%` on a long window is rare for an edge that lasts: a fact to give beside
+the number, with `overfit-check` as the person's option to test it.
 
 ## Step 4 — Reason about it
 
@@ -167,7 +167,8 @@ return, max DD, window, one-line interpretation. End the reply with the
   is read with `keel_backtest_summarize(backtest_id=...)`; run a backtest when
   none matches or the person asks. With no dates a run takes the strategy
   clock's default window. Several runs are read with one
-  `keel_backtest_compare`.
+  `keel_backtest_compare`. One ask is one run: a grid, another window or a
+  variant is named in one line rather than run.
 - **The window, always.** Name the dates; results over different windows do not
   compare. When a new period is read, set it beside the period the strategy was
   built on.

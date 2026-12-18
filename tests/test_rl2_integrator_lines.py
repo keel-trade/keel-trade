@@ -90,7 +90,9 @@ def test_a_no_card_run_answer_is_at_most_half_and_keeps_every_fact(name):
     assert _size(got) * 2 <= _size(today), (_size(got), _size(today))
     left = got["left_out"]
     assert left["line"] == _channels.NO_CARD_LEFT_OUT_LINE
-    assert {"curve.points", "render", "metrics_raw", "view.tiles", "view.more_tiles"} <= set(left["fields"])
+    assert {"curve.points", "render", "metrics_raw", "view.tiles", "view.more_tiles"} <= set(
+        left["fields"]
+    )
     assert "keel_backtest_summarize" in left["fields"]["curve.points"]
     kept = _facts({k: v for k, v in got.items() if k != "left_out"})
     for tile in env["view"]["tiles"] + env["view"]["more_tiles"]:
@@ -128,7 +130,9 @@ def test_a_no_card_compare_keeps_every_fact_and_its_own_left_out():
 def test_unrestated_keeps_a_member_with_any_fact_said_nowhere_else():
     block = {"said": {"a": 1.5, "b": "x"}, "unsaid": {"a": 1.5, "c": 7}, "none": None}
     assert _channels.unrestated(block, {"m": [1.5, "x"]}) == {"unsaid": {"a": 1.5, "c": 7}}
-    assert _channels.unrestated({"said": -2.0}, {"m": 2.0}) is None  # a signed drawdown is the same fact
+    assert (
+        _channels.unrestated({"said": -2.0}, {"m": 2.0}) is None
+    )  # a signed drawdown is the same fact
     assert _channels.unrestated([{"a": 1}, {"a": 2}], {"m": 1}) == [None, {"a": 2}]
 
 
@@ -153,7 +157,10 @@ def test_a_no_card_data_page_keeps_its_rows_and_a_card_client_keeps_todays():
 
 def test_the_conditions_line_joins_its_words_and_first_trading_day():
     env = {
-        "conditions": {"words": "Ran 365 days on 10 coins.", "first_trading_day_line": "Trading starts Mar 2."},
+        "conditions": {
+            "words": "Ran 365 days on 10 coins.",
+            "first_trading_day_line": "Trading starts Mar 2.",
+        },
         "view": {"markdown": "m"},
     }
     assert _channels.level1_lines(env, "backtest")[0] == (
@@ -174,12 +181,25 @@ def test_the_new_keys_have_homes_and_text_lines():
     assert strategy <= _channels.CHANNEL_MAP["strategy"].level1_structured
     said = {key for key, *_ in _channels.LEVEL1_TEXT_LINES["strategy"]}
     assert strategy <= said
-    study = {"tried", "config_set", "versions_tried_by_family", "no_data", "applied", "document"}
+    # Q-11068: `part`, a chart or output read's part with no results (its words lead the study's text block).
+    study = {
+        "tried",
+        "config_set",
+        "versions_tried_by_family",
+        "no_data",
+        "applied",
+        "document",
+        "part",
+    }
     assert study == _channels.CHANNEL_MAP["study"].level1_structured
 
 
 def test_a_study_read_with_its_tried_block_logs_no_missing_home(caplog):
-    env = {"study": {"study_id": "stu_x"}, "tried": {"words": "3 tried"}, "view": {"kind": "study", "size": "view"}}
+    env = {
+        "study": {"study_id": "stu_x"},
+        "tried": {"words": "3 tried"},
+        "view": {"kind": "study", "size": "view"},
+    }
     with _toolsets.level1_context(ON):
         _channels.partition(env, "study", move_card=True)
     assert "has no declared home" not in caplog.text
@@ -187,7 +207,12 @@ def test_a_study_read_with_its_tried_block_logs_no_missing_home(caplog):
 
 def test_a_plans_document_is_never_moved_by_the_bound():
     document = "x" * 20_000
-    env = {"plan_id": "pln_x", "document": document, "words": {"line": "w"}, "view": {"kind": "study", "size": "receipt"}}
+    env = {
+        "plan_id": "pln_x",
+        "document": document,
+        "words": {"line": "w"},
+        "view": {"kind": "study", "size": "receipt"},
+    }
     with _toolsets.level1_context(ON):
         got, card = _channels.partition(env, "study", move_card=True)
     assert got["document"] == document and got["words"] == {"line": "w"} and "words" not in card
@@ -238,7 +263,9 @@ def test_a_strategy_and_a_backtest_share_say_their_page_is_a_snapshot(monkeypatc
     monkeypatch.setattr(_toolsets, "level1_on", no_read)
     # The snapshot line reads no switch; the answer's page does (level 3 item 6: /share-links with level 1
     # `shares`), driven in test_s2_shares_screens_level1, so it is stubbed here.
-    monkeypatch.setattr(share_create, "share_hero_url", lambda target_type, target_id, ctx: "https://app.test/x")
+    monkeypatch.setattr(
+        share_create, "share_hero_url", lambda target_type, target_id, ctx: "https://app.test/x"
+    )
 
     class Client:
         def post(self, path, json=None, **params):
@@ -258,7 +285,9 @@ def test_a_strategy_and_a_backtest_share_say_their_page_is_a_snapshot(monkeypatc
         "it does not change, and a link cannot be edited."
     )
     assert "btr_2 as it ran" in backtest["snapshot_line"]
-    assert share_create.snapshot_line("paper", {}, "dep_x") is None  # control: a paper page follows its run
+    assert (
+        share_create.snapshot_line("paper", {}, "dep_x") is None
+    )  # control: a paper page follows its run
 
 
 # ── The hosted backtest run's wait (the coordinator's ruling beside L2-81) ───────────────────────────────────────
@@ -288,7 +317,9 @@ def test_a_pinned_id_is_refused_with_the_form_that_works_with_level1_on():
     assert refusal is not None and refusal.input == {"strategy_id": sid, "version": "4"}
     assert "version 4" in str(refusal)
     today = choice_violation(tool, {"strategy_id": f"{sid}@4"})
-    assert today is not None and today.input == {"strategy_id": f"{sid}@4"}  # control: off, today's refusal
+    assert today is not None and today.input == {
+        "strategy_id": f"{sid}@4"
+    }  # control: off, today's refusal
 
 
 # ── L2-90's pair: a compose save carries the version's settings ──────────────────────────────────────────────────
@@ -331,7 +362,9 @@ def test_a_served_topic_named_like_a_chat_tool_is_not_a_tool_mention():
     that is no served topic) still counts, so the guard is not blinded."""
     from tests._surface_fixtures import SERVED_DOC_TOPICS, chat_tool_names, tool_name_hits
 
-    assert "composition_patterns" in chat_tool_names() and "composition_patterns" in SERVED_DOC_TOPICS
+    assert (
+        "composition_patterns" in chat_tool_names() and "composition_patterns" in SERVED_DOC_TOPICS
+    )
     listed = frozenset({"keel_help"})
     assert tool_name_hits('read `keel_help(topic="composition_patterns")`', listed) == []
     other = sorted(chat_tool_names() - SERVED_DOC_TOPICS)

@@ -83,8 +83,9 @@ _CLASSED_VIEWS = frozenset({"equity", "pnl", "stats"})
 # Views that take an optional `limit` query param, and keel-api's bound on
 # it (`routers/live.py`: `Query(50, ge=1, le=200)` on orders / trades /
 # executions, `Query(500, ge=1, le=5000)` on weights/history). The schema
-# declares the widest (1-5000); a view's own cap is checked in the handler,
-# so a value past it is refused with the view named instead of 422ing.
+# declares the widest (1-5000); a value past the view's own cap is read at the
+# cap and the answer says so (`limit_note`, Q-11068: `{view: "trades", limit:
+# 500}` was refused 18 times for one ChatGPT user, where 200 rows answered).
 _PAGINATED_VIEWS: dict[str, int] = {
     "orders": 200,
     "trades": 200,
@@ -1145,17 +1146,12 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             # Level 1 (X15, Q-9651): each row's return including open positions, beside today's realised total.
             params["include"] = BOOK_RETURN
     limit = args.get("limit")
+    limit_note: str | None = None
     if limit is not None and effective_view in _PAGINATED_VIEWS:
         cap = _PAGINATED_VIEWS[effective_view]
         if int(limit) > cap:
-            shown = listed_enum("keel_live_monitor", "view", [effective_view])[0]
-            raise ValidationError(
-                f"`limit` must be from 1 to {cap} for the {shown} view (got {int(limit)}).",
-                error_code="argument_out_of_range",
-                suggestion=f"Re-call with `limit` at most {cap}; nothing was read.",
-                input={"limit": limit},
-            )
-        params["limit"] = int(limit)
+            limit_note = capped_limit_note(effective_view, cap, args)
+        params["limit"] = min(int(limit), cap)
     if effective_view == "trades":
         for key, allowed in _TRADE_SORTS.items():
             val = args.get(key)
@@ -1411,9 +1407,25 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             **health_blocks,
             **overview_extra,
             **book_blocks,
+            **({"limit_note": limit_note} if limit_note else {}),
             "render": render,
         },
     )
+
+
+def capped_limit_note(view: str, cap: int, args: dict) -> str:
+    """Q-11068: what a read past a view's row cap says. The trades view's default order is newest first
+    (`routers/live.py` `list_trades`: `trade_time` DESC), so its rows are the most recent; another order or view is
+    said as the rows read. A paginated view (trades) names its cursor for the rest. The view is named as the caller
+    spelled it (both profiles take both spellings, ``canonical_view``)."""
+    shown = str(args.get("view") or view)
+    newest = view == "trades" and args.get("sort_by") in (None, "", "trade_time")
+    newest = newest and args.get("sort_dir") in (None, "", "desc")
+    lead = f"Showing the most recent {cap}" if newest else f"Showing {cap} rows"
+    note = f"{lead}; the {shown} view returns at most {cap} per call."
+    if view == "trades":
+        note += " The page's `pagination` cursor reads the next page."
+    return note
 
 
 _DESCRIPTION = (

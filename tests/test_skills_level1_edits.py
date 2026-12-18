@@ -1,4 +1,5 @@
-"""The skills with level 1 on: four edited, five withheld (quant-direction-and-plans L2-65, L2-67; lane E1, round L2b).
+"""The skills with level 1 on: all nine carry level 1 text (quant-direction-and-plans L2-65, L2-67; lane E1, round L2b;
+lane SKILLS, round 11, 2026-12-17: the five E1 withheld got level 1 text and skill test 3, Q-11030).
 
 The skill test (batch 5, ``level-2-runs/SCORES-skills.md``) measured today's nine skills. Five measured Remove:
 ``overfit-check``, ``component-discovery``, ``portfolio-review``, ``strategy-fork-and-iterate`` and
@@ -18,7 +19,9 @@ The skill test (batch 5, ``level-2-runs/SCORES-skills.md``) measured today's nin
   today's description, and ``test_the_store_rendering_serves_the_level1_frontmatter`` is a strict expected failure
   that turns into a plain pass once the lines land.
 
-No skill joins ``SERVED_OVER_MCP`` here: a skill is served only after the next skill test shows its edit beats Without.
+Since lane SKILLS (Q-11030) no skill is withheld: the five E1 removed carry level 1 text of their own, written from
+skill test 1's findings (``SCORES-skills.md`` §4), and skill test 3 measured it. Which skills are served over MCP is
+``SERVED_OVER_MCP`` (``tests/test_skills_over_mcp.py``).
 
 SEEDS (2026-12-15, each through a monkeypatched reader or a scratch copy, the file green after each reversal):
 1. Before the SKILL.md edits this file reds on 33 of its 46 cases (no level 1 text, no ``level1:`` block, the removed skills'
@@ -44,8 +47,11 @@ SKILLS_DIR = Path(__file__).parent.parent / "keel" / "skills"
 AGENTS_MD = Path(__file__).parent.parent / "AGENTS.md"
 PROFILES = ("full", "listed")
 
-EDITED = ("strategy-creation", "screen-creation", "backtest-and-analyze", "deploy-and-monitor")
-REMOVED = (
+EDITED = (
+    "strategy-creation",
+    "screen-creation",
+    "backtest-and-analyze",
+    "deploy-and-monitor",
     "strategy-fork-and-iterate",
     "overfit-check",
     "portfolio-review",
@@ -58,6 +64,11 @@ WORD_BUDGET = {
     "screen-creation": 1200,
     "backtest-and-analyze": 400,
     "deploy-and-monitor": 400,
+    "strategy-fork-and-iterate": 400,
+    "overfit-check": 400,
+    "portfolio-review": 400,
+    "component-discovery": 400,
+    "recover-from-error": 400,
 }
 TOKEN_BUDGET = 5_000
 DESCRIPTION_CHAR_CAP = 1_024
@@ -83,11 +94,6 @@ STALE = {
     "keel_accounts_list": "refused on every key (no account scope)",
     "keel_strategy_status": "not served on the hosted connector",
     "keel_strategy_push": "not served on the hosted connector",
-    "overfit-check": "a withheld skill",
-    "recover-from-error": "a withheld skill",
-    "component-discovery": "a withheld skill",
-    "portfolio-review": "a withheld skill",
-    "strategy-fork-and-iterate": "a withheld skill",
 }
 STALE_ANYWHERE = ("turnover", "smooth the signal")  # "use buffered for turnover" (fork-and-iterate, deploy)
 
@@ -142,6 +148,39 @@ KEPT = {
         "fee_share",
         'keel_record(kind="terms"',
     ),
+    "strategy-fork-and-iterate": (
+        "keel_strategy_compose(dry_run=True",
+        "next version",
+        "keel_library_fork",
+        "settings_from",
+        "on_change",
+        "where the value came from",
+    ),
+    "overfit-check": (
+        'keel_research_plan(template="check"',
+        "keel_research_run",
+        "CostStress",
+        "Read every row",
+        "The bar is the person's",
+    ),
+    "portfolio-review": (
+        'keel_find(question="overview")',
+        "keel_live_monitor(deployment_id=...)",
+        "Broken, or a bad stretch",
+        "What a book made",
+    ),
+    "component-discovery": (
+        "Search the concept",
+        "keel_components_get_many(names=[...])",
+        "An empty search is a finding",
+        "pick_day",
+    ),
+    "recover-from-error": (
+        "A refusal carries its fix",
+        'keel_record(kind="preference"',
+        "keel_connection_check",
+        "where it lives",
+    ),
 }
 
 #: Inputs named in prose (not as a call), each checked against the tool's schema: (skill, tool, input, value or None).
@@ -152,6 +191,11 @@ PROSE_INPUTS = (
     ("backtest-and-analyze", "keel_backtest_summarize", "series", "totals"),
     ("backtest-and-analyze", "keel_backtest_summarize", "periods", "monthly"),
     ("deploy-and-monitor", "keel_paper_deploy", "terms", None),
+    ("strategy-fork-and-iterate", "keel_backtest_run", "set", None),
+    ("strategy-fork-and-iterate", "keel_strategy_compose", "settings_from", None),
+    ("overfit-check", "keel_research_plan", "days", None),
+    ("overfit-check", "keel_research_plan", "split", None),
+    ("component-discovery", "keel_backtest_run", "pick_day", None),
 )
 
 _CALL = re.compile(r"(keel_[a-z_]+)\(([^()]*)\)")
@@ -189,9 +233,11 @@ def _level1_description(name: str) -> str:
 
 
 def _served_on_listed(name: str) -> bool:
-    from keel.mcp.server import LISTED_EXCLUDED_SKILLS
+    """Whether the listed profile serves ``name``'s level 1 text (Q-11033: deploy-and-monitor's, on the Skills
+    extension), so its listed rendering is held to the listed tools and the method-only scan."""
+    from keel.mcp.server import LISTED_EXCLUDED_SKILLS, LISTED_LEVEL1_ADMITTED_SKILLS
 
-    return name not in LISTED_EXCLUDED_SKILLS
+    return name not in LISTED_EXCLUDED_SKILLS - LISTED_LEVEL1_ADMITTED_SKILLS
 
 
 def _outcomes() -> dict:
@@ -245,27 +291,14 @@ def _with_level1_line(monkeypatch, name: str, line: str) -> None:
     skills.list_skills.cache_clear()
 
 
-# ── the five withheld ──────────────────────────────────────────────────────
+# ── none withheld (Q-11030) ────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("name", REMOVED)
-def test_a_removed_skill_renders_no_text_with_level1_on(name):
-    for profile in PROFILES:
-        assert _on(name, profile).strip() == "# Method", f"{profile}/{name} still renders a level 1 body"
-        # Non-vacuity: today's text is still what level 1 off renders.
-        assert "# Method" in _off(name, profile) and len(_off(name, profile).split()) > 300
+def test_every_bundled_skill_carries_level1_text():
+    from keel.skills import level1_withheld
 
-
-def test_no_removed_skill_is_served_over_mcp():
-    from keel.mcp.skills_over_mcp import SERVED_OVER_MCP
-
-    assert set(REMOVED) | set(EDITED) == set(BUNDLED_SKILLS) and len(BUNDLED_SKILLS) == 9
-    assert not set(SERVED_OVER_MCP) & set(REMOVED), "a skill the skill test removed is served over MCP"
-
-
-@pytest.mark.parametrize("name", REMOVED)
-def test_a_removed_skill_carries_no_level1_frontmatter(name):
-    assert "level1" not in _frontmatter(name)
+    assert set(EDITED) == set(BUNDLED_SKILLS) and len(BUNDLED_SKILLS) == 9
+    assert not [n for n in BUNDLED_SKILLS if level1_withheld(n)]
 
 
 # ── the four edited: their text ────────────────────────────────────────────
@@ -321,7 +354,10 @@ def test_strategy_creation_teaches_a_signal_and_the_dsl_steps():
     positions = [on.find(step) for step in steps]
     assert -1 not in positions and positions == sorted(positions), dict(zip(steps, positions))
     signal = on[on.find("**A signal is not a strategy.**") :].split("\n- ", 1)[0]
-    assert 'roles={"momentum": "signal"}' in signal and "no sizer" in signal and "keel_screener_run" in signal
+    assert 'roles={"momentum": "signal"}' in signal and "no sizer" in signal and "(step 7)" in signal
+    # Skill test 2 §4 (Q-11031): the signal's screen run is a numbered step, not a clause in the gotcha.
+    step7 = on[on.find("\n7. A signal file") :].split("\n\n", 1)[0]
+    assert "keel_screener_run" in step7 and "range" in step7 and "unit" in step7
     shape = re.search(r"```python\n(.*?)```", on, re.S)
     assert shape, "the shape's code block is gone"
     assert 'Execution(rebalance="buffered", buffer_threshold=0.2)' in shape.group(1)
@@ -389,7 +425,7 @@ def test_the_listed_level1_texts_are_method_only():
         hits = _method_only_hits(text)
         assert not hits, f"{name}: " + "; ".join(hits)
         scanned += 1
-    assert scanned == 3, scanned  # deploy-and-monitor is never listed
+    assert scanned == 9, scanned  # deploy-and-monitor's level 1 text is listed since Q-11033
 
 
 # ── the level 1 frontmatter ────────────────────────────────────────────────
@@ -455,9 +491,4 @@ def test_agents_md_lists_every_bundled_skill_and_points_only_to_the_kept_ones():
         assert f"`{name}`" in section, f"AGENTS.md does not list {name}"
     for name in EDITED:
         assert re.search(rf"^- `{name}`: \S", section, re.M), f"AGENTS.md has no when-to-read line for {name}"
-    for name in REMOVED:
-        lines = [line for line in section.splitlines() if f"`{name}`" in line]
-        assert not [line for line in lines if line.startswith(("- ", "Use "))], (
-            f"AGENTS.md still points to {name}: {lines}"
-        )
     assert "repeatedly fails" not in section

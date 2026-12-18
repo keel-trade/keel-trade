@@ -208,10 +208,10 @@ def _data(args: dict, ctx, *, limit: int = LIST_ROWS_MAX):
     try:
         page = call(ctx, "get", data_path, params=params)
     except KeelError as err:
-        running = still_running(err, study, args)
-        if running is None:
+        answered = not_run_yet_read(err, study, args)
+        if answered is None:
             raise  # every other refusal is what it was, byte for byte
-        return running
+        return answered
     if limit == LIST_ROWS_MAX and model_sized_pages():
         # L2-31 (A-15): a page holds the rows its structured content can carry under 8,000 bytes; when fewer than
         # the page read, the page is read again at that size, so keel-api's own cursor names the rest. Q-9724
@@ -262,35 +262,138 @@ def still_running(err: KeelError, study: dict, args: dict):
     """Q-8754 part 2 (research spec 14 SC-12, §3.8): a chart or output read answered 409 ``RESEARCH_NOT_RUN_YET``
     while its step is RUNNING is progress, not a refusal. The study read made just before (it serves each step's
     ``run_state``) is the answer: the study as it stands, ``done: false`` and the next read
-    (``keel_research_get(study_id=…)``). None for anything else, so the refusal is raised as it was: another code,
-    or a step that failed, was not run, is not in the plan, or is a Draft's (``run_state.state`` is not
-    ``running``)."""
+    (``keel_research_get(study_id=…)``). None for anything else (:func:`not_run_yet_read` answers the other causes)."""
     from ._research_commands import refusal_code
 
     if refusal_code(err) != "RESEARCH_NOT_RUN_YET":
         return None
-    detail = err.detail if isinstance(getattr(err, "detail", None), dict) else {}
-    cause = detail.get("cause")
-    if isinstance(cause, dict) and cause.get("cause") and cause.get("cause") != "running":
-        # Q-9645 (X12): a served cause other than running is the answer, in its own words (apply_cause)
-        return None
-    step = _target_step(study, args)
-    state = next(
-        (
-            (row.get("run_state") or {}).get("state")
-            for row in study.get("steps") or []
-            if isinstance(row, dict) and row.get("id") == step
-        ),
-        None,
-    )
-    if step is None or (
-        state != "running" and not (isinstance(cause, dict) and cause.get("cause") == "running")
-    ):
+    kind, state = _part_state(err, study, args)
+    if not _filling(kind, state, study):
         return None
     read = {"study_id": args.get("study_id"), "version": args.get("version")}
     nxt = next_call("keel_research_get", {k: v for k, v in read.items() if v is not None})
     env = {**study, "done": False, "next": f"{nxt} reads it as it fills in."}
     return study_result(env, study_text(env), size=present_choice(args) or "view", mode="study")
+
+
+#: A study read's states while a run is in flight: a part that has not run yet is one the run will write.
+_IN_FLIGHT = frozenset({"running", "queued"})
+#: A step's ``run_state.state`` (``research.run_state.RUN_STATES``) that an in-flight run still writes, when the step
+#: is runnable on the reader's plan.
+_TO_BE_WRITTEN = frozenset({"needs_run", "reuses_all", "partial"})
+
+
+def _part_state(err: KeelError, study: dict, args: dict) -> tuple[str | None, dict | None]:
+    """``(cause, run_state)`` of the part a refused read was about: the refusal's served ``cause`` (Q-9645, X12:
+    asked with ``include=cause`` while level 1 is on), and the target step's ``run_state`` from the study read (None
+    when the study holds no such step, ``{}`` when the step carries none)."""
+    detail = err.detail if isinstance(getattr(err, "detail", None), dict) else {}
+    cause = detail.get("cause")
+    kind = cause.get("cause") if isinstance(cause, dict) and cause.get("cause") else None
+    step = _target_step(study, args)
+    row = next(
+        (r for r in study.get("steps") or [] if isinstance(r, dict) and r.get("id") == step),
+        None,
+    )
+    state = (row.get("run_state") or {}) if row is not None else None
+    return (str(kind) if kind else None), (dict(state) if isinstance(state, dict) else None)
+
+
+def _filling(kind: str | None, state: dict | None, study: dict) -> bool:
+    """The part is being written now: its served cause is ``running``; or, with no cause served, its step is
+    running; or it has not run yet inside a run that is in flight (a ``not_run`` cause, or a runnable step the run
+    still writes), so the run will write it."""
+    run = (state or {}).get("state")
+    if kind == "running" or (kind is None and run == "running"):
+        return True
+    if str((study.get("study") or {}).get("state") or "") not in _IN_FLIGHT:
+        return False
+    writes = run in _TO_BE_WRITTEN and (state or {}).get("runnable") is not False
+    return kind == "not_run" or (kind is None and writes)
+
+
+def not_run_yet_read(err: KeelError, study: dict, args: dict):
+    """Q-11068: a chart or output read refused 409 ``RESEARCH_NOT_RUN_YET`` answers as a read of the study, never a
+    failed call (12 of keel_research_get's 14 ChatGPT errors in 90 days were this designed refusal). The study read
+    made just before is the answer: the study as it stands, ``part`` (the view or output asked for, its state in the
+    served words) and the next call (``next``): the read that waits for it while it is being written
+    (:func:`still_running`, Q-8754), the plan of a retry for a failure a retry can change, the Draft's own run call
+    for a Draft that never ran; else none (``part.words`` say why: a part the plan does not include, a step that does
+    not apply, one that wrote nothing). None, so the refusal is raised as it was, for another code, a served
+    ``unknown`` cause (the study has no such step or part: the argument names nothing) and a view the study does not
+    hold with no cause served."""
+    from ._research_commands import refusal_code
+
+    if refusal_code(err) != "RESEARCH_NOT_RUN_YET":
+        return None
+    running = still_running(err, study, args)
+    if running is not None:
+        return running
+    kind, state = _part_state(err, study, args)
+    if kind == "unknown" or (kind is None and state is None):
+        return None
+    detail = err.detail if isinstance(getattr(err, "detail", None), dict) else {}
+    cause = detail.get("cause") if isinstance(detail.get("cause"), dict) else {}
+    served = " ".join(
+        str(cause[k]).strip()
+        for k in ("words", "next")
+        if isinstance(cause.get(k), str) and cause[k].strip()
+    )
+    said = (
+        served
+        or str(err.args[0] if err.args else "")
+        or "This part of the study has no results yet."
+    )
+    asked = {k: args[k] for k in ("view", "output") if args.get(k) is not None}
+    part = {**asked, "state": kind or (state or {}).get("state"), "words": said}
+    study_id = args.get("study_id")
+    env: dict = {**study, "part": part}
+    nxt = None
+    if study_id and kind == "failed" and cause.get("retry") is True:
+        retry = {
+            "study_id": study_id,
+            **({"version": args["version"]} if args.get("version") else {}),
+            "retry": True,
+        }
+        nxt = f"{next_call('keel_research_plan', retry)} plans a retry of what did not finish."
+    elif study_id and kind in (None, "not_run") and _a_draft(study):
+        from ._research_view import _draft_run_call
+
+        head = study.get("study") if isinstance(study.get("study"), dict) else {}
+        draft = head.get("draft") if isinstance(head.get("draft"), dict) else {}
+        nxt = _draft_run_call(
+            {"study": {"draft": {"version": head.get("version"), **draft}}}, study_id
+        )
+    if nxt is not None:
+        env["next"] = nxt
+    title = next(
+        (
+            str(r["title"])
+            for r in study.get("views") or []
+            if isinstance(r, dict) and r.get("title") and _is_view(r, args.get("view"))
+        ),
+        None,
+    )
+    what = title or (
+        f"Output {args['output']}" if args.get("output") else f"View {args.get('view')}"
+    )
+    lead = f"{what}: {said}" + (f" Next: {nxt}" if nxt else "")
+    text = f"{lead}\n\n{study_text(env)}"
+    if never_ran(env):
+        return study_result(env, text, size="receipt", mode="plan")
+    return study_result(env, text, size=present_choice(args) or "view", mode="study")
+
+
+def _a_draft(study: dict) -> bool:
+    """The read is of a saved Draft that has not run (``study.state`` ``planned``, or the head's ``draft`` is this
+    version): its run call is the next call."""
+    head = study.get("study") if isinstance(study.get("study"), dict) else {}
+    draft = head.get("draft") if isinstance(head.get("draft"), dict) else {}
+    return head.get("state") == "planned" or (
+        bool(draft)
+        and draft.get("version") == head.get("version")
+        and draft.get("can_run") is not False
+    )
 
 
 #: MCP-FINAL r2: the address read's ``by_reason`` counts in words, never the keys ("3 inert, 15 settable, 2 wiring"),

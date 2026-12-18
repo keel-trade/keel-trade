@@ -226,13 +226,14 @@ def test_the_store_rendering_names_its_reader():
 
 
 def test_the_store_rendering_differs_by_level1_only_where_fenced(monkeypatch):
-    # Since lane E1 (round L2b) every bundled skill carries level 1 fences (overfit-check's whole body sits in an off
-    # fence), so the subject is the target's today text, its own fence marker lines dropped, plus the seed.
+    # Every bundled skill carries level 1 text and a level1: frontmatter block since lane SKILLS (Q-11030), so the
+    # subject is a skill with none: the target's name, a plain frontmatter and one body line, plus the seed.
     target = "overfit-check"
-    fence_line = re.compile(r"^\s*<!-- (?:level1: off|/level1) -->\n", re.M)
-    raw = _REAL_READ(target)
-    assert fence_line.search(raw) and "level1: on" not in raw, "the subject's own fences are off-only markers"
-    unfenced = fence_line.sub("", raw)
+    unfenced = (
+        "---\nname: overfit-check\ndescription: >\n  Probe a result. Use when asked.\nreferences:\n"
+        '  - step: 1\n    topic: trading_domain\n    why: "the complexity ladder"\n---\n\n# Method\n\nBody line.\n'
+    )
+    assert "level1" not in unfenced and "level1" in _REAL_READ(target)
     extra = "<!-- level1: on -->\nOn line.\n<!-- /level1 -->\n<!-- level1: off -->\nOff line.\n<!-- /level1 -->"
 
     def read(skill_name: str) -> str:

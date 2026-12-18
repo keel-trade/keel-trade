@@ -321,6 +321,39 @@ def recent_runs(rows: list[dict] | None, *, limit: int = RECENT_RUNS_LIMIT) -> l
     return out
 
 
+def own_runs(rows: list[dict] | None) -> tuple[list[dict] | None, list[dict]]:
+    """Q-11063: ``(the user's own runs, the variation runs)`` of a listing. keel-api marks a run of a variation
+    (a study's nearby settings, or a variation run: a ``strategy.run_variations`` row) ``variation: true`` since
+    release-v1.220 (D-03); such a run records its base version's commit, so ``recent_runs`` showed it as one more
+    "v1" run and "compare my last two" picked a study's run. Level 1 off, or a listing with no mark: today's rows,
+    none left out."""
+    from ._toolsets import level1_on
+
+    if rows is None or not level1_on():
+        return rows, []
+    return [r for r in rows if r.get("variation") is not True], [
+        r for r in rows if r.get("variation") is True
+    ]
+
+
+def runs_left_out(varied: list[dict], listed: int) -> dict | None:
+    """``recent_runs_left_out``: how many of the listing's runs were variations, their ids (newest first, up to
+    :data:`RECENT_RUNS_LIMIT`) and one sentence that says where they went and how one is read. None when none was."""
+    if not varied:
+        return None
+    from ._surface_hints import tool_ref
+
+    ids = [r["run_id"] for r in recent_runs(varied)]
+    n = len(varied)
+    runs = "run" if n == 1 else "runs"
+    words = (
+        f"recent_runs lists this strategy's own runs. {n} of its last {listed} {runs} ran varied settings (a "
+        f"study's nearby settings or a variation) and {'is' if n == 1 else 'are'} left out; "
+        f"{tool_ref('keel_backtest_summarize')} reads one by its run_id: {', '.join(ids)}."
+    )
+    return {"count": n, "run_ids": ids, "words": words}
+
+
 def view_for_strategy(
     client: Any,
     strategy_id: str,
@@ -662,7 +695,12 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # The strategy's newest runs, every status (Q-2269): the run ids
     # `keel_backtest_summarize`, `keel_backtest_compare` and
     # `keel_share_create` take, so "my latest backtest" resolves from here.
-    body["recent_runs"] = recent_runs(runs)
+    # Q-11063: the user's own runs; the variation runs left out are counted beside them.
+    own, varied = own_runs(runs)
+    body["recent_runs"] = recent_runs(own)
+    left_out = runs_left_out(varied, len(runs or []))
+    if left_out is not None:
+        body["recent_runs_left_out"] = left_out
     view = None
     ref = None
     if version_payload is None and not _is_head(version):

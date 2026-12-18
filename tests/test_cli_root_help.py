@@ -80,11 +80,13 @@ def test_the_cli_reference_and_the_release_notes_name_compact_json_and_full():
     assert "--full" in section and "left_out" in section
     for command in compact_commands(research=True):
         assert f"`{command}`" in section, command
-    # The notes name it in the first release section that carries it: [Unreleased] until a release dates it, then
-    # that version's section (0.12.0, 2026-12-17).
+    # The notes name it in the release that carried it, 0.12.0 (2026-12-17), read by its heading: a later release
+    # adds a section above it, so a position ("the first dated section") stops finding it at the next version.
     changelog = (SDK / "CHANGELOG.md").read_text()
-    sections = [part.split("\n## [", 1)[0] for part in changelog.split("## [")[1:3]]
-    assert any("--full" in notes and "compact JSON" in notes for notes in sections)
+    parts = changelog.split("\n## [0.12.0] ", 1)
+    assert len(parts) == 2, "the CHANGELOG has no [0.12.0] section"
+    notes = parts[1].split("\n## [", 1)[0]
+    assert "--full" in notes and "compact JSON" in notes
 
 
 def test_the_cli_reference_names_the_hosted_screens_and_studies_as_served():

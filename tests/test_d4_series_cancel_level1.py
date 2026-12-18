@@ -133,4 +133,7 @@ def test_cancel_says_what_the_service_did():
     env = _call(cancel_tool, {"backtest_id": A}, client)
     assert env["summary"].startswith("Asked to stop.")
     assert cancel_tool.TOOL.annotations["destructiveHint"] is True
-    assert cancel_tool.TOOL.level1.local_only and series_tool.TOOL.level1.local_only
+    # Q-11050: the cancel is hostable (listed on hosted once LISTED_LEVEL1_TOOLS names it) with a mutation tier;
+    # the series read stays local only.
+    assert not cancel_tool.TOOL.level1.local_only and series_tool.TOOL.level1.local_only
+    assert cancel_tool.TOOL.hostable and cancel_tool.TOOL.rate_tier == "mutation"

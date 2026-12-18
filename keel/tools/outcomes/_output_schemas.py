@@ -1172,6 +1172,8 @@ _LEVEL1_PROPS: dict[str, dict[str, Any]] = {
         "next_call": _NULL_OBJ,
         "declarations_absent": _STR_LIST,
         "built_from_note": _STR,
+        # Q-11063: the variation runs `recent_runs` leaves out: `count`, `run_ids` (newest first) and `words`.
+        "recent_runs_left_out": _NULL_OBJ,
         # a version's settings block (L2-90), or a config diff's rows that differ (a list)
         "settings": {"type": ["object", "array"]},
         "words": _STR,
@@ -1202,6 +1204,8 @@ _LEVEL1_PROPS: dict[str, dict[str, Any]] = {
         "no_data": {"type": ["array", "object", "null"]},
         "applied": _NULL_OBJ,
         "document": _STR,
+        # Q-11068: the view or output a read asked for that has no results, its state and its served words.
+        "part": _NULL_OBJ,
     },
 }
 

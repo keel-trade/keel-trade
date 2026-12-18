@@ -5,6 +5,7 @@ in `keel.tools.outcomes` (see spec §4 + §12). A few non-tool CLI verbs
 live alongside as escape hatches:
 
   - `keel auth ...` — credential management (CLI-only; not an MCP tool)
+  - `keel connector token` — a hosted-connector token from a connector key (CLI-only)
   - `keel mcp serve ...` — MCP stdio entrypoint (CLI-only)
   - `keel universe ...` — hand-edit local universe.yaml (CLI-only)
   - `keel skills ...` — skill management placeholder (Phase 2D rewrite)
@@ -142,6 +143,7 @@ _outcomes_cli_register(cli, OUTCOMES)
 
 from keel.cli.commands.arm import arm  # noqa: E402
 from keel.cli.commands.auth import auth  # noqa: E402
+from keel.cli.commands.connector import connector  # noqa: E402
 from keel.cli.commands.context import context  # noqa: E402
 from keel.cli.commands.mcp_cmd import mcp  # noqa: E402
 from keel.cli.commands.open_cmd import open_cmd  # noqa: E402
@@ -158,6 +160,7 @@ cli.add_command(arm)
 cli.add_command(context)
 cli.add_command(project)
 cli.add_command(open_cmd)
+cli.add_command(connector)
 
 
 # ── L2-44: the global --dry-run on the hand-written commands ────────────
@@ -169,7 +172,7 @@ cli.add_command(open_cmd)
 
 #: The top-level names of the hand-written commands (everything added above).
 _DRY_RUN_HAND_WRITTEN = frozenset(
-    {"auth", "mcp", "universe", "skills", "arm", "context", "project", "open"}
+    {"auth", "mcp", "universe", "skills", "arm", "context", "project", "open", "connector"}
 )
 #: The hand-written commands that only read (they write no file, setting or request that changes anything).
 _DRY_RUN_READS = frozenset(

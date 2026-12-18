@@ -18,8 +18,12 @@ the one read.
 - An id, a share link (`https://…/share/<id>?ref=…`) or `share/<id>` is accepted (`_share_ref.share_id_of`).
 - A link that is already ended answers so and sends nothing (the call is safe to repeat).
 - Ending does not retract what a recipient already opened or copied (`share_create.py`'s sharing model).
-- Local only (`Level1("shares", local_only=True)`): the CLI and the local server, never the hosted connector (tool
-  spec §3.2). It exists only while level 1 is on and the service lists `shares`.
+- Local only (``Level1("shares", local_only=True)``): the CLI and the local server, never the hosted connector. Its
+  gate action, ``sharing.revoke``, is out of the hosted connector's scopes by rule (S-7), so Q-11050 put
+  ``keel_shares_list`` on hosted and kept this one off (the hosted list's answer sends the person to the shares page
+  instead). It exists only while level 1 is on and the service lists `shares`. It ends only a link the caller's own
+  org made: the row it reads is the org's own (``GET /v1/share-links/{id}`` answers ``SHARE_LINK_NOT_FOUND`` for
+  another org's link, and then nothing is sent), and it sends only that row's own ``DELETE`` of the same id.
 
 REGISTRATION (the integrator's, `handoffs/R3b-H.md`): the module's line in `OUT/__init__.py::_bootstrap`, its row in
 `_tool_classes.py` and in `_annotation_justifications.py` (destructive), and the local tool-count fixtures.
@@ -215,7 +219,8 @@ TOOL = register(
         handler=_handler,
         required_action="sharing.revoke",
         confirm_in_cli=True,
-        # Exists only while level 1 is on and the service lists `shares`; never on the hosted connector.
+        # Exists only while level 1 is on and the service lists `shares`; never on the hosted connector: its
+        # sharing.revoke is out of the connector set by rule (S-7, Q-11050).
         level1=Level1(SHARES_CAPABILITY, local_only=True),
     )
 )

@@ -695,8 +695,8 @@ _LISTED_LEVEL1_COMPONENTS_SEARCH = (
     "(several). `keyword` narrows, a natural-language `query` ranks; `category`, "
     "`input_type` / `output_type`, `after` / `before`; "
     "`clock_direction` filters to one re-clocking direction (resample raw data fine → coarse, project"
-    " signals coarse → fine). Domain concepts (beta hedge, regime) are components. Returns compact "
-    "entries (name, category, description, input/output type); for one, `keel_components_get`."
+    " signals coarse → fine). Domain concepts (beta hedge, regime) are components. Entries: name, "
+    "category, description, input/output type; one in full is `keel_components_get`."
 )
 
 COMPONENTS_SEARCH = register(

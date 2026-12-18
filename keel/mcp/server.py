@@ -657,22 +657,40 @@ def ownership_resource_payload(strategy_id: str) -> str:
 
 # Skills excluded from the listed-profile prompt surface — their bodies
 # guide workflows whose tools are not registered on that profile.
+#
+# A rule, not a rollout switch: ``deploy-and-monitor``'s level 1 off text
+# walks into a live deployment (``keel_live_deploy``, the wallet, going live),
+# and live trading is app-only on listed hosts. Prompts are registered once
+# for every caller and ``keel_help`` serves an off caller that text, so both
+# keep withholding it on listed.
 LISTED_EXCLUDED_SKILLS: frozenset[str] = frozenset({"deploy-and-monitor"})
+
+#: Excluded skills whose LEVEL 1 text the listed profile serves (Q-11033):
+#: the text is paper and monitoring, and hands real money to the Keel web app
+#: through ``keel_app_link`` with no live tool named
+#: (``tests/test_skills_level1_edits.py`` holds it to the listed tools and the
+#: method-only scan). Only a reader served the level 1 text is admitted: the
+#: Skills extension (``keel.mcp.skills_over_mcp``) serves level 1 callers only.
+LISTED_LEVEL1_ADMITTED_SKILLS: frozenset[str] = frozenset({"deploy-and-monitor"})
 
 #: Skills the listed screens flag admits (screeners L13): served on listed
 #: only while ``listed_screens_enabled()``; always on the full profile.
 LISTED_SCREEN_SKILLS: frozenset[str] = frozenset({"screen-creation"})
 
 
-def listed_excluded_skills() -> frozenset[str]:
+def listed_excluded_skills(*, level1: bool = False) -> frozenset[str]:
     """The skills the listed profile withholds from the CURRENT caller:
-    :data:`LISTED_EXCLUDED_SKILLS`, plus :data:`LISTED_SCREEN_SKILLS` while
-    the screens flag is off for them (read at call time)."""
+    :data:`LISTED_EXCLUDED_SKILLS` (less :data:`LISTED_LEVEL1_ADMITTED_SKILLS`
+    for a reader served the level 1 text), plus :data:`LISTED_SCREEN_SKILLS`
+    while the screens flag is off for them (read at call time)."""
     from keel.tools.outcomes._toolsets import listed_screens_enabled
 
+    excluded = (
+        LISTED_EXCLUDED_SKILLS - LISTED_LEVEL1_ADMITTED_SKILLS if level1 else LISTED_EXCLUDED_SKILLS
+    )
     if listed_screens_enabled():
-        return LISTED_EXCLUDED_SKILLS
-    return LISTED_EXCLUDED_SKILLS | LISTED_SCREEN_SKILLS
+        return excluded
+    return excluded | LISTED_SCREEN_SKILLS
 
 
 def _register_skill_prompts(mcp: "FastMCP") -> None:

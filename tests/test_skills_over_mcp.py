@@ -18,7 +18,7 @@ SEEDS (2026-12-15, a scratch copy of the SDK, each reverted by reversing the edi
    legacy off arm red (discover advertises the extension and ``skills/list`` answers instead of today's
    ``Method not found``); every list stays today's, because the catalog is empty for that caller.
 3. ``served_skill_names`` ignores the listed exclusions: ``test_each_caller_gets_its_own_rendering`` reds
-   (``deploy-and-monitor`` reaches the listed caller).
+   (``screen-creation`` reaches the listed caller with screens off).
 """
 
 from __future__ import annotations
@@ -244,8 +244,9 @@ def test_each_caller_gets_its_own_rendering(monkeypatch):
         for p, d in (("full", full), ("listed", listed), ("ls", listed_screens))
     }
     assert names["full"] == set(SERVABLE)
-    assert names["listed"] == set(SERVABLE) - {"deploy-and-monitor", "screen-creation"}
-    assert names["ls"] == set(SERVABLE) - {"deploy-and-monitor"}
+    # Q-11033: the listed profile serves deploy-and-monitor's level 1 text (paper, monitoring, the app hand-off).
+    assert names["listed"] == set(SERVABLE) - {"screen-creation"}
+    assert names["ls"] == set(SERVABLE)
     # A profile fence moves the bytes: a skill that carries one has another digest on the listed profile. Read over
     # the screens-on listing: since lane E1 (round L2b) the level 1 text's profile fence is screen-creation's refresh
     # line, and the five removed skills render no level 1 text.
@@ -496,11 +497,49 @@ def test_registration_is_idempotent():
 
 def test_the_served_list_is_the_skill_test_result():
     """QD-95 point 2: a skill is served over MCP only once it passes the skill test. Skill test 2
-    (``SCORES-skills2.md`` §7, fix round 2) served three; ``strategy-creation`` waits for its Sonnet edits."""
-    assert set(som.SERVED_OVER_MCP) == {"screen-creation", "backtest-and-analyze", "deploy-and-monitor"}
+    (``SCORES-skills2.md`` §7, fix round 2) served three; skill test 3 (lane SKILLS, Q-11030) measures the other six."""
+    assert set(som.SERVED_OVER_MCP) == {
+        "strategy-creation",
+        "screen-creation",
+        "strategy-fork-and-iterate",
+        "backtest-and-analyze",
+        "overfit-check",
+        "deploy-and-monitor",
+        "portfolio-review",
+        "component-discovery",
+        "recover-from-error",
+    }
     assert len(som.SERVED_OVER_MCP) == len(set(som.SERVED_OVER_MCP))
     assert set(som.SERVED_OVER_MCP) <= set(BUNDLED_SKILLS)
-    assert "strategy-creation" not in som.SERVED_OVER_MCP
+
+
+def _served_or_held_gaps(served, held) -> list[str]:
+    """What breaks the rule that every bundled skill is served over MCP or held with a written reason (Q-11032)."""
+    gaps = [f"{n}: neither served nor held" for n in BUNDLED_SKILLS if n not in served and n not in held]
+    gaps += [f"{n}: both served and held" for n in set(served) & set(held)]
+    gaps += [f"{n}: held with no reason" for n, why in held.items() if not str(why).strip()]
+    gaps += [f"{n}: not a bundled skill" for n in set(served) | set(held) if n not in BUNDLED_SKILLS]
+    return gaps
+
+
+def test_every_bundled_skill_is_served_or_held_with_a_reason():
+    """Q-11032: the served list was an allow-list, so six bundled skills sat unserved with no reason anywhere but a
+    comment, and the founder asked why. Now each is served, or ``HELD_FROM_MCP`` says what holds it.
+
+    SEED (2026-12-17, reversed by reversing the exact edit): ``"strategy-creation"`` removed from ``HELD_FROM_MCP``
+    while it is not served -> this arm reds naming it ("neither served nor held"); the control below stays green."""
+    assert not _served_or_held_gaps(som.SERVED_OVER_MCP, som.HELD_FROM_MCP)
+    assert len(som.SERVED_OVER_MCP) + len(som.HELD_FROM_MCP) == len(BUNDLED_SKILLS) == 9
+
+
+def test_control_the_served_or_held_check_names_each_gap():
+    """Control: the same check fires on each kind of gap, so the arm above is not green for the wrong reason."""
+    some, rest = BUNDLED_SKILLS[0], BUNDLED_SKILLS[1:]
+    assert len(_served_or_held_gaps((), {})) == len(BUNDLED_SKILLS)
+    assert _served_or_held_gaps(rest, {}) == [f"{some}: neither served nor held"]
+    assert _served_or_held_gaps(BUNDLED_SKILLS, {some: "why"}) == [f"{some}: both served and held"]
+    assert _served_or_held_gaps(rest, {some: " "}) == [f"{some}: held with no reason"]
+    assert _served_or_held_gaps(BUNDLED_SKILLS, {}) == []
 
 
 # ── the shipped list (fix round 2): off is today, on is the three with their level 1 text ──────────────────────
@@ -535,16 +574,16 @@ def _shipped(monkeypatch, profile: str, screens: bool) -> dict[str, bytes]:
 @pytest.mark.parametrize(
     ("profile", "screens", "names"),
     [
-        ("full", False, {"screen-creation", "backtest-and-analyze", "deploy-and-monitor"}),
-        ("listed", False, {"backtest-and-analyze"}),
-        ("listed", True, {"screen-creation", "backtest-and-analyze"}),
+        ("full", False, set(som.SERVED_OVER_MCP)),
+        ("listed", False, set(som.SERVED_OVER_MCP) - {"screen-creation"}),
+        ("listed", True, set(som.SERVED_OVER_MCP)),
     ],
     ids=["full", "listed", "listed-screens"],
 )
 def test_the_shipped_list_serves_an_on_caller_its_level1_text(monkeypatch, profile, screens, names):
-    """An on caller reads exactly the three on the full profile; the listed profile serves only what its prompts
-    already list (``deploy-and-monitor`` never). Each file is the level 1 rendering, which differs from the off
-    rendering for every one of the three, so the arm can tell them apart."""
+    """An on caller reads exactly the served list on the full profile; the listed profile also serves
+    ``deploy-and-monitor``'s level 1 text (Q-11033) and ``screen-creation`` with screens on. Each file is the level 1
+    rendering, which differs from the off rendering for every one, so the arm can tell them apart."""
     served = _shipped(monkeypatch, profile, screens)
     assert set(served) == names
     for name, raw in served.items():
@@ -574,22 +613,51 @@ def test_the_sdk_knows_the_capability():
 # ── F167: a withheld skill is never served ─────────────────────────────────
 
 
+def _withhold(monkeypatch, name: str) -> None:
+    """``name`` read with its level 1 body cut to its heading (what lane E1 left five skills until Q-11030)."""
+    real = skills._read_skill_file
+
+    def read(skill_name: str) -> str:
+        raw = real(skill_name)
+        if skill_name != name:
+            return raw
+        head, sep, _ = raw.partition("<!-- level1: on -->")
+        assert sep, f"{name} carries a level 1 block to cut"
+        return head.rstrip("\n") + "\n"
+
+    monkeypatch.setattr(skills, "_read_skill_file", read)
+    skills.load_skill.cache_clear()
+    skills.list_skills.cache_clear()
+
+
 def test_a_withheld_skill_in_the_served_list_raises(monkeypatch):
     """F167 (open list L4-20): a skill whose level 1 text is withheld (its body only its heading) would be served as
     that heading. SEED (2026-12-16, reversed by reversing the edit): the guard in ``served_skill_names`` removed ->
-    this arm reds (the heading is served); the control and the servable count stay green."""
+    this arm reds (the heading is served); the control and the servable count stay green. No bundled skill is
+    withheld since Q-11030, so the subject is cut here."""
+    _withhold(monkeypatch, "overfit-check")
+    assert level1_withheld("overfit-check")
     _serve(monkeypatch, "backtest-and-analyze", "overfit-check")
     with pytest.raises(ValueError, match=r"overfit-check.*withheld"):
         som.served_skill_names(ON)
 
 
-def test_control_the_withheld_skills_are_the_five_e1_removed():
+def test_the_listed_level1_admission_is_the_level1_reader_only():
+    """Q-11033: deploy-and-monitor's level 1 text is served on listed (Skills extension); a level 1 off reader (the
+    prompts, registered once for every caller, and an off caller's ``keel_help``) still never gets its off text,
+    which names the live tools. SEED (2026-12-17): ``listed_excluded_skills`` ignoring ``level1`` reds this arm and
+    ``test_each_caller_gets_its_own_rendering``."""
+    from keel.mcp.server import LISTED_EXCLUDED_SKILLS, LISTED_LEVEL1_ADMITTED_SKILLS, listed_excluded_skills
+
+    assert "deploy-and-monitor" in listed_excluded_skills(level1=False)
+    assert "deploy-and-monitor" not in listed_excluded_skills(level1=True)
+    assert LISTED_LEVEL1_ADMITTED_SKILLS <= LISTED_EXCLUDED_SKILLS
+    # The off text is why the rule stands: it names a live tool the listed profile never registers.
+    assert "keel_live_deploy" in render_store("deploy-and-monitor", profile="listed", level1=False)
+    assert "keel_live_deploy" not in render_store("deploy-and-monitor", profile="listed", level1=True)
+
+
+def test_control_no_bundled_skill_is_withheld():
     withheld = {n for n in BUNDLED_SKILLS if level1_withheld(n)}
-    assert withheld == {
-        "component-discovery",
-        "overfit-check",
-        "portfolio-review",
-        "recover-from-error",
-        "strategy-fork-and-iterate",
-    }
-    assert len(SERVABLE) == 4 and not set(som.SERVED_OVER_MCP) & withheld
+    assert withheld == set()
+    assert len(SERVABLE) == 9

@@ -55,6 +55,8 @@ EXPECTED_WRITE_TIERS: dict[str, str] = {
     "keel_research_make_signal": "mutation",
     # Level 1 (QD-85): the one hosted level 1 write, an append-only record.
     "keel_record": "mutation",
+    # Level 1, hosted since Q-11050: a stop, the class of keel_research_cancel.
+    "keel_backtest_cancel": "mutation",
 }
 
 #: Write tools that are never hosted, and so declare no tier (exempt by name).
@@ -83,8 +85,7 @@ EXEMPT_WRITE_TOOLS: frozenset[str] = frozenset(
         "keel_research_restore",
         "keel_research_archive",
         "keel_research_delete",
-        # Level 1, local only (tool spec §14): never hosted
-        "keel_backtest_cancel",
+        # Level 1, local only: sharing.revoke is out of the hosted connector by rule (S-7, Q-11050)
         "keel_shares_end",
     }
 )
@@ -103,9 +104,10 @@ def test_hostable_write_tools_carry_the_reviewed_tiers():
     tools = _registry()
     hostable_writes = {n: t for n, t in tools.items() if t.hostable and _is_write(t)}
     # Not vacuous: the registry is populated and the sweep selected the
-    # 24 hostable write tools spec 07 §5.2 counted, plus Research's five, plus level 1's keel_record.
+    # 24 hostable write tools spec 07 §5.2 counted, plus Research's five, plus level 1's keel_record, plus
+    # keel_backtest_cancel (hosted by Q-11050).
     assert len(tools) > len(hostable_writes) > 0
-    assert len(hostable_writes) == 24 + 5 + 1 == len(EXPECTED_WRITE_TIERS)
+    assert len(hostable_writes) == 24 + 5 + 1 + 1 == len(EXPECTED_WRITE_TIERS)
     assert {n: t.rate_tier for n, t in hostable_writes.items()} == EXPECTED_WRITE_TIERS
 
 

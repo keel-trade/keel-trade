@@ -29,7 +29,7 @@ from pathlib import Path
 
 from keel.search import build
 from keel.search.score import Index, rank
-from keel.tools.outcomes import OUTCOMES, ToolContext, _bootstrap, shares_end, shares_list
+from keel.tools.outcomes import OUTCOMES, ToolContext, _bootstrap, _toolsets, shares_end, shares_list
 from keel.tools.outcomes import help as help_tool
 from keel.tools.outcomes._toolsets import LEVEL1_CAPABILITIES, Level1State, level1_context
 
@@ -82,11 +82,14 @@ def test_the_topic_says_what_the_code_serves() -> None:
     for tool, module in (("keel_shares_list", shares_list), ("keel_shares_end", shares_end)):
         assert f"`{tool}`" in text
         registered = OUTCOMES[tool]
-        assert registered.level1 is not None and registered.level1.local_only, tool  # never hosted
+        assert registered.level1 is not None, tool
         assert module.TOOL is registered
+    # Q-11050: the hosted connector lists links (keel_shares_list) and does not end them (keel_shares_end is local only).
+    assert "keel_shares_list" in _toolsets.LISTED_LEVEL1_TOOLS
+    assert "keel_shares_end" not in _toolsets.LISTED_LEVEL1_TOOLS and OUTCOMES["keel_shares_end"].level1.local_only
     assert OUTCOMES["keel_shares_end"].cli_path == ("share", "end") and "`keel share end <share id>`" in text
     assert OUTCOMES["keel_shares_list"].cli_path == ("share", "list") and "`keel share list`" in text
-    assert "The hosted connector has neither tool" in text
+    assert "The hosted connector lists them with `keel_shares_list` but does not end them" in " ".join(text.split())
     assert "`expires_at`" in text and "expires_at" in OUTCOMES["keel_share_create"].input_schema["properties"]
     assert "ref=<code>" in text and "credited to that account as a referral" in text
     # the section headings are the addresses the questions were written for

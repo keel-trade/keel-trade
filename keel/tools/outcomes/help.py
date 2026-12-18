@@ -990,6 +990,116 @@ def _alias_result(asked: str, target: str) -> OutcomeResult:
         ) from None
 
 
+# ── Names agents ask by that no doc carries (Q-11068) ──────────────────────────────────────────────────────────────
+#
+# The 90-day keel_help misses (lane RC-A, recovered from the audit's argument hashes): agents asked `overview`, `docs`,
+# `monitoring`, `wallet`, `graduation`, `metrics`, and a topic in a namespace (`skill:entry_exit` ×15,
+# `rule:ON_CHANGE_TOLERANCE`). Each name is answered by what covers it, never by a guess at a doc: the listing, the
+# first SERVED skill or topic of a short ordered list, or the topic a namespace miss names. A doc's file name or
+# declared name always wins (these are read only after the bundled lookup misses).
+
+#: Names that mean the no-topic listing.
+LISTING_TOPICS: frozenset[str] = frozenset(
+    {"overview", "docs", "doc", "documentation", "help", "index", "topics", "contents"}
+)
+
+#: A name no doc carries → the addresses that cover it, best first; the first one this caller is served answers.
+#: The listed profile hides ``deploy-and-monitor`` (``LISTED_EXCLUDED_SKILLS``), so each name it leads has a
+#: fallback served there: ``operating_core`` says what the connector does with wallets, and ``portfolio-review``
+#: reads a paper book's standing.
+TOPIC_ALIASES: dict[str, tuple[str, ...]] = {
+    "monitoring": ("skill:portfolio-review",),
+    "monitor": ("skill:portfolio-review",),
+    "live_monitoring": ("skill:portfolio-review",),
+    "wallet": ("skill:deploy-and-monitor", "operating_core"),
+    "wallets": ("skill:deploy-and-monitor", "operating_core"),
+    "graduation": ("skill:deploy-and-monitor", "skill:portfolio-review"),
+    "graduate": ("skill:deploy-and-monitor", "skill:portfolio-review"),
+    "metrics": ("skill:backtest-and-analyze",),
+}
+
+
+def _served(address: str) -> bool:
+    """Whether this caller is served ``address`` (a ``skill:<name>`` or a topic), with no read of its body."""
+    if address.startswith(_SKILL_PREFIX):
+        return _normalize_skill_name(address[len(_SKILL_PREFIX) :]) in _skill_names()
+    if (
+        address == "operating_core"
+    ):  # the base document, served on every profile (`_operating_core_result`)
+        return True
+    return _normalize_topic(address) in _bundled_index()
+
+
+def _nearest_served(normalized: str) -> str | None:
+    """The first address :data:`TOPIC_ALIASES` names for ``normalized`` that this caller is served, or None."""
+    return next((a for a in TOPIC_ALIASES.get(normalized, ()) if _served(a)), None)
+
+
+def _as_asked(result: OutcomeResult, asked: str, said: str) -> OutcomeResult:
+    """``result`` answering a name it does not carry: ``asked`` echoes the name, and ``said`` leads the note."""
+    extra = dict(result.extra) if isinstance(result.extra, dict) else {}
+    kept = extra.get("note")
+    extra["asked"] = asked
+    extra["note"] = f"{said} {kept}" if isinstance(kept, str) and kept else said
+    return OutcomeResult(
+        run_id=result.run_id,
+        hero_url=result.hero_url,
+        share_url=result.share_url,
+        resource_uri=result.resource_uri,
+        extra=extra,
+    )
+
+
+def _namespace_close(prefix: str, name: str) -> list[str]:
+    """The namespace's own near matches of ``name`` (its did-you-mean), for :func:`_namespace_or_topic`."""
+    if prefix == _SKILL_PREFIX:
+        return difflib.get_close_matches(
+            _normalize_skill_name(name), list(_skill_names()), n=1, cutoff=0.5
+        )
+    from pipeline_engine.dsl.catalog import RULES
+
+    known = [*RULES, *_study_rules()]
+    return difflib.get_close_matches(_normalize_rule_code(name), known, n=1, cutoff=0.5)
+
+
+def _namespace_or_topic(topic: str, prefix: str, *, whole: bool = False) -> OutcomeResult:
+    """``skill:<name>`` or ``rule:<CODE>``; when the namespace has no such name, the topic it names (Q-11068:
+    ``skill:entry_exit`` was asked 15 times and is the ``entry_exit_patterns`` topic). A topic answers with ``asked``
+    and a note that it is a topic. Words that name no topic answer with the passages that match only when the
+    namespace has no near match (a typo of a skill keeps the skill's did-you-mean). Anything else is the namespace's
+    own ``not_found``, as before."""
+    name = topic[len(prefix) :]
+    read = _skill_result if prefix == _SKILL_PREFIX else _rule_result
+    try:
+        return read(name)
+    except KeelError as err:
+        if err.error_code != "not_found" or not name.strip():
+            raise
+        refused = err
+    try:
+        answered = _resolve({"topic": name.strip()}, whole=whole)
+    except KeelError:
+        raise refused from None
+    extra = answered.extra if isinstance(answered.extra, dict) else {}
+    kind = (
+        'a skill (topic="skills" lists the skills)'
+        if prefix == _SKILL_PREFIX
+        else 'a rule code (topic="rules" lists the codes)'
+    )
+    if isinstance(extra.get("topic"), str):
+        said = f"{name.strip()!r} is not {kind}; this is the {extra['topic']} topic."
+        return _as_asked(answered, topic, said)
+    if "matches" in extra and not _namespace_close(prefix, name):
+        return _as_asked(answered, topic, f"{name.strip()!r} is not {kind}.")
+    raise refused from None
+
+
+def _listing_asked(result: OutcomeResult) -> bool:
+    """Whether ``result`` is the listing answering one of :data:`LISTING_TOPICS` (the audit records ``(index)``)."""
+    extra = result.extra if isinstance(result.extra, dict) else {}
+    return "topics" in extra and "topic" not in extra and "asked" in extra
+
+
 # ── Execution's settings (FR1 lane P; J08 answers 24, 25 and J07 10, 12) ─────────────────────────────
 #
 # ``keel_help(topic="execution")`` and its neighbours answered an outline of ``dsl_syntax`` (or a miss), and nothing
@@ -1232,7 +1342,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     value is deliberately not mirrored to PostHog (``mcp_tool_called``).
     """
     result = _resolve(args)
-    if not args.get("topic", "").strip():
+    if not args.get("topic", "").strip() or _listing_asked(result):
         record_outcome(doc_ref=_INDEX_DOC_REF)
     else:
         served = result.extra.get("topic") if isinstance(result.extra, dict) else None
@@ -1245,42 +1355,7 @@ def _resolve(args: dict, *, whole: bool = False) -> OutcomeResult:
     """``whole``: a doc topic answers with its whole body even where level 1 serves an outline (a section read)."""
     topic = args.get("topic", "").strip()
     if not topic:
-        # Return the list of bundled topics so the agent can pick the
-        # next call without a round-trip. Previously raised
-        # missing_topic, which forced agents to interrogate the user
-        # for a topic name instead of just surfacing what's available.
-        docs = sorted(_list_bundled_topics())
-        skills = list(_skill_names())
-        return OutcomeResult(
-            run_id=None,
-            hero_url=None,
-            share_url=None,
-            extra={
-                # `skills` and `rules` are real topics, so they belong in
-                # the one list an agent picks its next call from.
-                "topics": sorted([*docs, _SKILLS_TOPIC, _RULES_TOPIC]),
-                # One line per topic (review 06 M-5 #3): the listing used to
-                # return bare names, so a description that said "lists every
-                # topic with one line each" was false, and trimming the
-                # description's per-topic index would lose it. Additive —
-                # `topics` keeps its shape.
-                "topic_index": _with_outline(topic_index(docs)),
-                "skills": skills,
-                "info": (
-                    "No topic specified — listing what this tool can fetch. "
-                    "Call again with `topic=<name>` to fetch one. The "
-                    f"{len(docs)} bundled docs cover the DSL reference, "
-                    "platform knowledge, and composition patterns; "
-                    f'`topic="skills"` lists the {len(skills)} bundled agent '
-                    'skills and `topic="skill:<name>"` loads one in full; '
-                    f'`topic="rules"` lists the {_rule_count()} validation '
-                    'issue codes and `topic="rule:<CODE>"` explains one.'
-                    + SECTION_INFO
-                    + _refresh_info()
-                    + (RETRIEVAL_INFO if _retrieval_served() else "")
-                ),
-            },
-        )
+        return _listing_result()
 
     # Skill namespace first (spec 01 R2). `_normalize_topic` folds
     # `-` → `_`, which would mangle a kebab-case skill slug, so the
@@ -1294,14 +1369,14 @@ def _resolve(args: dict, *, whole: bool = False) -> OutcomeResult:
     if topic.lower() == _SKILLS_TOPIC:
         return _skills_index_result()
     if topic.lower().startswith(_SKILL_PREFIX):
-        return _skill_result(topic[len(_SKILL_PREFIX) :])
+        return _namespace_or_topic(topic, _SKILL_PREFIX, whole=whole)
 
     # Rule namespace, matched on the raw topic for the same reason: a code
     # is UPPER_SNAKE and `_normalize_topic` would lowercase it.
     if topic.lower() == _RULES_TOPIC:
         return _rules_index_result()
     if topic.lower().startswith(_RULE_PREFIX):
-        return _rule_result(topic[len(_RULE_PREFIX) :])
+        return _namespace_or_topic(topic, _RULE_PREFIX, whole=whole)
 
     # Research's one step in full (07 §4.10, §4.12): `step:<Name>`, from the
     # bundled step catalog, withheld where Research is not served.
@@ -1347,6 +1422,18 @@ def _resolve(args: dict, *, whole: bool = False) -> OutcomeResult:
             extra=extra,
         )
 
+    # Q-11068: a name that means the listing, or a name no doc carries that a served skill or topic covers. After the
+    # bundled lookup, so neither ever shadows a doc.
+    if normalized in LISTING_TOPICS:
+        return _listing_result(asked=topic)
+    nearest = _nearest_served(normalized)
+    if nearest is not None:
+        return _as_asked(
+            _resolve({"topic": nearest}, whole=whole),
+            topic,
+            f"No topic is named {topic!r}; this is the nearest, {nearest}.",
+        )
+
     # Miss: instant + offline. Say where the word IS documented (Q-2504),
     # keep a did-you-mean for near-typos only, and list EVERY topic (the
     # old `[:20]` cut hid 13 of 33). Still not_found: nothing is guessed.
@@ -1376,6 +1463,52 @@ def _resolve(args: dict, *, whole: bool = False) -> OutcomeResult:
         error_code="not_found",
         exit_code=3,
         suggestion=f"{did_you_mean}{matched}{mentioned_in}Known topics: {', '.join(available)}",
+    )
+
+
+def _listing_result(asked: str | None = None) -> OutcomeResult:
+    """The no-topic listing: every topic this tool fetches, one line each. ``asked``: the name that reads it
+    (:data:`LISTING_TOPICS`), echoed as ``asked`` and said in place of "No topic specified"."""
+    # Return the list of bundled topics so the agent can pick the
+    # next call without a round-trip. Previously raised
+    # missing_topic, which forced agents to interrogate the user
+    # for a topic name instead of just surfacing what's available.
+    docs = sorted(_list_bundled_topics())
+    skills = list(_skill_names())
+    return OutcomeResult(
+        run_id=None,
+        hero_url=None,
+        share_url=None,
+        extra={
+            # `skills` and `rules` are real topics, so they belong in
+            # the one list an agent picks its next call from.
+            "topics": sorted([*docs, _SKILLS_TOPIC, _RULES_TOPIC]),
+            # One line per topic (review 06 M-5 #3): the listing used to
+            # return bare names, so a description that said "lists every
+            # topic with one line each" was false, and trimming the
+            # description's per-topic index would lose it. Additive —
+            # `topics` keeps its shape.
+            "topic_index": _with_outline(topic_index(docs)),
+            "skills": skills,
+            **({"asked": asked} if asked else {}),
+            "info": (
+                (
+                    f"{asked!r} reads this listing of what this tool can fetch. "
+                    if asked
+                    else "No topic specified — listing what this tool can fetch. "
+                )
+                + "Call again with `topic=<name>` to fetch one. The "
+                f"{len(docs)} bundled docs cover the DSL reference, "
+                "platform knowledge, and composition patterns; "
+                f'`topic="skills"` lists the {len(skills)} bundled agent '
+                'skills and `topic="skill:<name>"` loads one in full; '
+                f'`topic="rules"` lists the {_rule_count()} validation '
+                'issue codes and `topic="rule:<CODE>"` explains one.'
+                + SECTION_INFO
+                + _refresh_info()
+                + (RETRIEVAL_INFO if _retrieval_served() else "")
+            ),
+        },
     )
 
 

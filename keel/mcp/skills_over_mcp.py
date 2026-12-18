@@ -68,12 +68,33 @@ SKILLS_EXTENSION_ID = "io.modelcontextprotocol/skills"
 #: A name outside ``BUNDLED_SKILLS`` raises at the first request. Order does not matter; skills are served in
 #: ``BUNDLED_SKILLS`` order.
 #:
-#: Fix round 2 (2026-12-15, the coordinator's call under QD-90, logged for the founder's review): skill test 2
-#: (``level-2-runs/SCORES-skills2.md`` §7) served three. ``strategy-creation`` waits for its two Sonnet edits and a
-#: repeat. Each is served only to a caller whose level 1 block lists :data:`SKILLS_CAPABILITY`, rendered with its
-#: level 1 text; the listed profile still withholds what its prompts withhold (``deploy-and-monitor`` always,
-#: ``screen-creation`` while the screens flag is off for the caller).
-SERVED_OVER_MCP: tuple[str, ...] = ("screen-creation", "backtest-and-analyze", "deploy-and-monitor")
+#: Fix round 2 (2026-12-15, the coordinator's call under QD-90): skill test 2 (``level-2-runs/SCORES-skills2.md`` §7)
+#: served three. Skill test 3 (lane SKILLS, 2026-12-17, ``level-2-runs/SCORES-skills3-<skill>.md``) adds each skill
+#: it passes: strategy-creation (its two Sonnet lines work on both models; Opus no worse on 3 of 3); overfit-check
+#: (after fix round 2, Opus no worse on 3 of 3 against the same-day Withouts; beats the old body on all three);
+#: strategy-fork-and-iterate (beats the old body, Opus no worse on 3 of 3, settings_from and the map named);
+#: portfolio-review (after two fix rounds, W37 Opus equal to the same-day Without); recover-from-error (after fix round 1,
+#: J12 passes on both models where the same-day Withouts are partial); component-discovery (after fix round 1, W29
+#: fail to pass on Sonnet, Opus at half its first calls). Every bundled skill is served. Each is served
+#: only to a caller whose level 1 block lists :data:`SKILLS_CAPABILITY`, rendered with its level 1 text; the listed
+#: profile withholds only what :func:`keel.mcp.server.listed_excluded_skills` names.
+SERVED_OVER_MCP: tuple[str, ...] = (
+    "strategy-creation",
+    "screen-creation",
+    "strategy-fork-and-iterate",
+    "backtest-and-analyze",
+    "overfit-check",
+    "deploy-and-monitor",
+    "portfolio-review",
+    "component-discovery",
+    "recover-from-error",
+)
+
+#: Every bundled skill that is NOT served over MCP, with what holds it back (Q-11032). Until 2026-12-17 the served
+#: list was an allow-list and nothing said why a bundled skill was off it: six sat unserved, five of them with no
+#: level 1 text at all, and the reason lived only in a comment. ``SERVED_OVER_MCP`` and this map together name every
+#: bundled skill exactly once (``tests/test_skills_over_mcp.py``), so a skill is served, or its reason is written here.
+HELD_FROM_MCP: dict[str, str] = {}
 
 
 def served_skill_names(state: Level1State | None = None) -> tuple[str, ...]:
@@ -107,7 +128,9 @@ def served_skill_names(state: Level1State | None = None) -> tuple[str, ...]:
     if is_listed_profile():
         from keel.mcp.server import listed_excluded_skills
 
-        excluded = listed_excluded_skills()
+        # Every reader here is served the level 1 text (the capability needs level 1 on), so the level 1 admissions
+        # apply (Q-11033: deploy-and-monitor's level 1 text on listed hosts).
+        excluded = listed_excluded_skills(level1=True)
     return tuple(n for n in BUNDLED_SKILLS if n in names and n not in excluded)
 
 

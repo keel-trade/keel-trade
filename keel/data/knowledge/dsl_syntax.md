@@ -12,7 +12,7 @@ Strategies use Python syntax, NOT YAML. Example:
 ```
 Globals(target_timeframe='1d')   # the clock (and any offset) live here, and only here
 
-Universe(mode='top_volume', top_n=30, market='perp')   # criteria modes resolve server-side on save
+Universe(mode='top_volume', top_n=40, market='perp')   # criteria modes resolve server-side on save
 
 Execution(rebalance='buffered', buffer_threshold=0.2, buffer_mode='relative', rebalance_method='to_edge')
 
@@ -29,7 +29,7 @@ Key patterns:
 
 - **Slots**: `Store('name')` saves pipeline value, `Load('name')` retrieves it. Slot names are strings.
 - **Globals**: `Globals(target_timeframe='1d')` declares the strategy's clock (and any offset) — the only place they live; data loaders follow it, and an explicit `timeframe=` on a loader is a branch on its own clock (composition mechanics). `bar_offset` is omitted unless the user asks for a different close: omitted, bars close on the timeframe's own boundary (00:00 UTC for `'1d'`). An offset moves every bar and so changes every signal and result — `bar_offset='12h'` closes the daily bar at 12:00 UTC, and one daily strategy measured −7.1% with it against +44.6% without.
-- **Universe**: `Universe(mode='top_volume', top_n=30, ...)` declares which assets to trade. A manual `symbols=[...]` basket needs no resolving; criteria modes are resolved server-side when the strategy is saved (`resolved=[...]` is filled in for you) — never resolve with pipeline components. The selectors are listed in Universe Selection.
+- **Universe**: `Universe(mode='top_volume', top_n=40, ...)` declares which assets to trade (40, the default when the request names no coins and no size; Universe Selection has the rule). A manual `symbols=[...]` basket needs no resolving; criteria modes are resolved server-side when the strategy is saved (`resolved=[...]` is filled in for you) — never resolve with pipeline components. The selectors are listed in Universe Selection.
 - **Execution**: `Execution(rebalance=...)` controls when the engine trades — the one place the mode rule lives. Choose it by the shape of the weights:
   - `'on_change'` — trade only when a target weight changes. **The mode for binary weights**: entry/exit (Path 2, including scaling entries and level, session and structure exits) and rank-and-select (Path 3). With `FixedWeightSizer` each position trades once in and once out; `EqualWeightSizer` re-divides the book whenever the number of holdings changes, and every re-division is a trade.
   - `'buffered'` — trade only when a position drifts outside a band around its target. **The mode for continuous weights** (Path 1, forecast-combine, factor tilt): `Execution(rebalance='buffered', buffer_threshold=0.2, buffer_mode='relative', rebalance_method='to_edge')`. `on_change` places the same orders as `every_bar` here, because the weights move every bar. Params: `buffer_threshold`, `buffer_mode` ('relative' = fraction of target / 'absolute' = fraction of portfolio value / 'reference' = fraction of trailing 30d mean |target weight| — keeps tolerance proportional to typical size instead of the instantaneous target), `rebalance_method` ('to_edge'/'to_center').

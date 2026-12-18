@@ -7,11 +7,14 @@ A screen computes signals for people to inspect. It has `Outputs`, not
 `Execution`; a strategy has `Execution`, not `Outputs`. Declare `Outputs`
 before variables, factories and `Pipeline`. Store every named output, and
 keep all output clocks aligned with `Globals`. Declare one to three outputs.
-A new screen's default universe is the top 30 perps by volume,
-`Universe(mode="top_volume", top_n=30, market="perp")`; a `top_volume`
-universe resolves on the server when the screen runs. `top_n` goes up to
-the plan's coins per screen (`keel_plan_usage` reports
-`screens.coins_per_screen`). On a plan that screens every coin, to cover every
+When the request names no coins and no size, a new screen's universe is the
+top 40 perps by volume, `Universe(mode="top_volume", top_n=40, market="perp")`,
+or the plan's coins per screen when that is lower (`keel_plan_usage` reports
+`screens.coins_per_screen`); say the default in one line. "Top N" is
+`top_n=N`. A `top_volume` universe resolves on the server when the screen runs.
+A screen goes wider only when the person says all or every perp, or names a
+larger number, up to the plan's coins per screen. On a plan that screens every
+coin, to cover every
 active Hyperliquid perp, write `top_n=180`, the width of Keel's own launch
 screens: `top_n` is a cap, so every active perp fits under it, and a much
 larger number only adds coins with no recent data.
@@ -24,7 +27,7 @@ language: the `view_language` topic is its complete syntax, and the
 
 ```python
 Globals(target_timeframe="1h")
-Universe(mode="top_volume", top_n=30, market="perp")
+Universe(mode="top_volume", top_n=40, market="perp")
 Outputs(slots=["funding_7d", "ret_1d"])
 Pipeline([
     {
@@ -101,7 +104,7 @@ writing a threshold:
 Store raw, readable values by default (`ROC(period=7)` is a % change; funding
 scaled to `rate_per_year`). A cross-sectional step replaces each coin's value
 with where it stands among the others: `CrossSectionalZScore` is a rank-normal score
-(z = Φ⁻¹(rank/(N+1)), about ±1.85 at 30 coins); its `Column` label
+(z = Φ⁻¹(rank/(N+1)), about ±1.97 at 40 coins); its `Column` label
 names the value then the scale, e.g.
 `Column("Funding · rank across coins (σ scale)", unit="score")`, never a bare
 indicator name.
@@ -122,7 +125,7 @@ a different close:
 
 ```python
 Globals(target_timeframe="1d", bar_offset="12h")
-Universe(mode="top_volume", top_n=30, market="perp")
+Universe(mode="top_volume", top_n=40, market="perp")
 Outputs(slots=["return_7d", "funding_7d"])
 Pipeline([
     {

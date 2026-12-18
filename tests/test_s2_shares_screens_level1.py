@@ -588,7 +588,7 @@ class Links:
 def test_the_list_pages_the_accounts_links(shares_list):
     tool = shares_list.TOOL
     assert tool.name == "keel_shares_list" and tool.cli_path == ("share", "list")
-    assert tool.level1 == _toolsets.Level1("shares", local_only=True)
+    assert tool.level1 == _toolsets.Level1("shares")  # hostable since Q-11050
     assert tool.annotations["readOnlyHint"] is True and tool.annotations["destructiveHint"] is False
     assert tool.required_action == "sharing.read"
     client = Links()

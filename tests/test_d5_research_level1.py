@@ -327,6 +327,7 @@ def _data_refusal(cause: dict | None):
 
 
 def test_a_locked_part_says_why_and_offers_no_call() -> None:
+    """Q-11068: the served cause is the answer's, in a read of the study (no failed call)."""
     cause = {
         "cause": "locked",
         "step": "nearby",
@@ -334,16 +335,14 @@ def test_a_locked_part_says_why_and_offers_no_call() -> None:
         "next": "A Check runs on this plan.",
         "included": ["check"],
     }
-    with _toolsets.level1_context(ON), pytest.raises(KeelError) as refused:
-        OUTCOMES["keel_research_get"].handler(
+    with _toolsets.level1_context(ON):
+        result = OUTCOMES["keel_research_get"].handler(
             {"study_id": "stu_a", "view": 1}, _ctx(_data_refusal(cause))
         )
-    env = refused.value.to_envelope()
-    assert env["message"] == "This part of the study has no results yet."
-    assert env["what_was_expected"] == (
-        "Nearby settings is not included in this account's plan. A Check runs on this plan."
-    )
-    assert env["suggested_next_action"]["tool"] is None
+    words = "Nearby settings is not included in this account's plan. A Check runs on this plan."
+    assert result.extra["part"] == {"view": 1, "state": "locked", "words": words}
+    assert "next" not in result.extra
+    assert result.extra["view"]["markdown"].startswith(f"Nearby: {words}\n")
 
 
 def test_a_failure_a_retry_can_change_offers_the_retry() -> None:
@@ -355,15 +354,31 @@ def test_a_failure_a_retry_can_change_offers_the_retry() -> None:
         "words": "It didn't finish.",
         "next": None,
     }
+    with _toolsets.level1_context(ON):
+        result = OUTCOMES["keel_research_get"].handler(
+            {"study_id": "stu_a", "view": 1}, _ctx(_data_refusal(cause))
+        )
+    assert result.extra["part"]["state"] == "failed"
+    assert result.extra["next"] == (
+        'keel_research_plan(study_id="stu_a", retry=true) plans a retry of what did not finish.'
+    )
+
+
+def test_control_a_part_the_study_does_not_have_keeps_its_refusal() -> None:
+    """A served ``unknown`` cause: the argument names no step or part, so it is the refusal it was."""
+    cause = {
+        "cause": "unknown",
+        "step": "nearby",
+        "words": "This study has no step named nearby.",
+        "next": "Read the study for its steps and what each one writes.",
+    }
     with _toolsets.level1_context(ON), pytest.raises(KeelError) as refused:
         OUTCOMES["keel_research_get"].handler(
             {"study_id": "stu_a", "view": 1}, _ctx(_data_refusal(cause))
         )
-    action = refused.value.to_envelope()["suggested_next_action"]
-    assert (action["tool"], action["args"]) == (
-        "keel_research_plan",
-        {"study_id": "stu_a", "retry": True},
-    )
+    env = refused.value.to_envelope()
+    assert env["code"] == "RESEARCH_NOT_RUN_YET"
+    assert env["what_was_expected"].startswith("This study has no step named nearby.")
 
 
 def test_a_running_cause_answers_with_progress() -> None:
@@ -380,14 +395,13 @@ def test_a_running_cause_answers_with_progress() -> None:
     assert result.extra["done"] is False
 
 
-def test_control_off_the_missing_part_reads_as_today() -> None:
-    with _toolsets.level1_context(OFF), pytest.raises(KeelError) as refused:
-        OUTCOMES["keel_research_get"].handler(
+def test_off_the_missing_part_reads_the_study_with_the_served_message() -> None:
+    """Q-11068: with no cause served (level 1 off), the refusal's own message is the part's words, in a read."""
+    with _toolsets.level1_context(OFF):
+        result = OUTCOMES["keel_research_get"].handler(
             {"study_id": "stu_a", "view": 1}, _ctx(_data_refusal(None))
         )
-    env = refused.value.to_envelope()
-    assert env["what_was_expected"] == "Read the study to see which parts have run."
-    assert env["suggested_next_action"]["tool"] == "keel_research_get"
+    assert result.extra["part"]["words"] == "This part of the study has no results yet."
 
 
 # ── A variation written inline ──────────────────────────────────────────────────────────────────────────────────
@@ -486,7 +500,9 @@ def test_config_set_lines_say_each_rows_two_paths_words_once() -> None:
     """RW-8 (Q-10274's SDK half): the served sentence is printed once under the table, the rows named only when they
     differ; a block with no served words (null, absent) prints today's lines exactly."""
     plain = config_set_lines(_set_block({}, figures=True))
-    assert not any("Unlike a backtest" in line for line in plain)  # control: nothing served, nothing said
+    assert not any(
+        "Unlike a backtest" in line for line in plain
+    )  # control: nothing served, nothing said
     block = _set_block({}, figures=True)
     for row in block["rows"]:
         row["two_paths_words"] = _TWO_PATHS
@@ -495,7 +511,9 @@ def test_config_set_lines_say_each_rows_two_paths_words_once() -> None:
     assert lines[len(plain) :] == [_TWO_PATHS]  # once, not once per row
     block["rows"][2]["two_paths_words"] = None  # hold: no run found
     assert config_set_lines(block)[-1] == f"v3, fast: {_TWO_PATHS}"
-    block["rows"][1]["two_paths_words"] = "Unlike a backtest of the same days, this study ends a day earlier, so the two can differ."
+    block["rows"][1]["two_paths_words"] = (
+        "Unlike a backtest of the same days, this study ends a day earlier, so the two can differ."
+    )
     assert config_set_lines(block)[-2:] == [
         f"v3: {_TWO_PATHS}",
         "fast: Unlike a backtest of the same days, this study ends a day earlier, so the two can differ.",

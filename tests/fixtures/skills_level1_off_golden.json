@@ -2,8 +2,8 @@
   "renderings": {
     "full": {
       "backtest-and-analyze": {
-        "bytes": 6496,
-        "sha256": "007dc1ecab1f3a6ccb83c38f0c24c578ab27774717f5cb8c1a2c39b98c3de339"
+        "bytes": 6507,
+        "sha256": "22c4695896ace4f39dd3b2dfa11b57eaab2bce8f324394f2fdc0c9a202c35ace"
       },
       "component-discovery": {
         "bytes": 4365,
@@ -40,8 +40,8 @@
     },
     "listed": {
       "backtest-and-analyze": {
-        "bytes": 6260,
-        "sha256": "c1c93474b9f2507e155da0276cee34b5b47d3580993ca700172ab0bb5c6d907c"
+        "bytes": 6271,
+        "sha256": "ffa462176f8457faef99d2a215ae61a78177d2fffe05949014d598db6ef4f9d7"
       },
       "component-discovery": {
         "bytes": 4365,
@@ -82,6 +82,7 @@
     "2026-12-15": "QD-103 (founder): the off text's ask-gates removed on purpose, every other byte kept; the renderings that moved: full/strategy-creation, full/screen-creation, full/strategy-fork-and-iterate, full/backtest-and-analyze, full/overfit-check, full/portfolio-review, full/recover-from-error, listed/strategy-creation, listed/screen-creation, listed/strategy-fork-and-iterate, listed/backtest-and-analyze, listed/overfit-check, listed/portfolio-review, listed/recover-from-error. Handoff FR1-P lists each change.",
     "2026-12-16": "QD-112 (founder): the off text's last ask-or-hold lines became facts, every other byte kept: recover-from-error's paste line, overfit-check's depth step, screen-creation's cross-sectional step and its one-question line, and strategy-creation's one-question, ask-which-assets, timeframe-consent and vague-request lines; the renderings that moved: full/strategy-creation, full/screen-creation, full/overfit-check, full/recover-from-error, listed/strategy-creation, listed/screen-creation, listed/overfit-check, listed/recover-from-error. Handoff R9-T lists each line.",
     "2026-12-16 (LN4)": "QD-103 and Show, don't judge (lane LN4, open list L4-18, L4-19, L3-32): screen-creation's and recover-from-error's split-screen lines became facts; portfolio-review names the Keel config directory for keel://context/user (F128); overfit-check reports measurements against the person's bar with no ROBUST, MIXED or OVERFIT grade (Q-6787); every other byte kept; the renderings that moved: full/screen-creation, full/overfit-check, full/portfolio-review, full/recover-from-error, listed/screen-creation, listed/overfit-check, listed/recover-from-error. Handoff LN4 lists each line.",
-    "2026-12-17 (J5)": "QD-103 (lane J5, Q-10944): the bundled skills' last \"Do not\" lines became facts: deploy-and-monitor's go-live handoff line, portfolio-review's day / week / MTD line and its main-account line, recover-from-error's \"Step 6 — Do not loop\" heading (now \"When the loop does not converge\"), strategy-fork-and-iterate's brand-new-strategy line; every other byte kept; the renderings that moved: full/strategy-fork-and-iterate, full/deploy-and-monitor, full/portfolio-review, full/recover-from-error, listed/strategy-fork-and-iterate, listed/portfolio-review, listed/recover-from-error. Handoff J5 lists each line; the golden rebased by NINT4."
+    "2026-12-17 (J5)": "QD-103 (lane J5, Q-10944): the bundled skills' last \"Do not\" lines became facts: deploy-and-monitor's go-live handoff line, portfolio-review's day / week / MTD line and its main-account line, recover-from-error's \"Step 6 — Do not loop\" heading (now \"When the loop does not converge\"), strategy-fork-and-iterate's brand-new-strategy line; every other byte kept; the renderings that moved: full/strategy-fork-and-iterate, full/deploy-and-monitor, full/portfolio-review, full/recover-from-error, listed/strategy-fork-and-iterate, listed/portfolio-review, listed/recover-from-error. Handoff J5 lists each line; the golden rebased by NINT4.",
+    "2026-12-17 (SKILLS)": "The founder's rule (2026-12-17, guide, do not discourage; lane TONE's finding, lane SKILLS): backtest-and-analyze's Step 3 line \"unusual for a real edge; say so plainly\" became the fact (\"rare for an edge that lasts\") with overfit-check as the person's option; every other byte kept; the renderings that moved: full/backtest-and-analyze, listed/backtest-and-analyze. Handoff SKILLS lists the line."
   }
 }
