@@ -40,6 +40,7 @@ on:
         type: choice
         options:
           - testpypi
+          - pypi-probe
         default: testpypi
 
 permissions: {}
@@ -161,7 +162,7 @@ jobs:
 
   testpypi:
     name: Publish the dry run to TestPyPI
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -183,6 +184,44 @@ jobs:
           repository-url: https://test.pypi.org/legacy/
           packages-dir: dist/
           attestations: true
+
+  pypi-probe:
+    # Proves PyPI trusts this repo + workflow + `pypi` environment WITHOUT
+    # uploading: it exchanges the job's OIDC token for a short-lived PyPI
+    # upload token (PyPI's trusted-publishing mint endpoint), masks it, never
+    # prints or uses it, and reports only whether PyPI issued one. Dispatch
+    # only; the `pypi` environment's reviewer still has to approve the run.
+    name: Probe PyPI trusted publishing (no upload)
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'pypi-probe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: pypi
+    permissions:
+      id-token: write
+    steps:
+      - name: Ask PyPI for an upload token, then discard it
+        run: |
+          set -euo pipefail
+          oidc=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=pypi" | python3 -c 'import sys,json; print(json.load(sys.stdin)["value"])')
+          echo "::add-mask::$oidc"
+          resp=$(curl -sS -X POST https://pypi.org/_/oidc/mint-token \
+            -H 'Content-Type: application/json' \
+            -d "{\"token\": \"$oidc\"}")
+          verdict=$(printf '%s' "$resp" | python3 -c '
+          import sys, json
+          d = json.load(sys.stdin)
+          if d.get("success") and d.get("token"):
+              print("TRUSTED: PyPI issued a publish token for this repo/workflow/environment (discarded unused, no files sent)")
+          else:
+              msgs = "; ".join(e.get("description", "") for e in d.get("errors", []))
+              print("NOT TRUSTED: " + (msgs or json.dumps(d)[:300]))
+          ')
+          unset resp oidc
+          echo "$verdict"
+          echo "### $verdict" >> "$GITHUB_STEP_SUMMARY"
+          case "$verdict" in TRUSTED:*) ;; *) exit 1 ;; esac
 
   pypi:
     name: Publish to PyPI
