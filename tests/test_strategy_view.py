@@ -3,7 +3,8 @@
 Three things are proved here:
 
 1. **The corpus guard.** Over every checked-in library graph AND the
-   the large card fixture, `build_view` yields a header and a markdown
+   deep Library fixture (Multi-Indicator Confluence, parsed to the
+   editor's graph shape), `build_view` yields a header and a markdown
    block, and the markdown names every component in the graph exactly
    once per occurrence — branches, nested sub-pipelines and factory
    bodies included. The expectation is computed by walkers written IN
@@ -30,8 +31,8 @@ from keel.tools.outcomes._strategy_view import build_view, choose_size
 SDK_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = SDK_ROOT.parents[2]
 LIBRARY_ENTRIES = sorted((REPO_ROOT / "libs/strategy_library/data/entries").glob("*/graph.json"))
-HRP_GRAPH = SDK_ROOT / "tests/fixtures/cards/large_card_fixture.graph.json"
-HRP_NAME = "large_card_fixture"
+DEEP_GRAPH = SDK_ROOT / "tests/fixtures/cards/library_confluence_crypto.graph.json"
+DEEP_NAME = "library_confluence_crypto"
 CARD_FIXTURES = SDK_ROOT / "tests/fixtures/cards"
 
 
@@ -107,7 +108,7 @@ def _named(markdown: str, component: str) -> int:
 
 def _corpus() -> list[tuple[str, dict]]:
     graphs = [(path.parent.name, json.loads(path.read_text())) for path in LIBRARY_ENTRIES]
-    graphs.append((HRP_NAME, json.loads(HRP_GRAPH.read_text())))
+    graphs.append((DEEP_NAME, json.loads(DEEP_GRAPH.read_text())))
     return graphs
 
 
@@ -131,8 +132,9 @@ def test_corpus_contains_branches_and_a_deep_one():
     with_parallel = [name for name, graph in CORPUS if _has_parallel(_blocks(graph))]
     assert with_parallel, "no corpus graph has a parallel — the branch walk is untested"
     assert len(with_parallel) >= 10, f"only {len(with_parallel)} branching graphs"
-    hrp = dict(CORPUS)[HRP_NAME]
-    assert len(_all_components(hrp)) > 40, "the HRP extreme is no longer extreme"
+    deep = dict(CORPUS)[DEEP_NAME]
+    assert len(_all_components(deep)) >= 20, "the deep Library fixture is no longer deep"
+    assert deep.get("factories"), "the deep fixture carries no factory bodies to walk"
 
 
 # ─── The M0 guard ──────────────────────────────────────────────────────
@@ -187,20 +189,22 @@ def test_control_arm_flat_graph_is_unaffected_by_the_branch_walk():
 def test_markdown_ends_with_the_link_line_and_names_its_remainder():
     """Nothing is hidden without a count, and every rendering ends with
     the same link (PLAN §4.6 / §4.8)."""
-    graph = json.loads(HRP_GRAPH.read_text())
+    graph = json.loads(DEEP_GRAPH.read_text())
     view = build_view(
         graph,
-        {"name": "hrp", "current_sequence": 2},
+        {"name": "confluence", "current_sequence": 2},
         mobile=True,
-        url="https://app.usekeel.io/strategies/str_large/edit",
+        url="https://app.usekeel.io/strategies/str_confluence/edit",
     )
     lines = view["markdown"].rstrip().splitlines()
-    assert lines[-1] == "View in Keel: https://app.usekeel.io/strategies/str_large/edit"
+    assert lines[-1] == "View in Keel: https://app.usekeel.io/strategies/str_confluence/edit"
     assert view["url_line"] == lines[-1]
-    # The budget truncated this one; the remainder is named, not dropped.
-    assert any(line.startswith("… ") and line.endswith("more blocks") for line in lines)
-    # And the parallel that did not fit says how much it stands for.
-    assert any("Parallel · 6 branches · 45 blocks" in line for line in lines)
+    # The parallel that did not fit says how much it stands for, per branch.
+    assert any("Parallel · 2 branches · 18 blocks (entries 10, exits 8)" in line for line in lines)
+    # A pipeline past the budget names its remainder, not drops it.
+    xl = json.loads((CARD_FIXTURES / "strategy_xl_blocks.envelope.json").read_text())
+    tail = build_view(xl["view"]["structure"], {"name": "xl"}, mobile=True)["markdown"].splitlines()
+    assert any(line.startswith("… ") and line.endswith("more blocks") for line in tail)
 
 
 # ─── The four sizes (PLAN §4.3, V-13) ──────────────────────────────────
@@ -347,12 +351,12 @@ def test_size_rides_the_view_and_marks_only_when_earned():
 # ─── The card contract ─────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("fixture", ["strategy_adx", "strategy_hrp", "strategy_change"])
+@pytest.mark.parametrize("fixture", ["strategy_adx", "strategy_confluence", "strategy_change"])
 def test_build_view_reproduces_the_card_fixture_field_for_field(fixture):
     """The fixtures are what `card-strategy.js` consumes.
 
     `status_text` is excluded and only it: the three fixtures carry
-    hand-authored card copy ("Draft · from Nebula") that two identical
+    hand-authored card copy ("Draft · saved just now") that two identical
     metadata blocks cannot both derive, so it is asserted separately
     below against the rule the card itself uses.
     """
@@ -385,7 +389,7 @@ def test_status_text_follows_the_cards_own_rule():
 
 def test_the_header_carries_no_ids_and_no_dates():
     """V-2 / the receipt rule: the header is registry nouns and counts."""
-    envelope = json.loads((CARD_FIXTURES / "strategy_hrp.envelope.json").read_text())
+    envelope = json.loads((CARD_FIXTURES / "strategy_confluence.envelope.json").read_text())
     header = build_view(envelope["metadata"]["graph"], envelope["metadata"])["header"]
     text = json.dumps(header)
     assert "str_" not in text and "btr_" not in text

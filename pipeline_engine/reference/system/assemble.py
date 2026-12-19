@@ -407,8 +407,8 @@ __all__ = [
 #: "… [truncated]" after the cut. Its docs say 4,096 characters; its code
 #: (2.1.319) is `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH ?? 4096` for a stdio
 #: server. Measured 2026-12-15 (round L2, L2-59): one `claude -p` session
-#: received the local server's 2,694-byte string whole
-#: (`keel-artifacts/.../level-2-runs/_lane-D-instructions-received/`). The
+#: received the local server's 2,694-byte string whole (an internal
+#: session capture). The
 #: 2,048-byte figure this replaced was never the instructions' cut.
 INSTRUCTIONS_MAX_CHARS = 4096
 #: Claude Code cuts a tool description where it cuts the instructions (F134, L4-29): the same

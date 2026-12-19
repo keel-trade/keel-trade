@@ -29,9 +29,8 @@ G4 (commerce + live money) lives in ``test_policy_scan.py`` beside the rest of
 the listed-surface string rules.
 
 RED at the base commit e3591375c by design — the corpus, runtime and skills
-lanes turn them green. Evidence and the per-guard offender lists:
-``keel-artifacts/projects/fable/mcp-conversion/2026-09-28-directory-resubmit/
-guards-red-at-base/``. Each guard carries an in-file control arm (a seeded
+lanes turn them green. Evidence and the per-guard offender lists were
+kept as an internal capture. Each guard carries an in-file control arm (a seeded
 text that must red it and a clean twin that must not), so a green verdict is
 about the surface, not a blind scanner.
 """

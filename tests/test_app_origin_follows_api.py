@@ -15,8 +15,8 @@ from keel.tools.outcomes._base import ToolContext
 from keel.tools.outcomes._research_commands import research_url, usage_refusal
 from keel.tools.outcomes.open_in_app import app_url_for
 
-STAGING_API = "https://staging-api.tailf4d598.ts.net"
-STAGING_APP = "https://staging-app.tailf4d598.ts.net"
+STAGING_API = "https://staging-api.example.ts.net"
+STAGING_APP = "https://staging-app.example.ts.net"
 SHARE_ID = "BI06bbDsXR3EkkWOcBcQrXc"
 
 

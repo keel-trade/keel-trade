@@ -86,10 +86,10 @@ def test_share_url_stays_null_navigation_is_not_publication():
 def test_url_bases_come_from_server_config():
     result = _run(
         {"id": "str_01ABC"},
-        app_url="https://staging-app.tailf4d598.ts.net",
+        app_url="https://staging-app.example.ts.net",
         share_url_root="https://staging.usekeel.io/share",
     )
-    assert result.hero_url == "https://staging-app.tailf4d598.ts.net/strategies/str_01ABC/edit"
+    assert result.hero_url == "https://staging-app.example.ts.net/strategies/str_01ABC/edit"
     result = _run(
         {"id": "shr_01PUB"},
         share_url_root="https://staging.usekeel.io/share",
@@ -174,12 +174,12 @@ def test_adapter_env_overrides_reach_the_tool(monkeypatch):
     from keel.tools.outcomes._mcp_adapter import _make_handler
 
     monkeypatch.delenv("KEEL_EXECUTION_MODE", raising=False)
-    monkeypatch.setenv("KEEL_APP_URL", "https://staging-app.tailf4d598.ts.net")
+    monkeypatch.setenv("KEEL_APP_URL", "https://staging-app.example.ts.net")
     monkeypatch.setenv("KEEL_SHARE_URL_ROOT", "https://staging.usekeel.io/share")
     handler = _make_handler(TOOL, frozenset())
 
     env = json.loads(handler(id="str_9"))
-    assert env["hero_url"] == "https://staging-app.tailf4d598.ts.net/strategies/str_9/edit"
+    assert env["hero_url"] == "https://staging-app.example.ts.net/strategies/str_9/edit"
     env = json.loads(handler(id="shr_9"))
     assert env["hero_url"] == "https://staging.usekeel.io/share/shr_9"
 
@@ -274,8 +274,8 @@ def test_a_study_link_on_the_cli_and_the_handler(monkeypatch):
     from click.testing import CliRunner
     from keel.tools.outcomes._cli_adapter import register_all as cli_register_all
 
-    result = _run({"id": _STUDY}, app_url="https://staging-app.tailf4d598.ts.net")
-    assert result.hero_url == f"https://staging-app.tailf4d598.ts.net/research/{_STUDY}"
+    result = _run({"id": _STUDY}, app_url="https://staging-app.example.ts.net")
+    assert result.hero_url == f"https://staging-app.example.ts.net/research/{_STUDY}"
     assert result.extra["target_kind"] == "study_page"
     root = click.Group("keel")
     cli_register_all(root, OUTCOMES)

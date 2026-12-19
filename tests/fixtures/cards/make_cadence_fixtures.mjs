@@ -6,9 +6,8 @@
  * buffer 0.10, v4 buffer 0.20) plus four later synthetic runs on a
  * shorter window for the 8-run cap, and one run of a DIFFERENT
  * strategy for the cross-strategy shape. They are the same numbers the
- * design reference renders (`../keel-artifacts/projects/projects/fable/
- * mcp-strategy-view/review-2026-09-22/src/build.mjs`), so a capture and
- * a test measure one card.
+ * internal design reference renders, so a capture and a test measure one
+ * card.
  *
  * The output is CHECKED IN — this script exists so the provenance of
  * every number is readable and a regeneration is mechanical, not so

@@ -109,7 +109,7 @@ async function arm(kind, o, settle) {
 
 const evidence = readFixture("c_backtest.envelope.json");
 const receipt = readFixture("c_bt_receipt_completed.envelope.json");
-const strategy = readFixture("strategy_hrp.envelope.json");
+const strategy = readFixture("strategy_confluence.envelope.json");
 
 const runs = {
   // The founder's case: a full summarize card replayed; the host starts

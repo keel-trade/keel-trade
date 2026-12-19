@@ -1038,7 +1038,7 @@
       "conviction-weighted allocation"
     ],
     "position_sizing#path-b-returnvolatility-voltargetweightconverter-for-vol-targeted-strategies": [
-      "size positions the Carver way with a vol target",
+      "vol-target position sizing with forecast combination",
       "how do I size with a volatility target and diversification?",
       "ReturnVolatility VolTargetWeightConverter IDMPortfolioAggregator LeverageCap",
       "return_vol forecast_combined slots required vol targeting",
@@ -2166,7 +2166,7 @@
     "platform_operations#the-backtest-window-rule": "c4b4c68bb95272ad",
     "position_sizing#common-mistakes": "0769cd1ffa10662c",
     "position_sizing#path-a-forecastweightnormalizer-for-simple-forecast-strategies": "f4ea045991351ff2",
-    "position_sizing#path-b-returnvolatility-voltargetweightconverter-for-vol-targeted-strategies": "23c72f7305de11cf",
+    "position_sizing#path-b-returnvolatility-voltargetweightconverter-for-vol-targeted-strategies": "be416c3ea8e76b43",
     "position_sizing#path-c-equalweightsizer-for-rank-and-select-strategies": "1fe492fe063650c6",
     "position_sizing#path-d-equalweightallocator-for-factor-tilts": "0fc513ef23a3ecc9",
     "position_sizing#path-e-entryexit-sizers-for-discrete-entryexit-strategies": "5baa958a5b409c72",

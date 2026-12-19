@@ -1,8 +1,7 @@
 """The local server's instructions carry the PAPER, SCREENS and RESEARCH lines (round L2, L2-82).
 
 The Opus audit's A-23 said the local server's instructions lack the three lines the hosted connector has. The
-session record (`keel-artifacts/projects/fable/quant-direction-and-plans/level-2-runs/
-_lane-D-instructions-received/`, 2026-12-15) says otherwise: a local `keel mcp serve` whose caller is served
+internal session record of 2026-12-15 says otherwise: a local `keel mcp serve` whose caller is served
 Research, with `keel_paper_deploy` loaded (the default toolsets), handed Claude Code all three, whole. The server
 already passes ``research_served`` from its caller's ``/v1/me`` and ``paper_loaded`` from its own toolsets; the
 SCREENS line is on every full profile. These tests pin that, on the path the server takes (``create_server``), so

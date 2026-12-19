@@ -606,7 +606,7 @@ out.declarationReceipt = await measure(
 out.actionRows = {};
 for (const [kind, fixture] of [
   ["backtest", "c_backtest.envelope.json"],
-  ["strategy", "strategy_hrp.envelope.json"],
+  ["strategy", "strategy_confluence.envelope.json"],
   ["live", "c_live_overview.envelope.json"],
   ["preflight", "c_preflight.envelope.json"],
 ]) {

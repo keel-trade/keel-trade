@@ -142,7 +142,7 @@ async function click(html, mcp) {
 
 const bt = readFixture("c_bt_receipt_completed.envelope.json");
 const st = readFixture("strategy_receipt.envelope.json");
-const full = readFixture("strategy_hrp.envelope.json");
+const full = readFixture("strategy_confluence.envelope.json");
 const runs = {
   grantBacktest: click(openaiCard(cardHtml("backtest"), bt, "fullscreen")),
   grantStrategy: click(openaiCard(cardHtml("strategy"), st, "fullscreen")),

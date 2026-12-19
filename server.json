@@ -1,13 +1,30 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.keel-trade/keel-trade",
-  "title": "Keel",
-  "description": "Build, backtest and paper-run Hyperliquid strategies from your AI assistant.",
+  "title": "Keel for Hyperliquid",
+  "description": "Build, backtest and paper-run Hyperliquid perp strategies from your AI assistant.",
   "repository": {
     "url": "https://github.com/keel-trade/keel-trade",
     "source": "github"
   },
   "version": "0.9.0",
+  "icons": [
+    {
+      "src": "https://usekeel.io/brand/keel-app-icon-256.png",
+      "mimeType": "image/png",
+      "sizes": ["256x256"]
+    },
+    {
+      "src": "https://usekeel.io/brand/keel-app-icon-512.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    },
+    {
+      "src": "https://usekeel.io/brand/keel-app-icon-1024.png",
+      "mimeType": "image/png",
+      "sizes": ["1024x1024"]
+    }
+  ],
   "websiteUrl": "https://usekeel.io/agents?utm_source=keel_mcp&utm_medium=directory&utm_content=mcp_registry",
   "remotes": [
     {

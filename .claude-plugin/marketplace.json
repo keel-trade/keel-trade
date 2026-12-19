@@ -1,0 +1,32 @@
+{
+  "name": "keel-trade",
+  "owner": {
+    "name": "Keel",
+    "email": "support@usekeel.io",
+    "url": "https://usekeel.io"
+  },
+  "description": "Keel: Backtesting and paper trading for the strategy you describe. Market screener, research, indicators and signals for quant and algo strategies on Hyperliquid perps: crypto, stocks, forex, gold and oil.",
+  "plugins": [
+    {
+      "name": "keel-trade",
+      "source": "./",
+      "description": "Backtesting and paper trading for the strategy you describe. Market screener, research, indicators and signals for quant and algo strategies on Hyperliquid perps: crypto, stocks, forex, gold and oil.",
+      "category": "finance",
+      "tags": [
+        "hyperliquid",
+        "backtesting",
+        "paper-trading",
+        "trading",
+        "trading-strategies",
+        "strategy",
+        "quant",
+        "perps",
+        "perpetual-futures",
+        "crypto",
+        "mcp",
+        "agent-skills"
+      ],
+      "homepage": "https://usekeel.io/agents"
+    }
+  ]
+}

@@ -12,7 +12,7 @@ from keel.tools.outcomes._base import ToolContext
 from keel.tools.outcomes.share_create import served_share_url
 
 SHARE_ID = "gDXjURKqWPs8CZ4eXdqAI"
-APP = "https://staging-app.tailf4d598.ts.net"
+APP = "https://staging-app.example.ts.net"
 SHARE_HOST = "https://staging-s98fg9i.usekeel.io"
 
 
@@ -43,7 +43,7 @@ def _create(answer: dict) -> dict:
 def test_the_served_share_page_is_the_link():
     env = _create({"url": f"{SHARE_HOST}/share/{SHARE_ID}", "referral_code": "ABC123"})
     assert env["share_url"] == f"{SHARE_HOST}/share/{SHARE_ID}?ref=ABC123"
-    assert "tailf4d598" not in env["share_url"]
+    assert "example" not in env["share_url"]
 
 
 def test_with_no_served_page_the_link_is_built_as_before():

@@ -30,6 +30,7 @@ refuses a run that rendered nothing.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -44,12 +45,11 @@ FIXTURES = HERE / "fixtures" / "cards"
 CHECK = FIXTURES / "c_cadence_check.mjs"
 PLAYWRIGHT = HERE.parents[3] / "services" / "keel-app" / "node_modules" / "playwright"
 
-#: Where the captures go. Artifacts live OUTSIDE the repo
-#: (.claude/rules/artifacts.md); the render run writes them there so a
-#: reviewer looks at the same pixels the assertions were taken from.
-CAPTURES = (
-    HERE.parents[4] / "keel-artifacts" / "projects" / "fable" / "mcp-strategy-view" / "captures"
-)
+#: Where the captures go, when ``KEEL_CARD_CAPTURES`` names a directory that
+#: already exists. Artifacts live OUTSIDE the repo; the render run writes them
+#: there so a reviewer looks at the same pixels the assertions were taken from.
+_CAPTURES_ENV = os.environ.get("KEEL_CARD_CAPTURES", "")
+CAPTURES = pathlib.Path(_CAPTURES_ENV) if _CAPTURES_ENV else None
 
 _ID_TOKEN_RE = re.compile(r"\b(?:str|btr|dep|cmt|shr|int)_[A-Za-z0-9]+\b")
 
@@ -103,10 +103,9 @@ def rendered(tmp_path_factory) -> dict:
         "--fixtures",
         str(FIXTURES),
     ]
-    # Captures are written only where the external artifact store already
-    # exists — a test never creates one, and nothing renderable ever lands
-    # in the repo (.claude/rules/artifacts.md).
-    if CAPTURES.parents[2].is_dir():
+    # Captures are written only where an external directory already exists:
+    # a test never creates one, and nothing renderable ever lands in the repo.
+    if CAPTURES is not None and CAPTURES.is_dir():
         argv += ["--shots", str(CAPTURES)]
     proc = subprocess.run(argv, capture_output=True, text=True, timeout=900, cwd=HERE.parents[4])
     if not proc.stdout.strip():

@@ -18,7 +18,7 @@ from keel.tools.outcomes import OUTCOMES, _bootstrap, _cli_adapter, _toolsets
 _bootstrap()
 
 ON = _toolsets.Level1State(on=True, capabilities=frozenset(_toolsets.LEVEL1_CAPABILITIES))
-HOSTS = ("usekeel.io", "https://", "tailf4d598")
+HOSTS = ("usekeel.io", "https://", "example")
 
 
 def _help(*path: str, state=ON) -> str:

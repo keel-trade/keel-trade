@@ -390,7 +390,7 @@ def test_the_go_live_hand_off_names_a_paper_books_status_in_the_paper_word(row, 
 
 # ── 3D-25 (the answers' half) ─────────────────────────────────────────────────────────────────────────────────────
 
-HOSTED_APP = "https://staging-app.tailf4d598.ts.net"
+HOSTED_APP = "https://staging-app.example.ts.net"
 HOSTED_SHARE_ROOT = "https://staging-s98fg9i.usekeel.io/share"
 SHARE_ID = "odRteaiJZ0KIDaAWOWUR_"
 

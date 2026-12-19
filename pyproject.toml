@@ -6,11 +6,40 @@ readme = "AGENTS.md"
 requires-python = ">=3.11"
 license = "MIT"
 authors = [{ name = "Keel Software, Inc.", email = "team@usekeel.io" }]
+# PyPI search boosts keywords and shows them as tags; classifiers are its search filters (research 13 §3.3, each
+# checked against pypa/trove-classifiers).
+keywords = [
+    "hyperliquid",
+    "backtesting",
+    "trading",
+    "quant",
+    "perps",
+    "crypto",
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "ai-agents",
+    "claude",
+    "codex",
+    "agent-skills",
+    "strategy",
+    "x402",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Framework :: Pydantic :: 2",
     "Intended Audience :: Developers",
+    "Intended Audience :: Financial and Insurance Industry",
     "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial :: Investment",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
     "click>=8.0",
@@ -31,6 +60,8 @@ Issues = "https://github.com/keel-trade/keel-trade/issues"
 Discussions = "https://github.com/keel-trade/keel-trade/discussions"
 Changelog = "https://github.com/keel-trade/keel-trade/blob/main/CHANGELOG.md"
 "Product page" = "https://usekeel.io/keel-mcp"
+Skills = "https://github.com/keel-trade/keel-trade/tree/main/skills"
+"MCP Registry" = "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.keel-trade/keel-trade"
 
 [project.scripts]
 keel = "keel.cli.main:cli"

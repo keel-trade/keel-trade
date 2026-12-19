@@ -42,7 +42,9 @@ generation time. Its consumers, all rendered by ``--write``:
   held whole here: a ``hosted`` block (tool path, served / excluded names)
   and hosted-first install pointers (Q-1467, task 2.8); with it, each
   published site-only skill's served ``.well-known/skills/<name>/SKILL.md``
-  (a byte copy of ``services/keel-site/skills/<name>/SKILL.md``);
+  (a byte copy of ``services/keel-site/skills/<name>/SKILL.md``), and each
+  public-kit skill's (a byte copy of the kit's generated
+  ``packages/keel-trade/public-overlay/skills/<name>/SKILL.md``);
 * the two generated tool references (``packages/keel-trade/docs/
   tool-reference.md`` + ``content/docs/sdk/tool-reference.mdx``) — rendered
   by ``generate_agent_reference_docs.render_reference`` with a Hosted column
@@ -2914,24 +2916,30 @@ def check_agent_surface(*, write: bool = False) -> list[str]:
             source="keel.skills + shared/agent-surface.json (build_skills_manifest.py)",
         )
     )
-    # Site-only skills (build_skills_manifest.SITE_SKILLS): a published one is
-    # served as a byte copy of its source; one whose service is not deployed in
-    # prod (no values-prod.yaml) is not served at all.
+    # Served skills (build_skills_manifest): each skill the public kit publishes
+    # is served as a byte copy of the kit's generated SKILL.md
+    # (public-overlay/skills/); a published site-only skill (SITE_SKILLS) as a
+    # byte copy of its source; a file nothing accounts for (a site skill whose
+    # service is not in prod, a skill the kit dropped) is not served at all.
     skills_builder = _load_sibling("build_skills_manifest")
-    for rel, text in skills_builder.render_site_skill_files().items():
+    kit_served = skills_builder.render_kit_skill_files()
+    for rel, text in skills_builder.render_served_skill_files().items():
         if write:
             (REPO_ROOT / rel).parent.mkdir(parents=True, exist_ok=True)
-        errors.extend(
-            _check_whole_file_target(
-                rel, text, write, source="services/keel-site/skills (build_skills_manifest.py)"
-            )
+        source = (
+            "packages/keel-trade/public-overlay/skills (build_skills_manifest.py)"
+            if rel in kit_served
+            else "services/keel-site/skills (build_skills_manifest.py)"
         )
-    for path in skills_builder.unpublished_served_site_skills():
+        errors.extend(_check_whole_file_target(rel, text, write, source=source))
+    for path in skills_builder.orphan_served_skill_files():
         if write:
             path.unlink()
+            if not any(path.parent.iterdir()):
+                path.parent.rmdir()
             continue
         errors.append(
-            f"{path.relative_to(REPO_ROOT)}: served while its service is not in prod "
+            f"{path.relative_to(REPO_ROOT)}: served but no served skill accounts for it "
             "(run the checker with --write to remove it)"
         )
     for rel, mdx in TOOL_REFERENCE_TARGETS:

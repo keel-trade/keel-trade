@@ -48,6 +48,9 @@
   // show inline and the card stays inside the display area (F1: HRP was 724
   // px with six blocks and 686 with five, at 320 to 375 px).
   var INLINE_BUDGET_NARROW_LEVEL1 = 4;
+  // On a phone a parallel costs one row more than its blocks: a drawn one's
+  // header and branch labels, a counted one's wrapped branch chips (flowOf).
+  var PHONE_PARALLEL_ROWS = 1;
   var NARROW_PX = 480;
   var THREE_COL_PX = 680;
   var INLINE_SYMBOLS = 30;
@@ -945,6 +948,14 @@
   // flowOf(list, opts, budget) — the block budget spent in reading order;
   // a parallel that does not fit the remaining budget is one row; then
   // "Show N more blocks".
+  //
+  // On a phone (`opts.phone`) the budget also pays for what a parallel
+  // DRAWS beyond its blocks (PHONE_PARALLEL_ROWS): a drawn parallel's header
+  // and branch labels, or a counted row's wrapped branch chips. Counting
+  // blocks alone let the Library's Confluence card (an 18-block parallel,
+  // then a drawn one-branch parallel) reach 750 px at 320 px, past the
+  // phone display area (F1, 680 px). A parallel that fits neither way ends
+  // the inline flow, and "Show N more blocks" names everything after it.
   function flowOf(list, opts, budget) {
     var fl = el("div", "sv-flow");
     list = Array.isArray(list) ? list : [];
@@ -956,12 +967,17 @@
     }
     var left = budget;
     var i = 0;
+    var extra = opts && opts.phone ? PHONE_PARALLEL_ROWS : 0;
     for (; i < list.length && left > 0; i++) {
       var b = list[i];
       var cost = countBlocks([b]);
-      if (branchesOf(b) && cost > left) {
+      if (branchesOf(b) && cost + extra > left) {
+        if (1 + extra > left) break;
         fl.appendChild(parRow(b, opts, 0));
-        left -= 1;
+        left -= 1 + extra;
+      } else if (branchesOf(b)) {
+        fl.appendChild(block(b, opts, 0));
+        left -= cost + extra;
       } else {
         fl.appendChild(block(b, opts, 0));
         left -= cost;
@@ -1765,7 +1781,7 @@
     // bare words, so a footer reading exactly that spends a row saying what
     // is already on screen — seen in the 2026-09-22 review as `valid` in the
     // header and `Valid` in the footer of the same card. Anything with more
-    // in it survives: "Draft", "Draft · from Nebula", "Valid · updated
+    // in it survives: "Draft", "Draft · imported", "Valid · updated
     // Sep 21, 2026" all still render, because each adds something.
     var st = view.status ? String(view.status).trim() : "";
     var bare = st.toLowerCase();
@@ -1961,6 +1977,7 @@
       paramsHidden: true,
       categories: view.categories,
       chg: marks ? view.chg : null,
+      phone: !!narrow,
     };
     pipelineSection(
       view,

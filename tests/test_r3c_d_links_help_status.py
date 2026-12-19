@@ -22,8 +22,8 @@ _bootstrap()
 
 ON = _toolsets.Level1State(on=True, capabilities=_toolsets.LEVEL1_CAPABILITIES)
 OFF = _toolsets.LEVEL1_OFF
-STAGING_API = "https://staging-api.tailf4d598.ts.net"
-STAGING_APP = "https://staging-app.tailf4d598.ts.net"
+STAGING_API = "https://staging-api.example.ts.net"
+STAGING_APP = "https://staging-app.example.ts.net"
 PROD_APP = "https://app.usekeel.io"
 
 

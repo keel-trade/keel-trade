@@ -884,9 +884,9 @@ def test_keel_status_reports_the_reset_instant_when_the_server_sends_it(monkeypa
         ],
     }
     monkeypatch.setattr("keel.client.KeelClient.get", lambda self, path, **kw: balances)
-    monkeypatch.setenv("KEEL_APP_URL", "https://staging-app.tailf4d598.ts.net")
+    monkeypatch.setenv("KEEL_APP_URL", "https://staging-app.example.ts.net")
 
-    ctx = ToolContext(is_tty=False, app_url="https://staging-app.tailf4d598.ts.net")
+    ctx = ToolContext(is_tty=False, app_url="https://staging-app.example.ts.net")
     env = OUTCOMES["keel_account_status"].handler({}, ctx).to_envelope()
     ent = env["entitlements"]
     by_unit = {b["unit"]: b for b in ent["summary"]}
@@ -899,7 +899,7 @@ def test_keel_status_reports_the_reset_instant_when_the_server_sends_it(monkeypa
     # D-12: no plan destination on any host (the staging arm of the test
     # above); the one app link follows the environment.
     assert "upgrade_url" not in ent
-    assert env["hero_url"] == "https://staging-app.tailf4d598.ts.net/strategies"
+    assert env["hero_url"] == "https://staging-app.example.ts.net/strategies"
 
 
 def test_keel_status_annotates_each_unit_with_consumed_by_surfaces():

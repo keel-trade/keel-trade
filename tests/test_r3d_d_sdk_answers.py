@@ -299,7 +299,7 @@ def test_research_get_reads_a_pasted_share_link_as_its_id() -> None:
     """c 101 (W33): ``keel research get --share-id=https://…/share/<id>`` was refused "`share_id` must be at most 23
     characters (got 67)": the declared length is checked before the handler, which already read a link as its id.
     The link is cut first, on every surface and for every account, as ``keel share end`` does."""
-    link = f"https://staging-app.tailf4d598.ts.net/share/{SHARE_ID}?ref=AB12"
+    link = f"https://staging-app.example.ts.net/share/{SHARE_ID}?ref=AB12"
     for state in (ON, OFF):
         env, calls = _share_read(link, state)
         assert [(m, p) for m, p, _ in calls] == [("GET", f"/v1/research/shares/{SHARE_ID}")]

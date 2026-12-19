@@ -641,7 +641,7 @@ def test_wall_envelope_carries_no_destination_on_any_host(monkeypatch):
     Reverted by reversing the edit."""
     import json
 
-    for host in ("https://app.usekeel.io", "https://staging-app.tailf4d598.ts.net"):
+    for host in ("https://app.usekeel.io", "https://staging-app.example.ts.net"):
         monkeypatch.setenv("KEEL_APP_URL", host)
         for body in (SPENT_GRANT_403, SPENT_WITH_PATHS_403, COMPUTE_EDGE_403):
             env = _wall_envelope(body)

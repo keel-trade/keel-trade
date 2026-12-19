@@ -6,9 +6,8 @@ measures what comes out. This file does that:
 
 * `fixtures/payloads/*.json` are raw MCP `tools/call` results recorded on
   the real staging LISTED server on 2026-09-23 (before any agent-surface-
-  cleanup lane landed) by
-  `keel-artifacts/projects/fable/agent-surface-cleanup/payload-measure-2026-09-23/measure.py`
-  (the mcp-strategy-view script, re-run; SHA256SUMS beside it). Six are
+  cleanup lane landed) by an internal measurement script (the
+  mcp-strategy-view script, re-run; SHA256SUMS kept beside it). Six are
   spec 02 §2.3's rows; `backtest_run.json` is the `keel_backtest_run`
   (wait) row, recorded the same way. One edit after recording:
   `backtest_summarize`'s presigned S3 `results_url` query (a temporary STS

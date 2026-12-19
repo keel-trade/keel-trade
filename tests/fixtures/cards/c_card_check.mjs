@@ -241,7 +241,7 @@ const backtestSparse = readFixture("c_backtest_sparse.envelope.json");
 const liveOverview = readFixture("c_live_overview.envelope.json");
 const livePositions = readFixture("c_live_positions.envelope.json");
 const livePortfolio = readFixture("c_live_portfolio.envelope.json");
-const strategy = readFixture("strategy_hrp.envelope.json");
+const strategy = readFixture("strategy_confluence.envelope.json");
 const compare = readFixture("compare_4.envelope.json");
 const preflight = readFixture("c_preflight.envelope.json");
 // The confirmation window is relative by definition — pin it 14 minutes

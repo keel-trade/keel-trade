@@ -757,7 +757,7 @@ def test_owner_table_uses_labels_and_screen_formatting():
 @pytest.mark.parametrize(
     "api,app",
     [
-        ("https://staging-api.tailf4d598.ts.net", "https://staging-app.tailf4d598.ts.net"),
+        ("https://staging-api.example.ts.net", "https://staging-app.example.ts.net"),
         ("https://api.usekeel.io", "https://app.usekeel.io"),
         ("http://localhost:8080", "https://app.usekeel.io"),
     ],
@@ -777,7 +777,7 @@ def test_owner_link_follows_the_configured_api(monkeypatch, api, app):
 @pytest.mark.parametrize(
     "api,app",
     [
-        ("https://staging-api.tailf4d598.ts.net", "https://staging-app.tailf4d598.ts.net"),
+        ("https://staging-api.example.ts.net", "https://staging-app.example.ts.net"),
         ("https://api.usekeel.io", "https://app.usekeel.io"),
     ],
 )

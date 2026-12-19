@@ -46,15 +46,23 @@ EXPOSURE = (
     "Held positions on 379 of 379 bars · net long 306, net short 73 · gross on held bars avg 0.93×, max 1.03× · "
     "first position Dec 2, 2025"
 )
-SIDES = "1,820 positions: 912 long, 908 short · 1,468 flips · long P&L −$2,927.75, short P&L +$2,015.59"
+SIDES = (
+    "1,820 positions: 912 long, 908 short · 1,468 flips · long P&L −$2,927.75, short P&L +$2,015.59"
+)
 BASKET = [
     {
         "code": "BASKET_MAX_TRADABLE",
         "message": "At most 98 of 99 markets were tradable at once (from Apr 23, 2026 to Jun 17, 2026, 15% of this "
         "run); 2 stopped trading during it. To test the most markets together, run from Apr 23, 2026 to Jun 17, 2026.",
     },
-    {"code": "SYMBOL_DELISTED", "message": "SUSHI left the venue on Mar 14; it is excluded from Mar 14 onward."},
-    {"code": "SYMBOL_ABSENT", "message": "APT has no history before Feb 2; it enters the universe there."},
+    {
+        "code": "SYMBOL_DELISTED",
+        "message": "SUSHI left the venue on Mar 14; it is excluded from Mar 14 onward.",
+    },
+    {
+        "code": "SYMBOL_ABSENT",
+        "message": "APT has no history before Feb 2; it enters the universe there.",
+    },
 ]
 
 
@@ -87,7 +95,12 @@ def _bt_worst(*, level1: bool = True) -> dict:
             "name": "Funding carry",
             "version": 1,
             "status": "completed",
-            "window": {"start": "2026-01-03", "end": "2026-09-13", "last_bar": "2026-09-12", "days": 253},
+            "window": {
+                "start": "2026-01-03",
+                "end": "2026-09-13",
+                "last_bar": "2026-09-12",
+                "days": 253,
+            },
             "metrics": legacy["summary_metrics"],
             "net_of": ["fees", "slippage", "carry"],
             "config": {"universe": UNIVERSE, "clock": "1d"},
@@ -117,7 +130,9 @@ def _compare_worst(*, level1: bool = True) -> dict:
     env["hero_url"] = env.get("hero_url") or f"{APP}/strategies/str_x/edit"
     for run, label in zip(env["view"]["runs"], LONG_LABELS):
         run["label"] = label
-    env["view"]["warnings"] = ["Different strategies with the same universe; their pipelines differ."]
+    env["view"]["warnings"] = [
+        "Different strategies with the same universe; their pipelines differ."
+    ]
     env["cost_model"] = {"fees_bps": 4.5, "slippage_bps": 4.5, "init_cash": 10000.0, "line": COSTS}
     if level1:
         env["tried"] = [{"ref": "str_x", "sentence": TRIED}]
@@ -139,20 +154,52 @@ def _cases(cards: dict[str, pathlib.Path]) -> dict[str, dict]:
             (f"backtest-off/{profile}", f"backtest-{profile}", _result(_bt_worst(level1=False))),
             (f"compare/{profile}", f"compare-{profile}", _result(_compare_worst())),
             (f"compare-off/{profile}", f"compare-{profile}", _result(_compare_worst(level1=False))),
-            (f"compare-8/{profile}", f"compare-{profile}", _result(_fixture("compare_8.envelope.json"))),
-            (f"live-portfolio/{profile}", f"live-{profile}", _result(_fixture("c_live_portfolio.envelope.json"))),
-            (f"live-positions/{profile}", f"live-{profile}", _result(_fixture("c_live_positions.envelope.json"))),
-            (f"live-overview/{profile}", f"live-{profile}", _result(_fixture("c_live_overview.envelope.json"))),
+            (
+                f"compare-8/{profile}",
+                f"compare-{profile}",
+                _result(_fixture("compare_8.envelope.json")),
+            ),
+            (
+                f"live-portfolio/{profile}",
+                f"live-{profile}",
+                _result(_fixture("c_live_portfolio.envelope.json")),
+            ),
+            (
+                f"live-positions/{profile}",
+                f"live-{profile}",
+                _result(_fixture("c_live_positions.envelope.json")),
+            ),
+            (
+                f"live-overview/{profile}",
+                f"live-{profile}",
+                _result(_fixture("c_live_overview.envelope.json")),
+            ),
         ]
-        for name in ("strategy_xl_blocks", "strategy_xl_branches", "strategy_xl_universe", "strategy_hrp"):
+        for name in (
+            "strategy_xl_blocks",
+            "strategy_xl_branches",
+            "strategy_xl_universe",
+            "strategy_confluence",
+        ):
             fit.append(
-                (f"{name}/{profile}", f"strategy-{profile}", _result(_fixture(f"{name}.envelope.json")))
+                (
+                    f"{name}/{profile}",
+                    f"strategy-{profile}",
+                    _result(_fixture(f"{name}.envelope.json")),
+                )
             )
     fit += [
         ("screener/full", "screener-full", _result(_fixture("c_screener.envelope.json"))),
         ("preflight/full", "preflight-full", _result(_fixture("c_preflight.envelope.json"))),
     ]
-    for name in ("study-map_v3", "study-ent_hi", "study-chk_v3", "study-sig_lowvol", "study-cmp_v3v4", "list"):
+    for name in (
+        "study-map_v3",
+        "study-ent_hi",
+        "study-chk_v3",
+        "study-sig_lowvol",
+        "study-cmp_v3v4",
+        "list",
+    ):
         fit.append((f"{name}/full", "study-full", _study(f"{name}.json")))
     for key, card, result in fit:
         cases[f"fit/{key}"] = {
@@ -227,7 +274,9 @@ def test_the_harness_is_not_vacuous(drawn: dict) -> None:
     out = drawn["out"]
     assert set(out) == set(drawn["cases"]), sorted(set(drawn["cases"]) ^ set(out))
     kinds = {k.split("/")[1].split("-")[0].split("_")[0] for k in out if k.startswith("fit/")}
-    assert {"backtest", "compare", "live", "strategy", "screener", "preflight", "study"} <= kinds, kinds
+    assert {"backtest", "compare", "live", "strategy", "screener", "preflight", "study"} <= kinds, (
+        kinds
+    )
     for key, probe in out.items():
         assert probe["text"], key
         assert not probe["errors"], (key, probe["errors"])
@@ -249,12 +298,24 @@ def _fit_keys() -> list[str]:
         ]
         keys += [
             f"{n}/{profile}"
-            for n in ("strategy_xl_blocks", "strategy_xl_branches", "strategy_xl_universe", "strategy_hrp")
+            for n in (
+                "strategy_xl_blocks",
+                "strategy_xl_branches",
+                "strategy_xl_universe",
+                "strategy_confluence",
+            )
         ]
     keys += ["screener/full", "preflight/full"]
     keys += [
         f"{n}/full"
-        for n in ("study-map_v3", "study-ent_hi", "study-chk_v3", "study-sig_lowvol", "study-cmp_v3v4", "list")
+        for n in (
+            "study-map_v3",
+            "study-ent_hi",
+            "study-chk_v3",
+            "study-sig_lowvol",
+            "study-cmp_v3v4",
+            "list",
+        )
     ]
     return keys
 
@@ -265,19 +326,25 @@ def test_every_card_fits_a_phone_display_area(drawn: dict, key: str) -> None:
 
     Seed: HEAD's card scripts, ``host-adapter*.js``, ``card.css`` and ``card-study.css`` -> 17 of 36 arms red on
     both profiles: backtest 907 (level 1 off 789), compare 1,043 (off 925, eight runs 853), the live portfolio
-    1,015 and positions 743, the HRP strategy 816, the entries study 687; the rest fit before (the screener, the
+    1,015 and positions 743, the former deep strategy fixture 816, the entries study 687; the rest fit before (the screener, the
     preflight, the other studies and strategies), and the harness and Expand arms stay green."""
     probe = drawn["out"][f"fit/{key}"]
     assert probe["height"] <= PHONE_BUDGET, (key, probe["height"])
 
 
-def test_the_backtest_card_keeps_coins_costs_tried_and_leaves_the_agent_lines_to_expand(drawn: dict) -> None:
+def test_the_backtest_card_keeps_coins_costs_tried_and_leaves_the_agent_lines_to_expand(
+    drawn: dict,
+) -> None:
     """F1: the person's lines stay on the phone's card; the exposure, sides and basket lines (the text block's
     ``exposure:``, ``sides:``, ``basket:``) are Expand's."""
     for profile in ("full", "listed"):
         notes = drawn["out"][f"fit/backtest/{profile}"]["notes"]
         text = drawn["out"][f"fit/backtest/{profile}"]["text"]
-        assert f"Coins: 99 coins · {UNIVERSE}" in notes and f"Costs: {COSTS}" in notes and TRIED in notes, notes
+        assert (
+            f"Coins: 99 coins · {UNIVERSE}" in notes
+            and f"Costs: {COSTS}" in notes
+            and TRIED in notes
+        ), notes
         assert EXPOSURE not in text and SIDES not in text, text
         assert "At most 98 of 99 markets" not in text and "more in Keel" not in text, text
 
@@ -303,9 +370,7 @@ def test_the_phone_compare_names_each_line_once_beside_its_row(drawn: dict) -> N
 
 ALLOWANCE = "2 of 2 studies left; resets Jan 14."
 FREE_ACTIONS = "Planning, reading, saving and runs that reuse every result do not count."
-WITHOUT = (
-    "This account's plan runs this Check without: Every setting, Re-picking the settings as you go, Nearby settings."
-)
+WITHOUT = "This account's plan runs this Check without: Every setting, Re-picking the settings as you go, Nearby settings."
 STEPS = ".rr-act[aria-expanded]"
 
 
@@ -342,7 +407,11 @@ def _f3_cases(cards: dict[str, pathlib.Path]) -> dict[str, dict]:
     for width in (720, PHONE):
         for name, level1 in (("plan", True), ("plan-off", False)):
             result = _result(_plan(level1=level1), WITHOUT if level1 else "")
-            out[f"{name}/{width}"] = {"card": str(cards["study-full"]), "width": width, "result": result}
+            out[f"{name}/{width}"] = {
+                "card": str(cards["study-full"]),
+                "width": width,
+                "result": result,
+            }
             out[f"{name}-steps/{width}"] = {
                 "card": str(cards["study-full"]),
                 "width": width,
@@ -399,7 +468,9 @@ def test_f3_the_split_reads_keel_api_s_own_sentence() -> None:
     assert found, words_py
     assert FREE_ACTIONS_WORDS == found.group(1) == FREE_ACTIONS
     # The unlimited account's line ends with it too; any other allowance is left as served.
-    unlimited = {"words": {"card_allowance": f"This account has no limit on studies. {FREE_ACTIONS}"}}
+    unlimited = {
+        "words": {"card_allowance": f"This account has no limit on studies. {FREE_ACTIONS}"}
+    }
     assert split_free_actions(unlimited)["words"] == {
         "card_allowance": "This account has no limit on studies.",
         "card_free_actions": FREE_ACTIONS,
@@ -434,7 +505,9 @@ STRAT_MESSAGE = "Strategy str_01m9x4a0245q70wtzceryawhft@9 was not found; keel_s
 
 
 def code_shapes(text: str) -> list[tuple[str, str]]:
-    return [(what, m.group(0)) for pattern, what in CODE_SHAPES for m in pattern.finditer(text or "")]
+    return [
+        (what, m.group(0)) for pattern, what in CODE_SHAPES for m in pattern.finditer(text or "")
+    ]
 
 
 def _refusal(code: str, message: str, cause: str | None, link: str | None = None) -> dict:
@@ -463,7 +536,12 @@ def _f4_cases(cards: dict[str, pathlib.Path]) -> dict[str, dict]:
         for name, kind, code, message, cause in F4_REFUSALS:
             profile = "full" if kind == "study" else "listed"
             for suffix, level1 in (("", True), ("-off", False)):
-                env = _refusal(code, message, cause if level1 else None, f"{APP}/research" if kind == "study" else None)
+                env = _refusal(
+                    code,
+                    message,
+                    cause if level1 else None,
+                    f"{APP}/research" if kind == "study" else None,
+                )
                 out[f"{name}{suffix}/{width}"] = {
                     "card": str(cards[f"{kind}-{profile}"]),
                     "width": width,
@@ -527,13 +605,19 @@ def test_f4_the_adapter_serves_the_line_and_keeps_the_text(monkeypatch) -> None:
     assert result.structured_content["detail"]["card_words"].startswith("This can't run as asked")
     assert AXES_MESSAGE in result.content[0].text
     off = {k: v for k, v in on.items() if k != "cause"}
-    assert "card_words" not in view_tool_result(json.dumps(off), "keel_research_plan").structured_content["detail"]
+    assert (
+        "card_words"
+        not in view_tool_result(json.dumps(off), "keel_research_plan").structured_content["detail"]
+    )
     # A server's own card words win; a tool with no card is left alone.
     served = {**on, "detail": {"code": "usage_error", "card_words": "Not ready yet."}}
-    assert view_tool_result(json.dumps(served), "keel_research_plan").structured_content["detail"]["card_words"] == (
-        "Not ready yet."
+    assert view_tool_result(json.dumps(served), "keel_research_plan").structured_content["detail"][
+        "card_words"
+    ] == ("Not ready yet.")
+    assert (
+        "card_words"
+        not in view_tool_result(json.dumps(on), "keel_feedback").structured_content["detail"]
     )
-    assert "card_words" not in view_tool_result(json.dumps(on), "keel_feedback").structured_content["detail"]
 
 
 # ── Q-9802: a varied run's label is words, never config ─────────────────────────────────────────────────────────────
@@ -587,7 +671,11 @@ def test_q9802_a_varied_compare_card_draws_no_code(drawn: dict) -> None:
         for profile in ("full", "listed"):
             text = drawn["out"][f"varied/{profile}/{width}"]["text"]
             assert "carry 0.3" in text, text  # not vacuous: the varied label is drawn
-            assert not code_shapes(text) and not re.search(r'[{}"]', text), (profile, width, code_shapes(text))
+            assert not code_shapes(text) and not re.search(r'[{}"]', text), (
+                profile,
+                width,
+                code_shapes(text),
+            )
             stored = drawn["out"][f"varied-json/{profile}/{width}"]["text"]
             assert re.search(r'[{}"]', stored), (profile, width)
 
@@ -647,7 +735,9 @@ def _wall(body: str, tool: str) -> tuple[dict, str]:
         err = translate_http_error(403, body)
         handoff = None
         if tool != "keel_screener_run":
-            handoff = maybe_quota_handoff(err, blocked_action=tool, retry_call={"tool": tool, "args": {}})
+            handoff = maybe_quota_handoff(
+                err, blocked_action=tool, retry_call={"tool": tool, "args": {}}
+            )
         env = (handoff or err).to_envelope()
         result = view_tool_result(json.dumps(env), tool)
     finally:
@@ -682,7 +772,11 @@ def _f6_cases(cards: dict[str, pathlib.Path]) -> dict[str, dict]:
             structured, text = _wall(body, tool)
             profile = "full" if kind == "screener" else "listed"
             card = f"live-paper-{profile}" if kind == "live" else f"{kind}-{profile}"
-            out[f"{name}/{width}"] = {"card": str(cards[card]), "width": width, "result": _result(structured, text)}
+            out[f"{name}/{width}"] = {
+                "card": str(cards[card]),
+                "width": width,
+                "result": _result(structured, text),
+            }
     return out
 
 
@@ -696,9 +790,13 @@ def test_f6_no_card_names_a_plan(drawn: dict) -> None:
     ``_handoff.py``, ``_card_words.py`` and ``_mcp_adapter.py`` -> red on the paper slot arms ("Trader, Quant and Pro
     run more."), the backtest and paper walls ("on Free", "Trader and Pro include more.") and the screens wall."""
     named = {
-        key: PLAN_NAMES.findall(probe["text"]) for key, probe in drawn["out"].items() if PLAN_NAMES.search(probe["text"])
+        key: PLAN_NAMES.findall(probe["text"])
+        for key, probe in drawn["out"].items()
+        if PLAN_NAMES.search(probe["text"])
     }
-    assert len(drawn["out"]) > 60, len(drawn["out"])  # not vacuous: every kind and the walls were drawn
+    assert len(drawn["out"]) > 60, len(
+        drawn["out"]
+    )  # not vacuous: every kind and the walls were drawn
     assert named == {}, named
 
 
@@ -710,13 +808,19 @@ def test_f6_the_paper_slot_line_is_the_fact(drawn: dict) -> None:
 
 
 @pytest.mark.parametrize("wall", F6_WALLS, ids=[w[0] for w in F6_WALLS])
-def test_f6_a_wall_keeps_its_numbers_and_the_agent_keeps_the_plans(drawn: dict, wall: tuple) -> None:
+def test_f6_a_wall_keeps_its_numbers_and_the_agent_keeps_the_plans(
+    drawn: dict, wall: tuple
+) -> None:
     """The card says the person's numbers on "this plan"; the text and ``message`` still name the plans."""
     name, _kind, tool, body, headline = wall
     for width in (720, PHONE):
-        assert headline in drawn["out"][f"{name}/{width}"]["words"], drawn["out"][f"{name}/{width}"]["words"]
+        assert headline in drawn["out"][f"{name}/{width}"]["words"], drawn["out"][
+            f"{name}/{width}"
+        ]["words"]
     structured, text = _wall(body, tool)
-    assert "Free" in structured["message"] and "Trader" in structured["message"], structured["message"]
+    assert "Free" in structured["message"] and "Trader" in structured["message"], structured[
+        "message"
+    ]
     assert "Trader" in text
     assert not PLAN_NAMES.search(json.dumps(structured["limit_view"])), structured["limit_view"]
 
@@ -741,7 +845,12 @@ def _together(*, with_set: bool = True) -> dict:
     together: dict = {"kind": "what_if"}
     if with_set:
         together["set"] = dict(TOGETHER_SET)
-    return {"mode": "together", "together": together, "summary_text": TOGETHER_LINE, "lines": [TOGETHER_LINE]}
+    return {
+        "mode": "together",
+        "together": together,
+        "summary_text": TOGETHER_LINE,
+        "lines": [TOGETHER_LINE],
+    }
 
 
 def _f5_cases(cards: dict[str, pathlib.Path]) -> dict[str, dict]:
@@ -762,7 +871,9 @@ EXTRA_CASES.append(_f5_cases)
 
 @pytest.mark.parametrize("profile", ["full", "listed"])
 @pytest.mark.parametrize("width", [720, PHONE])
-def test_f5_read_together_draws_labelled_numbers_and_the_card_s_dates(drawn: dict, profile: str, width: int) -> None:
+def test_f5_read_together_draws_labelled_numbers_and_the_card_s_dates(
+    drawn: dict, profile: str, width: int
+) -> None:
     """Seed (2026-12-16, reversed, bytes checked): HEAD's ``card-compare.js`` and ``card-compare-listed.js`` -> all
     four arms red (the agent's sentence, ISO dates and hyphen minus); the no-set control stays green."""
     probe = drawn["out"][f"together/{profile}/{width}"]
@@ -806,17 +917,26 @@ def test_f14_the_tried_sentence_says_versions() -> None:
 # Every account (level 1 on or off): the doubled word breaks no listing rule but reads as a broken card on both hosts.
 
 DOUBLED = re.compile(r"\b(\w+) · \1\b", re.I)
-NOTHING = {"pnl": None, "quality": "unavailable", "return_pct": None, "return_quality": "unavailable"}
+NOTHING = {
+    "pnl": None,
+    "quality": "unavailable",
+    "return_pct": None,
+    "return_quality": "unavailable",
+}
 
 
-def _report(kind: str, *, reasons: list[str], perps: dict | None = None, nav: float | None = None) -> dict:
+def _report(
+    kind: str, *, reasons: list[str], perps: dict | None = None, nav: float | None = None
+) -> dict:
     return {"contract_version": "account_performance.v1", "scope": {"kind": kind}, "reason_codes": reasons,
             "return_quality": "estimated" if nav is not None else "unavailable", "exact_twr_pct": None,
             "estimated_return_pct": nav, "performance_quality": "estimated" if nav is not None else "unavailable",
             "perps_performance": perps or dict(NOTHING), "points": []}  # fmt: skip
 
 
-def _book(*, level1: bool = True, paper: bool = True, perps: dict | None = None, nav: float | None = None) -> dict:
+def _book(
+    *, level1: bool = True, paper: bool = True, perps: dict | None = None, nav: float | None = None
+) -> dict:
     """J11's day-old paper book (``paper``), or a real-money one, as the monitor's overview serves it."""
     env: dict = {
         "view": "overview",
@@ -887,7 +1007,13 @@ _D09_MEASURED = {
     "as_of": "2026-12-15T22:16:38Z",
     "text": "P&L incl. open positions: -$9.74 (-0.10%), as of 15 Dec 2026 at 22:16 UTC, simulated.",
 }
-_D09_STATS = {"net_pnl": -7.31, "today_pnl": -1.11, "max_drawdown_pct": 0.1, "total_return_pct": -0.1, "sharpe": None}
+_D09_STATS = {
+    "net_pnl": -7.31,
+    "today_pnl": -1.11,
+    "max_drawdown_pct": 0.1,
+    "total_return_pct": -0.1,
+    "sharpe": None,
+}
 
 
 def _d09_rows() -> dict:
@@ -969,21 +1095,36 @@ def test_f9_no_card_draws_unavailable_or_a_doubled_word(drawn: dict) -> None:
 
 
 @pytest.mark.parametrize(("width", "profile"), F9_WIDTHS)
-def test_f9_a_young_book_is_one_line_and_what_is_known(drawn: dict, width: int, profile: str) -> None:
+def test_f9_a_young_book_is_one_line_and_what_is_known(
+    drawn: dict, width: int, profile: str
+) -> None:
     """A paper book (level 1 on, and off: the control draws the same) and a real-money one: "Not yet measured", then
     the starting balance (a paper book's) and the next run; no tile, no "Measured results" line."""
     for name in ("young", "young-off"):
         probe = drawn["out"][f"{name}/{profile}/{width}"]
-        assert "Not yet measured · no return is recorded yet" in probe["notes"], (name, probe["notes"])
-        assert "Starting balance\t$10,000" in probe["text"] and "Next run\t16 Dec 2026 at 00:00 UTC" in probe["text"]
-        assert "Main perps" not in probe["text"] and "Measured results" not in probe["text"], probe["text"]
+        assert "Not yet measured · no return is recorded yet" in probe["notes"], (
+            name,
+            probe["notes"],
+        )
+        assert (
+            "Starting balance\t$10,000" in probe["text"]
+            and "Next run\t16 Dec 2026 at 00:00 UTC" in probe["text"]
+        )
+        assert "Main perps" not in probe["text"] and "Measured results" not in probe["text"], probe[
+            "text"
+        ]
     live = drawn["out"][f"young-live/{profile}/{width}"]
     assert "Not yet measured · no return is recorded yet" in live["notes"], live["notes"]
-    assert "Next run\t16 Dec 2026 at 00:00 UTC" in live["text"] and "Starting balance" not in live["text"]
+    assert (
+        "Next run\t16 Dec 2026 at 00:00 UTC" in live["text"]
+        and "Starting balance" not in live["text"]
+    )
 
 
 @pytest.mark.parametrize(("width", "profile"), F9_WIDTHS)
-def test_r10a_a_young_book_says_when_its_first_measure_lands(drawn: dict, width: int, profile: str) -> None:
+def test_r10a_a_young_book_says_when_its_first_measure_lands(
+    drawn: dict, width: int, profile: str
+) -> None:
     """R10A item 4: the answer serves ``first_measure`` (from the book's schedule), and the card draws "first measure
     after <when>" from it, never "no return is recorded yet"; the time it prints is the served ``when``, which the
     model reads in the same answer. The young arms above (no ``first_measure``) are the control.
@@ -991,9 +1132,13 @@ def test_r10a_a_young_book_says_when_its_first_measure_lands(drawn: dict, width:
     Seed (2026-12-16, reversed): ``firstMeasureLine`` returning null in ``card-live.js`` -> red at every width and
     profile; the control arms green."""
     probe = drawn["out"][f"young-first/{profile}/{width}"]
-    assert "Not yet measured · first measure after 16 Dec 2026 at 00:00 UTC" in probe["notes"], probe["notes"]
+    assert "Not yet measured · first measure after 16 Dec 2026 at 00:00 UTC" in probe["notes"], (
+        probe["notes"]
+    )
     assert "no return is recorded yet" not in probe["text"], probe["text"]
-    assert _FIRST_MEASURE["when"] in _FIRST_MEASURE["text"]  # every time the card prints is one the model reads
+    assert (
+        _FIRST_MEASURE["when"] in _FIRST_MEASURE["text"]
+    )  # every time the card prints is one the model reads
     assert "Starting balance\t$10,000" in probe["text"]
 
 
@@ -1009,8 +1154,13 @@ def test_d09_a_paper_book_reads_not_yet_measured_until_a_mark_then_its_pnl_inclu
     unmeasured arms red; ``br.measured === false`` dropped from ``bookPnlColumn`` -> the rows arm reds (its row reads $0.00)."""
     for name in ("d09-unmeasured", "d09-unmeasured-typed"):
         probe = drawn["out"][f"{name}/{profile}/{width}"]
-        assert "Not yet measured · first measure with its first fills" in probe["notes"], (name, probe["notes"])
-        assert "net p&l" not in probe["text"].lower() and "first measure after" not in probe["text"], probe["text"]
+        assert "Not yet measured · first measure with its first fills" in probe["notes"], (
+            name,
+            probe["notes"],
+        )
+        assert (
+            "net p&l" not in probe["text"].lower() and "first measure after" not in probe["text"]
+        ), probe["text"]
         # the waiting face (legacy stats, no fill) and the not-measured face (typed stats) both say when it runs
         assert "Next run\t16 Dec 2026 at 00:00 UTC" in probe["text"], probe["text"]
     measured = drawn["out"][f"d09-measured/{profile}/{width}"]["text"]
@@ -1022,7 +1172,9 @@ def test_d09_a_paper_book_reads_not_yet_measured_until_a_mark_then_its_pnl_inclu
 
 
 @pytest.mark.parametrize(("width", "profile"), F9_WIDTHS)
-def test_d09_a_paper_starts_receipt_says_when_its_first_run_is(drawn: dict, width: int, profile: str) -> None:
+def test_d09_a_paper_starts_receipt_says_when_its_first_run_is(
+    drawn: dict, width: int, profile: str
+) -> None:
     """D-09: a start that runs at once says "First run: now" with its fills simulated at live prices, the answer's
     ``first_trade.text`` shortened (Q-10720); one that waits says its first run is its next scheduled run. Seeds
     (reversed by edit): 2026-12-16, the ``START_NEXT_RUN`` branch removed from ``renderReceipt`` in
@@ -1030,22 +1182,30 @@ def test_d09_a_paper_starts_receipt_says_when_its_first_run_is(drawn: dict, widt
     first run is queued now" -> the now arm reds (and ``test_paper_card``'s start receipt); the pause and stop
     receipts stay green."""
     now = drawn["out"][f"d09-start-now/{profile}/{width}"]
-    assert "Started. First run: now, with fills simulated at live prices within about a minute." in now["notes"], now[
-        "notes"
-    ]
+    assert (
+        "Started. First run: now, with fills simulated at live prices within about a minute."
+        in now["notes"]
+    ), now["notes"]
     assert "queued" not in now["text"], now["text"]
     nxt = drawn["out"][f"d09-start-next/{profile}/{width}"]
-    assert "Started. First run: its next scheduled run. Nothing runs or fills before it." in nxt["notes"], nxt["notes"]
+    assert (
+        "Started. First run: its next scheduled run. Nothing runs or fills before it."
+        in nxt["notes"]
+    ), nxt["notes"]
     assert "Next run\t17 Dec 2026 at 00:00 UTC" in nxt["text"], nxt["text"]
 
 
 @pytest.mark.parametrize(("width", "profile"), F9_WIDTHS)
-def test_f9_an_account_with_no_real_money_book_leads_with_its_paper_books(drawn: dict, width: int, profile: str):
+def test_f9_an_account_with_no_real_money_book_leads_with_its_paper_books(
+    drawn: dict, width: int, profile: str
+):
     """No real-money tiles, no measured line: the paper section is the card's first block, its P&L the number.
     The level 1 off control (no ``portfolio_note``) draws the same."""
     for name in ("all-books", "all-books-off"):
         text = drawn["out"][f"{name}/{profile}/{width}"]["text"]
-        assert "Main perps" not in text and "NAV return" not in text and "Measured results" not in text, text
+        assert (
+            "Main perps" not in text and "NAV return" not in text and "Measured results" not in text
+        ), text
         assert "Not yet measured" not in text, text
         body = text.split("All running strategies", 1)[-1]
         assert body.lstrip().startswith("Paper (simulated)"), body[:120]
@@ -1056,11 +1216,17 @@ def test_f9_an_account_with_no_real_money_book_leads_with_its_paper_books(drawn:
 def test_control_f9_a_measured_book_keeps_its_tiles(drawn: dict, width: int, profile: str) -> None:
     """Values that exist stay tiles, as before (green through the seed)."""
     whole = drawn["out"][f"measured/{profile}/{width}"]["text"]
-    assert "12.5 USDC · estimated" in whole and "0.42% · estimated" in whole and "Measured results" in whole
+    assert (
+        "12.5 USDC · estimated" in whole
+        and "0.42% · estimated" in whole
+        and "Measured results" in whole
+    )
 
 
 @pytest.mark.parametrize(("width", "profile"), F9_WIDTHS)
-def test_f9_one_missing_value_is_one_line_never_a_tile(drawn: dict, width: int, profile: str) -> None:
+def test_f9_one_missing_value_is_one_line_never_a_tile(
+    drawn: dict, width: int, profile: str
+) -> None:
     part = drawn["out"][f"measured-part/{profile}/{width}"]
     assert "12.5 USDC · estimated" in part["text"] and "0.42%" not in part["text"]
     assert "Main perps return: not yet measured" in part["notes"], part["notes"]
@@ -1122,7 +1288,9 @@ def test_control_f8_a_level1_off_row_is_as_today(drawn: dict) -> None:
 
 
 @pytest.mark.parametrize(("width", "profile"), F9_WIDTHS)
-def test_f9_a_card_without_the_paper_fragment_still_says_what_is_not_measured(drawn: dict, width: int, profile: str):
+def test_f9_a_card_without_the_paper_fragment_still_says_what_is_not_measured(
+    drawn: dict, width: int, profile: str
+):
     """Seen in the L3E stills (a paper answer drawn on the listed card without the paper fragment): the all-books card
     drew its header and nothing else. The no-real-book rule holds only where ``card-live-paper.js`` draws the paper
     section (``H.drawsPaperSection``). Seed: the guard taken out -> red at every width and profile."""

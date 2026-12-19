@@ -6,10 +6,7 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.13.0] — 2026-12-18 (unreleased)
-
-Release candidate; unreleased until the founder creates the SDK release tag.
-The release commit drops "(unreleased)" from this heading.
+## [0.13.0] — 2026-12-19
 
 The hosted connector with no browser. `keel connector token` prints a one-hour
 token for the hosted connector (`https://mcp.usekeel.io/mcp`) from a connector
@@ -52,6 +49,21 @@ cannot get one.
 - The bundled skills and the research reference say that one ask is one run or
   one study: another window, more coins or a variant is offered in one line,
   not run unasked.
+
+- The public repository (`keel-trade/keel-trade`) is now an agent kit: the
+  bundled skills at the root as `skills/keel-<name>/SKILL.md` (valid against the
+  Agent Skills spec, installable with `npx skills add keel-trade/keel-trade`),
+  a Claude Code plugin and marketplace (`.claude-plugin/`), a Codex plugin
+  (`.codex-plugin/`), a Gemini CLI extension (`gemini-extension.json`) and
+  `.mcp.json` for the hosted connector. The skills keep their short names in
+  the package, the CLI and the MCP server.
+- Releases are built and published from the public repository, with PyPI
+  trusted publishing and build attestations anyone can verify. The MCP Registry
+  entry is published by the same release, so it now follows each version.
+- PyPI and the MCP Registry describe the package more fully: keywords,
+  classifiers, links to the skills and the registry entry, and icons.
+- The source archive carries only what the public repository does: no captured
+  test fixtures from Keel's own environments.
 
 ## [0.12.0] — 2026-12-17
 

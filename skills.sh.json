@@ -1,0 +1,25 @@
+{
+  "$schema": "https://skills.sh/schemas/skills.sh.schema.json",
+  "groupings": [
+    {
+      "title": "Build and test strategies",
+      "description": "Describe a strategy, find its parts, backtest it on Hyperliquid history and check whether it holds up.",
+      "skills": [
+        "keel-strategy-creation",
+        "keel-component-discovery",
+        "keel-strategy-fork-and-iterate",
+        "keel-backtest-and-analyze",
+        "keel-overfit-check"
+      ]
+    },
+    {
+      "title": "Screens, books and recovery",
+      "description": "Rank perps on a measure right now, read the books you run, and get past a refusal.",
+      "skills": [
+        "keel-screen-creation",
+        "keel-portfolio-review",
+        "keel-recover-from-error"
+      ]
+    }
+  ]
+}

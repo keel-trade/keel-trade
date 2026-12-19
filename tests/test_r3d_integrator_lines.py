@@ -192,7 +192,7 @@ def _first_body(tool: str, share_id: str, state) -> dict:
 def test_plan_and_run_read_a_pasted_share_link_as_its_id() -> None:
     """D's left-out (R3d-D §5): ``keel_research_plan`` and ``keel_research_run`` declare ``share_id`` at 23
     characters, so a pasted link was refused by its length there as on ``get`` before 3D-31."""
-    link = f"https://staging-app.tailf4d598.ts.net/share/{SHARE_ID}?ref=AB12"
+    link = f"https://staging-app.example.ts.net/share/{SHARE_ID}?ref=AB12"
     for tool in ("keel_research_plan", "keel_research_run"):
         for state in (ON, OFF):
             assert _first_body(tool, link, state)["share_id"] == SHARE_ID, (tool, state.on)

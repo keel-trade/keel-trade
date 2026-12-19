@@ -27,7 +27,9 @@ Proof it can fail (run 2026-09-20, both arms reverted by reversing the edit):
 
 * ``INLINE_BUDGET = 12`` → ``999`` in card-strategy.js: red with
   ``budget: 36 blocks inline at 720`` plus six ``collapsed row omits branch``
-  failures — the HRP's 45-block parallel stopped collapsing.
+  failures — the then-fixture's 45-block parallel stopped collapsing. (The
+  fixture is now the Library's Multi-Indicator Confluence, whose 18-block
+  parallel collapses the same way, measured 2026-12-19.)
 * ``.card-head[hidden]{display:none!important}`` → ``{display:flex}``: red on
   all four fixtures with ``the template brand row is still visible``. This
   arm was itself vacuous on its first draft (it keyed on the ``hidden``
@@ -37,9 +39,9 @@ Proof it can fail (run 2026-09-20, both arms reverted by reversing the edit):
   that draws its own head or a receipt row needs it, not just this one — so
   the seed is now an edit to card.css rather than to card-strategy.js.
 
-Proof it is not vacuous: the check script asserts the HRP fixture really is
-the extreme case the rules were measured on — 55 blocks and a six-way top
-parallel, both counted from the fixture JSON, quantities no seed in the
+Proof it is not vacuous: the check script asserts the Library fixture really
+is the deep case the rules are measured on — 25 blocks and a two-way top
+parallel holding 18 of them, counted from the fixture JSON, quantities no seed in the
 renderer can move — and refuses a render that produced fewer than 8 blocks
 or a height under 120 px, so a card that rendered nothing cannot pass.
 """
@@ -87,22 +89,22 @@ def test_the_card_renders_its_contract(rendered: dict) -> None:
 
 
 def test_the_render_was_not_vacuous(rendered: dict) -> None:
-    """The fixture is the extreme case, and the card actually drew it.
+    """The fixture is the deep case, and the card actually drew it.
 
     Counted from the fixture JSON, so seeding the renderer cannot move them.
     """
-    assert rendered["hrp_total_blocks"] == 55
-    assert rendered["hrp_branches"] == 6
+    assert rendered["deep_total_blocks"] == 25
+    assert rendered["deep_branches"] == 2
     assert rendered["wide"]["blocks"] >= 8, "the card rendered almost nothing"
     assert rendered["wide"]["height"] > 120
 
 
-def test_the_budget_bounds_a_55_block_pipeline(rendered: dict) -> None:
+def test_the_budget_bounds_a_25_block_pipeline(rendered: dict) -> None:
     """PLAN §4.4: 12 blocks inline, 8 under 480 px, the rest named."""
     assert rendered["wide"]["blocks"] <= 14
     assert rendered["narrow"]["blocks"] < rendered["wide"]["blocks"]
     assert any("more" in t for t in rendered["narrow"]["more"])
-    assert rendered["wide"]["parRows"] >= 1, "the 45-block parallel did not collapse"
+    assert rendered["wide"]["parRows"] >= 1, "the 18-block parallel did not collapse"
 
 
 def test_the_change_view_marks_only_what_changed(rendered: dict) -> None:

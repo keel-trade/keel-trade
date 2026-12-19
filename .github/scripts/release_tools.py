@@ -14,9 +14,12 @@ than guess:
                 keel/__init__.py's __version__
   dev-version   for a TestPyPI dry run: rewrite both to `<X.Y.Z>.dev<N>`
   stamp         stamp server.json (version, the PyPI package version, the
-                .mcpb URL, version and sha256) and glama.json (only if it
-                carries a version) from the version and the built bundle;
-                refuse if any other version string is left behind
+                .mcpb URL, version and sha256), glama.json (only if it
+                carries a version) and every plugin/extension manifest in
+                VERSIONED_MANIFESTS (each must carry a version) from the
+                version and the built bundle; refuse if any other version
+                string is left behind. Nothing is written unless every file
+                stamps cleanly.
 
 Stdlib only (Python 3.11+). Maintained in the Keel monorepo at
 packages/keel-trade/public-overlay/.github/scripts/release_tools.py and tested
@@ -39,8 +42,19 @@ TAG_RE = re.compile(r"^v(\d+\.\d+\.\d+)$")
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 INIT_VERSION_RE = re.compile(r'^__version__ = "([^"]+)"$', re.MULTILINE)
 # Any dotted release-shaped version inside a string (a URL, a field). The
-# schema URL's date (2025-12-11) is dashed and does not match.
-ANY_VERSION_RE = re.compile(r"(?<![\d.])\d+\.\d+\.\d+(?:\.dev\d+)?(?![\d.])")
+# schema URL's date (2025-12-11) is dashed and does not match. A version may be
+# followed by a dot that starts no further number ("since 0.9.0." or
+# "keel-trade-0.9.0.mcpb"); "1.2.3.4" is not a version.
+ANY_VERSION_RE = re.compile(r"(?<![\d.])\d+\.\d+\.\d+(?:\.dev\d+)?(?!\.?\d)")
+# The plugin and extension manifests at the repo root that carry the release's
+# version (one version everywhere, spec 05 §4): the Claude Code plugin, the
+# Codex plugin and the Gemini CLI extension. The marketplace file carries none
+# (a plugin.json version wins over a marketplace entry's).
+VERSIONED_MANIFESTS = (
+    ".claude-plugin/plugin.json",
+    ".codex-plugin/plugin.json",
+    "gemini-extension.json",
+)
 
 
 class ReleaseError(RuntimeError):
@@ -170,6 +184,18 @@ def stamp_glama(glama: dict, version: str) -> tuple[dict, bool]:
     return glama, False
 
 
+def stamp_manifest(doc: dict, version: str, label: str) -> dict:
+    """A plugin/extension manifest for this release: its top-level version set,
+    refused if it carries none or still names another version anywhere."""
+    if not isinstance(doc.get("version"), str):
+        raise ReleaseError(f"{label} carries no version string to stamp")
+    doc["version"] = version
+    stale = sorted({v for s in _strings(doc) for v in ANY_VERSION_RE.findall(s) if v != version})
+    if stale:
+        raise ReleaseError(f"{label} still carries other versions after stamping: {stale}")
+    return doc
+
+
 def _write_json(path: Path, doc: dict) -> None:
     path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -191,6 +217,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--repo", required=True)
     s.add_argument("--server", type=Path, default=Path("server.json"))
     s.add_argument("--glama", type=Path, default=Path("glama.json"))
+    s.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help="where VERSIONED_MANIFESTS live (default: server.json's directory)",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -211,14 +243,27 @@ def main(argv: list[str] | None = None) -> int:
                 sha256_file(args.mcpb),
                 args.repo,
             )
-            _write_json(args.server, server)
             glama, stamped = stamp_glama(
                 json.loads(args.glama.read_text(encoding="utf-8")), args.version
             )
+            root = args.root if args.root is not None else args.server.parent
+            manifests = {}
+            for rel in VERSIONED_MANIFESTS:
+                path = root / rel
+                if not path.is_file():
+                    raise ReleaseError(f"manifest {path} does not exist")
+                manifests[path] = stamp_manifest(
+                    json.loads(path.read_text(encoding="utf-8")), args.version, rel
+                )
+            # Every file stamped cleanly: only now write any of them.
+            _write_json(args.server, server)
             if stamped:
                 _write_json(args.glama, glama)
+            for path, doc in manifests.items():
+                _write_json(path, doc)
             print(
-                f"stamped server.json to {args.version}; glama.json {'stamped' if stamped else 'has no version'}"
+                f"stamped server.json and {len(manifests)} manifests to {args.version}; "
+                f"glama.json {'stamped' if stamped else 'has no version'}"
             )
     except ReleaseError as exc:
         print(f"release-tools: REFUSED: {exc}", file=sys.stderr)

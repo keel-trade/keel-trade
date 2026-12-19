@@ -43,10 +43,10 @@ def test_open_launches_canonical_url(opened, kind, target_id, expected):
 def test_open_respects_keel_app_url(opened, monkeypatch):
     """KEEL_APP_URL steers the target — same env, same routing as
     keel_app_link (one URL source of truth)."""
-    monkeypatch.setenv("KEEL_APP_URL", "https://staging-app.tailf4d598.ts.net")
+    monkeypatch.setenv("KEEL_APP_URL", "https://staging-app.example.ts.net")
     result = CliRunner().invoke(cli, ["open", "backtest", "btr_9"])
     assert result.exit_code == 0
-    assert opened == ["https://staging-app.tailf4d598.ts.net/backtests/btr_9?tab=tearsheet"]
+    assert opened == ["https://staging-app.example.ts.net/backtests/btr_9?tab=tearsheet"]
 
 
 def test_open_routing_matches_open_in_app(opened):

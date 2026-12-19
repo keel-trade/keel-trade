@@ -71,7 +71,7 @@
       "blend several trading rules without diluting the signal",
       "combine forecasts with diversification multiplier correction",
       "weighted forecast combination with correlation-based FDM",
-      "Carver forecast diversification multiplier blend"
+      "forecast diversification multiplier blend"
     ],
     "AnchoredReturn": [
       "buy the first 3.5% dip after the signal candle",
@@ -533,7 +533,7 @@
       "make my signals comparable before blending",
       "scale signal to target average absolute forecast of 10",
       "normalize forecast magnitude",
-      "Carver forecast scalar"
+      "forecast scalar to average absolute 10"
     ],
     "ForecastWeightNormalizer": [
       "turn signals into weights at 2x leverage",
@@ -599,7 +599,7 @@
       "combine per-coin systems into one portfolio",
       "instrument diversification multiplier aggregation",
       "aggregate subsystem blocks into portfolio positions",
-      "Carver portfolio diversification boost"
+      "instrument diversification multiplier boost"
     ],
     "IchimokuCloud": [
       "is price above or below the cloud",
@@ -1475,7 +1475,7 @@
       "trade smaller when volatility is unusually high",
       "vol regime attenuation boost calm dampen stormy",
       "volatility percentile signal multiplier",
-      "Carver vol regime scaling"
+      "vol-regime scaling of a trend signal"
     ],
     "VolFloorScale": [
       "don't oversize coins that went dead calm",
@@ -1583,7 +1583,7 @@
     "AboveThresholdFilter": "8e6e9b781b297548",
     "Abs": "f60361739847184e",
     "AddCount": "1e071a93b7dce9a4",
-    "AdverseVolCap": "2fec36acb77748b9",
+    "AdverseVolCap": "4e6c0c8144f9dfcd",
     "AlignToFrequency": "2d22c973098f3aaf",
     "AllowEntry": "9f05496d340a4d3b",
     "AnalyticalFDMCombiner": "8a25af61b01a1551",
@@ -1620,7 +1620,7 @@
     "Cooldown": "dae5aecd2b8e4d7d",
     "CorrelationEstimator": "40be97b5cd6f8df1",
     "CrossSectionalAggregator": "6cb0f592ed810faf",
-    "CrossSectionalDemedian": "9aca124806fda76a",
+    "CrossSectionalDemedian": "9ab9652f41537abe",
     "CrossSectionalDispersionRegime": "208c0a38a62e4d3c",
     "CrossSectionalZScore": "5779f473c75a8a59",
     "Crossover": "763776f9ed1aa823",
@@ -1685,7 +1685,7 @@
     "LevelEntry": "bcee6729ce4c0fd0",
     "LevelStop": "fb0544952286a608",
     "LevelTakeProfit": "6f45fcd5d8308137",
-    "LeverageCap": "7faa619ac9a62a4e",
+    "LeverageCap": "5712693a8d183154",
     "LinearForecastMapper": "318b42bf10aaa30f",
     "LinearRegressionR2": "57609bbad494f154",
     "LiquiditySweep": "79e94371d4705384",
@@ -1734,7 +1734,7 @@
     "RangeSelector": "b179d2b2789fc4c6",
     "RankTransform": "f2988a79ccaae04a",
     "RealizedPnL": "3e13a9542e2d9d36",
-    "RealizedVolCap": "9cd90ae6361a8708",
+    "RealizedVolCap": "c98354bc1c7ff99e",
     "RealizedVolatility": "bd0923037e090a31",
     "RealizedVolatilityRegime": "238185ea08f63e9d",
     "Reduce": "e01ed815bd9f0e7f",
@@ -1767,7 +1767,7 @@
     "SMA": "d514e9bdaccf69df",
     "Scale": "00c7434ee0d96235",
     "ScaleIn": "8b3dd05ee98a48b7",
-    "SeasonedAssetMask": "1f50f9d6bc112b3b",
+    "SeasonedAssetMask": "3a5df881c46b8ca2",
     "SelectionToSignalConverter": "5e2005a360a2f39f",
     "SelectiveCombinator": "a0c75510f78bd72d",
     "SessionCloseExit": "f35d1b845ebea152",
@@ -1820,8 +1820,8 @@
     "UnitsHeld": "efb05a832cee93cb",
     "VWAP": "28ef2678a784c4d1",
     "VWAPLoader": "804d5367956d62ce",
-    "VolAttenuator": "0808ff2b939220dc",
-    "VolFloorScale": "c9209f2b8547075d",
+    "VolAttenuator": "3801ddd79c555c42",
+    "VolFloorScale": "58f8cd77bfa38dc4",
     "VolTargetWeightConverter": "adde83c21b43882c",
     "VolWeightSizer": "123f5866253aae8b",
     "VolatilityAdjustedPriceSeries": "6fd1197b02a4f2ad",

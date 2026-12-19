@@ -435,7 +435,13 @@ def test_the_served_population_matches_the_registry_and_the_manifest(listed_prof
     assert len(scanned) >= 5, f"only {sorted(scanned)} tool names across every served body"
 
     if _SKILLS_MANIFEST.exists():  # monorepo checkout — the public mirror has no keel-site
-        manifest = {s["name"] for s in json.loads(_SKILLS_MANIFEST.read_text())["skills"]}
+        # The bundled entries by their package name (`mcp_prompt`): a served kit skill's index `name` is its
+        # public `keel-` name, and a site-only skill (no `mcp_prompt`) is not in the package.
+        manifest = {
+            s["mcp_prompt"]
+            for s in json.loads(_SKILLS_MANIFEST.read_text())["skills"]
+            if "mcp_prompt" in s
+        }
         assert manifest == set(BUNDLED_SKILLS), "the published skills manifest is stale"
         assert set(served) == manifest - excluded
 

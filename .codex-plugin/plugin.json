@@ -1,0 +1,57 @@
+{
+  "name": "keel-trade",
+  "version": "0.13.0",
+  "description": "Backtesting and paper trading for the strategy you describe. Market screener, research, indicators and signals for quant and algo strategies on Hyperliquid perps: crypto, stocks, forex, gold and oil.",
+  "author": {
+    "name": "Keel",
+    "email": "support@usekeel.io",
+    "url": "https://usekeel.io"
+  },
+  "homepage": "https://usekeel.io/agents",
+  "repository": "https://github.com/keel-trade/keel-trade",
+  "license": "MIT",
+  "keywords": [
+    "hyperliquid",
+    "backtesting",
+    "paper-trading",
+    "trading",
+    "trading-strategies",
+    "strategy",
+    "quant",
+    "perps",
+    "perpetual-futures",
+    "crypto",
+    "mcp",
+    "agent-skills"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Keel",
+    "shortDescription": "Hyperliquid strategy backtests",
+    "longDescription": "Backtesting and paper trading for the strategy you describe. Market screener, research, indicators and signals for quant and algo strategies on Hyperliquid perps: crypto, stocks, forex, gold and oil.",
+    "developerName": "Keel",
+    "category": "Finance",
+    "capabilities": [
+      "Build and edit strategies",
+      "Backtest and compare runs",
+      "Research studies",
+      "Market screens",
+      "Simulated paper runs",
+      "Notes and records",
+      "Share links"
+    ],
+    "brandColor": "#635BFF",
+    "logo": "./scripts/icon.png",
+    "composerIcon": "./scripts/icon.png",
+    "websiteURL": "https://usekeel.io",
+    "supportURL": "https://usekeel.io/contact",
+    "privacyPolicyURL": "https://usekeel.io/privacy",
+    "termsOfServiceURL": "https://usekeel.io/terms",
+    "defaultPrompt": [
+      "Build a momentum strategy across the top 20 Hyperliquid perps and backtest it",
+      "Check whether my strategy holds up against costs, delay and chance",
+      "Which Hyperliquid perps moved the most this week? Run a screen"
+    ]
+  }
+}

@@ -1,8 +1,7 @@
 """The search gate (spec 08-search §7; QD-96, QD-98; R31, R33): the query set runs as a test, and the one index may not
 score below design A on it.
 
-``fixtures/search_gate_queries.jsonl`` is a byte copy of the labelled set in
-``keel-artifacts/projects/fable/quant-direction-and-plans/level-2-search/queries.jsonl`` (224 queries: 159 typed into
+``fixtures/search_gate_queries.jsonl`` is a byte copy of an internal labelled set (224 queries: 159 typed into
 the component search in the level 2 runs and level 1 walks or asked for in the prompts, 65 a knowledge section
 answers; each with every acceptable answer). No account data: run names and the words typed, nothing else.
 

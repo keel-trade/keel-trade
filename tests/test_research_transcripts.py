@@ -36,7 +36,7 @@ GOLDEN = SDK / "tests" / "fixtures" / "research_transcripts.json"
 #: closed route model; every entry says which in ``_provenance``. Until RI-615 this file's own hand-built study
 #: footing used ``coins.n`` and ``costs.fee_bp`` and its brief ``study_id``, names the server never sends, so the
 #: golden pinned "costs 0 bp a fill" and "- None · Check · …". Regenerate the shapes with
-#: ``record_shapes.py`` (keel-artifacts lane-scratch/AGENT/), then this golden.
+#: the internal ``record_shapes.py`` capture, then this golden.
 SHAPES = {
     k: {f: v for f, v in body.items() if f != "_provenance"}
     for k, body in json.loads(
@@ -219,9 +219,8 @@ def test_the_transcript_is_the_golden_one(produced, name: str) -> None:
 @pytest.mark.parametrize("name", sorted(CALLS))
 def test_a_view_tool_envelope_validates_against_its_schema(produced, name: str) -> None:
     import jsonschema
-    from keel.tools.outcomes._output_schemas import OUTPUT_SCHEMAS
-
     from keel.tools.outcomes._channels import partition
+    from keel.tools.outcomes._output_schemas import OUTPUT_SCHEMAS
 
     schema = OUTPUT_SCHEMAS.get(name)
     if schema is None:

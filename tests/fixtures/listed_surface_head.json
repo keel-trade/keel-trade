@@ -256,7 +256,7 @@
     {
       "contents": [
         {
-          "length": 249859,
+          "length": 250813,
           "meta": {
             "ui": {
               "csp": {
@@ -267,7 +267,7 @@
             }
           },
           "mime_type": "text/html;profile=mcp-app",
-          "sha256": "4f0c8dde533839cf3e495e9dae9ff7134b4a1c2345975ed5c4ca4d34fdc4acba"
+          "sha256": "26925838ffd3adb467edd3825a797d7489d53f60f6abd6894af64dd05af5c8b1"
         }
       ],
       "resource": {
@@ -294,7 +294,7 @@
     {
       "contents": [
         {
-          "length": 249859,
+          "length": 250813,
           "meta": {
             "openai/widgetCSP": {
               "connect_domains": [],
@@ -309,7 +309,7 @@
             "openai/widgetPrefersBorder": false
           },
           "mime_type": "text/html+skybridge",
-          "sha256": "4f0c8dde533839cf3e495e9dae9ff7134b4a1c2345975ed5c4ca4d34fdc4acba"
+          "sha256": "26925838ffd3adb467edd3825a797d7489d53f60f6abd6894af64dd05af5c8b1"
         }
       ],
       "resource": {

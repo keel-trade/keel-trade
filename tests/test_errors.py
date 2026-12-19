@@ -1047,9 +1047,9 @@ def test_uncoded_409_names_no_cli_step_where_there_is_no_checkout(monkeypatch):
 
 def test_401_api_keys_url_also_resolves_from_the_environment(monkeypatch):
     """Same defect class, same file: the 401's token page was hardcoded."""
-    monkeypatch.setenv("KEEL_APP_URL", "https://staging-app.tailf4d598.ts.net")
+    monkeypatch.setenv("KEEL_APP_URL", "https://staging-app.example.ts.net")
     e = translate_http_error(401, "Unauthorized")
-    assert e.docs_url == "https://staging-app.tailf4d598.ts.net/settings?tab=api-keys"
+    assert e.docs_url == "https://staging-app.example.ts.net/settings?tab=api-keys"
 
 
 def test_render_quota_sentence_states_both_halves_and_the_reset():

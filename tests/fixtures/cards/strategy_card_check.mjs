@@ -176,7 +176,7 @@ async function measure(envelope, width, theme = "dark", wire = "json") {
 }
 
 // ── fixtures, and the quantities a seed cannot move (non-vacuity) ──────
-const hrpEnv = readFixture("strategy_hrp.envelope.json");
+const deepEnv = readFixture("strategy_confluence.envelope.json");
 const changeEnv = readFixture("strategy_change.envelope.json");
 const legacyEnv = readFixture("strategy_legacy.envelope.json");
 
@@ -189,10 +189,10 @@ function countBlocks(list) {
   }
   return n;
 }
-const hrpGraph = hrpEnv.view.structure;
-const hrpTotal = countBlocks(hrpGraph.blocks);
-const hrpBranches = Object.keys(
-  (hrpGraph.blocks.find((b) => b.type === "parallel") || { branches: {} })
+const deepGraph = deepEnv.view.structure;
+const deepTotal = countBlocks(deepGraph.blocks);
+const deepBranches = Object.keys(
+  (deepGraph.blocks.find((b) => b.type === "parallel") || { branches: {} })
     .branches,
 );
 
@@ -202,28 +202,31 @@ const ok = (cond, msg) => {
 };
 
 // NON-VACUITY: the fixture really is the extreme case the rules were set on.
-ok(hrpTotal === 55, `fixture drift: HRP has ${hrpTotal} blocks, expected 55`);
 ok(
-  hrpBranches.length === 6,
-  `fixture drift: HRP's top parallel has ${hrpBranches.length} branches, expected 6`,
+  deepTotal === 25,
+  `fixture drift: the Library fixture has ${deepTotal} blocks, expected 25`,
+);
+ok(
+  deepBranches.length === 2,
+  `fixture drift: the top parallel has ${deepBranches.length} branches, expected 2`,
 );
 
-const wide = await measure(hrpEnv, 720);
+const wide = await measure(deepEnv, 720);
 // THE A↔B SEAM: since M0 the server sends view.markdown as the text block and
 // the envelope as structuredContent (_mcp_adapter._promote_markdown). A card
 // that only parsed content[] would render nothing in production while every
 // fixture test stayed green — the text block is no longer JSON.
-const structured = await measure(hrpEnv, 720, "dark", "structured");
+const structured = await measure(deepEnv, 720, "dark", "structured");
 // CONTROL for that leg: the same markdown with NO structuredContent. If the
 // card still drew the pipeline, the leg above would pass whether or not the
 // envelope ever arrived, and would be proving nothing.
-const mdOnly = await measure(hrpEnv, 720, "dark", "markdown-only");
-const narrow = await measure(hrpEnv, 390);
+const mdOnly = await measure(deepEnv, 720, "dark", "markdown-only");
+const narrow = await measure(deepEnv, 390);
 const change = await measure(changeEnv, 720);
 const legacy = await measure(legacyEnv, 720);
 const adx = await measure(readFixture("strategy_adx.envelope.json"), 720);
 
-// 1. The budget holds: a 55-block pipeline does not render 55 blocks inline.
+// 1. The budget holds: a 25-block pipeline does not render 25 blocks inline.
 ok(
   wide.blocks <= 14,
   `budget: ${wide.blocks} blocks inline at 720 (cap 12 + chrome)`,
@@ -238,9 +241,9 @@ ok(
 );
 
 // 2. The parallel that does not fit is ONE row that names every branch with a count.
-ok(wide.parRows >= 1, "the 45-block parallel should collapse to a counted row");
+ok(wide.parRows >= 1, "the 18-block parallel should collapse to a counted row");
 const rowText = wide.parRowText.join(" ");
-for (const b of hrpBranches)
+for (const b of deepBranches)
   ok(rowText.includes(b), `collapsed row omits branch "${b}"`);
 ok(/\d+\s*blocks/.test(rowText), "collapsed row states no block count");
 
@@ -321,8 +324,8 @@ ok(
 );
 
 // 7. The REAL population extremes (O.4, measured over staging's 571 distinct
-//    stored pipelines on 2026-09-20). The HRP is not the top of the
-//    distribution — it sits near p95. The tail is a 189-block pipeline, an
+//    stored pipelines on 2026-09-20). The deep Library fixture is not the top
+//    of the distribution. The tail is a 189-block pipeline, an
 //    8-branch parallel and a 169-asset universe, and the founder's rule is
 //    that the card handles those, not the average. Each is asserted at the
 //    wide AND the narrow width, because a collapse that only works at 720 is
@@ -391,7 +394,7 @@ for (const [name, m] of [
 }
 
 // An 8-branch parallel is beyond the 3-column packer, so it must collapse to a
-// row that NAMES every branch — the same contract the HRP's six proved.
+// row that NAMES every branch — the same contract the Library fixture's two prove.
 const xlRowText = xlBranchesWide.parRowText.join(" ");
 const xlBranchNames = xlBranchesEnv.view.structure.blocks
   .filter((b) => b.type === "parallel")
@@ -421,7 +424,7 @@ ok(
 );
 
 // 8. The 3-COLUMN PACKER. Until 2026-09-20 nothing in this suite reached it:
-//    the HRP's six-way parallel is large enough that the budget collapses it
+//    the Library fixture's 18-block parallel is large enough that the budget collapses it
 //    to a row first, and every other fixture's parallel is 2-way, so the
 //    `columns <= 3` assertions all ran against an EMPTY array and proved
 //    nothing. This fixture is the smallest real staging pipeline carrying a
@@ -473,8 +476,8 @@ ok(
 
 await browser.close();
 const out = {
-  hrp_total_blocks: hrpTotal,
-  hrp_branches: hrpBranches.length,
+  deep_total_blocks: deepTotal,
+  deep_branches: deepBranches.length,
   wide: {
     height: wide.height,
     blocks: wide.blocks,

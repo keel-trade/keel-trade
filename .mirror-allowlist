@@ -45,6 +45,20 @@ README.md
 glama.json
 pyproject.toml
 server.json
+# ── The agent kit (spec 05 §3-§4): generated into the overlay by
+# packages/keel-trade/public_kit/build_public_kit.py (--check holds it fresh).
+# Agent Skills at the root, read by skills.sh, Hermes taps, ClawHub and the
+# plugins below; only SKILL.md, so a new file class inside a skill reddens G1.
+skills/*/SKILL.md
+# The Claude Code plugin and its one-plugin marketplace, the Codex plugin, the
+# Gemini CLI extension, and the one remote MCP server they all name. Exact paths.
+.claude-plugin/plugin.json
+.claude-plugin/marketplace.json
+.codex-plugin/plugin.json
+gemini-extension.json
+.mcp.json
+# The skills.sh repo page's sections (schema https://skills.sh/schemas/skills.sh.schema.json), same builder.
+skills.sh.json
 # ── SDK package code + bundled data ──────────────────────────────────────────
 keel/*.py
 keel/data/*.json

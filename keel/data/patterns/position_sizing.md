@@ -20,7 +20,7 @@ Stronger forecasts get proportionally larger positions.
 
 ## Path B: ReturnVolatility + VolTargetWeightConverter (for vol-targeted strategies)
 
-Full Carver-style position sizing with vol targeting and diversification.
+Full position sizing with vol targeting and forecast and instrument diversification.
 
 ```python fragment
 {"return_vol": [Load("ohlcv_1d"), ReturnVolatility(window="36d"), Store("return_vol")]}

@@ -6,8 +6,29 @@ the live bundled-skill registry (``keel.skills.list_skills()``) — the
 same source the CLI (``keel skills list``) and the MCP prompts surface
 render from. Follows the Stripe-style shape (top-level ``skills`` array
 of ``{name, description, ...}``) with per-skill install/usage pointers
-instead of hosted file paths, since Keel skills ship inside the
-``keel-trade`` package rather than as fetchable docs.
+(``install``, ``usage``, ``mcp_prompt``), since Keel skills ship inside the
+``keel-trade`` package and the hosted MCP.
+
+Served kit skills. Every bundled skill the public agent kit publishes
+(``packages/keel-trade/public_kit/build_public_kit.py``: the listed set, so
+``deploy-and-monitor`` stays out) ALSO carries ``url`` and ``files`` and is
+served at ``public/.well-known/skills/<public name>/SKILL.md``. The public name
+is the kit's ``keel-<package name>`` (``build_public_kit.public_skill_name``,
+founder 2026-12-19), and such an entry's ``name`` IS that public name: web
+installers build the file URL from ``name`` (Hermes: ``<base>/<name>/SKILL.md``;
+it never reads ``url``), and the served file's frontmatter says the same name.
+``usage`` and ``mcp_prompt`` keep the package name, which the CLI and the MCP
+prompts answer to. That is the
+well-known skills discovery shape (``{"skills": [{"name", "description",
+"files": ["SKILL.md"]}]}``, each file fetched from
+``<origin>/.well-known/skills/<name>/<file>``) that web installers such as the
+Hermes skills hub read; they ignore the other keys. The served file is a byte
+copy of the kit's generated copy in
+``packages/keel-trade/public-overlay/skills/<public name>/SKILL.md`` (spec-valid
+frontmatter, the store rendering), so the site, the public repo and every
+store carry one text. The kit's own ``--check`` holds the overlay to a fresh
+render; this builder, the drift test and ``check_surface_routing.py`` hold
+the site copy to the overlay byte for byte.
 
 Drift-gated by ``tests/test_skills_manifest.py`` (monorepo only): any
 change to a skill's frontmatter without regeneration fails CI. Since
@@ -37,6 +58,7 @@ Never hand-edit the generated JSON.
 
 from __future__ import annotations
 
+import functools
 import json
 import sys
 from pathlib import Path
@@ -50,6 +72,10 @@ MANIFEST_PATH = (
 AGENT_SURFACE_PATH = REPO_ROOT / "shared" / "agent-surface.json"
 SITE_ORIGIN = "https://usekeel.io"
 SITE_SKILLS_ROOT = REPO_ROOT / "services" / "keel-site" / "skills"
+#: The public agent kit: its builder (which names the skills it publishes) and
+#: the overlay it writes the spec-valid SKILL.md copies into.
+KIT_BUILDER = REPO_ROOT / "packages" / "keel-trade" / "public_kit" / "build_public_kit.py"
+KIT_SKILLS_ROOT = REPO_ROOT / "packages" / "keel-trade" / "public-overlay" / "skills"
 
 #: Site-only skills, in index order: name -> the repo-relative prod values file
 #: of the service the skill is for. The skill is published while it exists.
@@ -107,8 +133,57 @@ def site_skill_frontmatter(name: str) -> dict:
     return fm
 
 
-def site_skill_served_path(name: str) -> Path:
+def served_skill_path(name: str) -> Path:
+    """Where a served skill's SKILL.md lives in keel-site's public tree."""
     return MANIFEST_PATH.parent / name / "SKILL.md"
+
+
+def served_skill_url(name: str) -> str:
+    return f"{SITE_ORIGIN}/.well-known/skills/{name}/SKILL.md"
+
+
+site_skill_served_path = served_skill_path
+
+
+@functools.cache
+def _load_kit_builder():
+    """The public kit builder, loaded by path without writing bytecode beside it."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("build_public_kit", KIT_BUILDER)
+    module = importlib.util.module_from_spec(spec)
+    previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+def kit_public_name(name: str) -> str:
+    """The public kit's name for the package skill ``name`` (``keel-<name>``): its served folder, its served
+    frontmatter ``name`` and its index ``name``. The mapping lives in the kit builder only."""
+    return _load_kit_builder().public_skill_name(name)
+
+
+def kit_skills() -> tuple[str, ...]:
+    """The bundled skills the public kit publishes, in bundled order (the kit
+    builder's own ``kit_skills``, so the rule that keeps ``deploy-and-monitor``
+    out lives in one place)."""
+    if str(SDK_ROOT) not in sys.path:
+        sys.path.insert(0, str(SDK_ROOT))
+    return tuple(_load_kit_builder().kit_skills())
+
+
+def kit_skill_source(name: str) -> str:
+    """The kit's generated SKILL.md for the package skill ``name``: the one source of the served copy."""
+    path = KIT_SKILLS_ROOT / kit_public_name(name) / "SKILL.md"
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"{path.relative_to(REPO_ROOT)} is missing: the kit publishes {name!r} but its copy "
+            "was not generated. Run python packages/keel-trade/public_kit/build_public_kit.py first."
+        )
+    return path.read_text(encoding="utf-8")
 
 
 def site_skill_entry(name: str) -> dict:
@@ -116,8 +191,17 @@ def site_skill_entry(name: str) -> dict:
     return {
         "name": name,
         "description": _one_line(fm["description"]),
-        "url": f"{SITE_ORIGIN}/.well-known/skills/{name}/SKILL.md",
+        "url": served_skill_url(name),
         "files": ["SKILL.md"],
+    }
+
+
+def render_kit_skill_files() -> dict[str, str]:
+    """Repo-relative served path -> content, for every skill the kit publishes:
+    a byte copy of the kit's generated SKILL.md."""
+    return {
+        str(served_skill_path(kit_public_name(name)).relative_to(REPO_ROOT)): kit_skill_source(name)
+        for name in kit_skills()
     }
 
 
@@ -129,14 +213,20 @@ def render_site_skill_files() -> dict[str, str]:
     }
 
 
-def unpublished_served_site_skills() -> list[Path]:
-    """Served copies of site skills whose service is not in prod: they must not exist."""
-    published = set(published_site_skills())
-    return [
-        site_skill_served_path(name)
-        for name in SITE_SKILLS
-        if name not in published and site_skill_served_path(name).exists()
-    ]
+def render_served_skill_files() -> dict[str, str]:
+    """Every SKILL.md served beside the index: the kit's skills, then the published site-only ones."""
+    return {**render_kit_skill_files(), **render_site_skill_files()}
+
+
+def orphan_served_skill_files() -> list[Path]:
+    """Files under ``.well-known/skills/<dir>/`` that no served skill accounts for
+    (a site skill whose service is not in prod, a skill the kit stopped
+    publishing, any extra file). They must not exist."""
+    expected = {REPO_ROOT / rel for rel in render_served_skill_files()}
+    root = MANIFEST_PATH.parent
+    if not root.is_dir():
+        return []
+    return sorted(p for p in root.glob("*/**/*") if p.is_file() and p not in expected)
 
 
 def build_manifest() -> dict:
@@ -153,27 +243,34 @@ def build_manifest() -> dict:
     served = [name for name in BUNDLED_SKILLS if name not in hosted_excluded]
     excluded = [name for name in BUNDLED_SKILLS if name in hosted_excluded]
     skills_map = list_skills()
+    kit = set(kit_skills())
     skills = []
     for name in BUNDLED_SKILLS:
         skill = skills_map[name]
-        skills.append(
+        entry = {"name": skill.name, "description": _one_line(skill.description)}
+        if name in kit:
+            public = kit_public_name(name)
+            entry["name"] = public
+            entry["url"] = served_skill_url(public)
+            entry["files"] = ["SKILL.md"]
+        entry.update(
             {
-                "name": skill.name,
-                "description": _one_line(skill.description),
                 "trigger": _one_line(skill.trigger),
                 "install": "pipx install keel-trade",
                 "usage": f"keel skills show {skill.name}",
                 "mcp_prompt": skill.name,
             }
         )
+        skills.append(entry)
     site = published_site_skills()
     skills.extend(site_skill_entry(name) for name in site)
-    site_note = (
-        " Entries with `url` and `files` are not in the package: their SKILL.md "
-        "is served beside this index, at the `url`."
-        if site
+    served_note = (
+        " An entry with `url` and `files` has its SKILL.md served beside this index, at the `url`;"
+        " its `name` is the served skill's: `keel-` plus the package skill name the CLI and the MCP prompt use."
+        if kit or site
         else ""
     )
+    site_note = " Entries without `mcp_prompt` are not in the package." if site else ""
 
     return {
         "product": "Keel",
@@ -184,7 +281,7 @@ def build_manifest() -> dict:
             "markdown workflow plus composed platform knowledge. The hosted "
             "endpoint serves them through the keel_help tool; the keel-trade "
             "package bundles the same set for the CLI (`keel skills`) and the "
-            "local stdio MCP server (prompts/list / prompts/get)." + site_note
+            "local stdio MCP server (prompts/list / prompts/get)." + served_note + site_note
         ),
         "hosted": {
             "endpoint": endpoint,
@@ -213,16 +310,16 @@ def main() -> None:
     MANIFEST_PATH.parent.mkdir(parents=True, exist_ok=True)
     MANIFEST_PATH.write_text(render_manifest(), encoding="utf-8")
     print(f"wrote {MANIFEST_PATH}")
-    for rel, text in render_site_skill_files().items():
+    for rel, text in render_served_skill_files().items():
         path = REPO_ROOT / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         print(f"wrote {path}")
-    for path in unpublished_served_site_skills():
+    for path in orphan_served_skill_files():
         path.unlink()
         if not any(path.parent.iterdir()):
             path.parent.rmdir()
-        print(f"removed {path} (its service is not deployed in prod)")
+        print(f"removed {path} (no served skill accounts for it)")
 
 
 if __name__ == "__main__":

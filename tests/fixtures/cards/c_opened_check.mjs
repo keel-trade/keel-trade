@@ -231,7 +231,7 @@ Object.assign(runs, {
   fullCompare: measure("compare", readFixture("compare_4.envelope.json"), {}),
   fullStrategy: measure(
     "strategy",
-    readFixture("strategy_hrp.envelope.json"),
+    readFixture("strategy_confluence.envelope.json"),
     {},
   ),
   fullLive: measure("live", readFixture("c_live_overview.envelope.json"), {}),

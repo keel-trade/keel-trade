@@ -26,7 +26,7 @@
  *     "from keel.widgets import build_card_html; print(build_card_html('backtest'))" > /tmp/card.html
  *   node packages/keel-trade/keel-sdk/scripts/card_preview.mjs \
  *     --card /tmp/card.html --envelope path/to/envelope.json \
- *     --out ../keel-artifacts/projects/fable/agent-surface/cards \
+ *     --out /tmp/card-previews \
  *     [--prefix card-live] [--width 720,390] [--no-narrow] [--allow-overflow]
  *
  * `--width` is a comma list of frame widths. The FIRST width keeps the bare
@@ -39,8 +39,7 @@
  *
  * `--envelope` is the tool's JSON envelope (e.g. `keel backtest summarize
  * <id> --format json` against staging). Screenshots are artifacts: keep
- * them under ../keel-artifacts (.claude/rules/artifacts.md), never in the
- * repo.
+ * them outside the repo, never in it.
  */
 import fs from "node:fs";
 import path from "node:path";

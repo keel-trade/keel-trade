@@ -18,6 +18,12 @@ from keel-site's public directory:
    a published one is listed and served byte-identical, an unpublished one
    is neither; and the service's prod values file existing is what
    publishes it.
+5. **Served kit skills** — every skill the public agent kit publishes
+   (``public_kit/build_public_kit.py``) carries ``url`` + ``files`` (the
+   well-known skills shape Hermes-style web installers read) and is served
+   beside the index as a byte copy of the kit's generated SKILL.md; every
+   listed ``url`` has its file, and nothing else is served. The guard runs
+   on the real tree and, seeded, on a copy of it (stale copy, missing file).
 
 Monorepo-scope note: the manifest files live in ``services/keel-site``
 which is not part of the public keel-trade mirror — these tests SKIP
@@ -28,6 +34,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -39,6 +46,8 @@ SDK_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = SDK_ROOT.parents[2]
 SITE_PUBLIC = REPO_ROOT / "services" / "keel-site" / "public"
 SKILLS_MANIFEST = SITE_PUBLIC / ".well-known" / "skills" / "index.json"
+SERVED_SKILLS = SKILLS_MANIFEST.parent
+KIT_SKILLS = REPO_ROOT / "packages" / "keel-trade" / "public-overlay" / "skills"
 AGENT_CARD = SITE_PUBLIC / ".well-known" / "agent-card.json"
 
 monorepo_only = pytest.mark.skipif(
@@ -64,6 +73,10 @@ class SkillEntry(BaseModel):
 
     name: str
     description: str
+    # Present exactly for the skills the public kit publishes: their SKILL.md
+    # is served beside the index (the well-known skills discovery shape).
+    url: HttpUrl | None = None
+    files: list[str] | None = None
     trigger: str
     install: str
     usage: str
@@ -217,10 +230,26 @@ def test_skills_manifest_validates_against_schema():
 def test_skills_manifest_matches_bundled_skills():
     data = json.loads(SKILLS_MANIFEST.read_text(encoding="utf-8"))
     bundled = [s for s in data["skills"] if "mcp_prompt" in s]
-    assert [s["name"] for s in bundled] == list(BUNDLED_SKILLS)
+    assert [s["mcp_prompt"] for s in bundled] == list(BUNDLED_SKILLS)
+    build = _load_build_script()
+    served = 0
     for entry in bundled:
         assert entry["description"], f"{entry['name']}: empty description"
-        assert entry["usage"] == f"keel skills show {entry['name']}"
+        # The CLI and the MCP prompt answer to the package name ...
+        assert entry["usage"] == f"keel skills show {entry['mcp_prompt']}"
+        # ... and a served entry's name is the served skill's (web installers build the URL from it).
+        if "url" in entry:
+            served += 1
+            assert (
+                entry["name"]
+                == build.kit_public_name(entry["mcp_prompt"])
+                == f"keel-{entry['mcp_prompt']}"
+            )
+        else:
+            assert entry["name"] == entry["mcp_prompt"]
+    assert (
+        served == len(build.kit_skills()) >= 8
+    )  # non-vacuity: the served arm ran for every kit skill
 
 
 @monorepo_only
@@ -288,8 +317,8 @@ def test_site_skill_publishes_exactly_when_its_prod_values_exist(tmp_path, monke
     entry = SiteSkillEntry.model_validate(_one_entry(present["skills"], name))
     assert str(entry.url) == f"https://usekeel.io/.well-known/skills/{name}/SKILL.md"
     assert entry.files == ["SKILL.md"]
-    assert "`url` and `files`" in present["description"]
-    assert "`url`" not in absent["description"]
+    assert "`mcp_prompt`" in present["description"]
+    assert "`mcp_prompt`" not in absent["description"]
     files = build.render_site_skill_files()
     assert list(files) == [f"services/keel-site/public/.well-known/skills/{name}/SKILL.md"]
     assert files[next(iter(files))] == build.site_skill_source(name)
@@ -301,6 +330,98 @@ def _one_entry(skills: list[dict], name: str) -> dict:
     found = [s for s in skills if s["name"] == name]
     assert len(found) == 1, f"{name} listed {len(found)} times"
     return found[0]
+
+
+# ── Served kit skills ───────────────────────────────────────────────────
+
+
+def _served_problems(
+    data: dict, served_root: Path, kit_root: Path, kit_names: tuple[str, ...]
+) -> list[str]:
+    """What is wrong with the skills served beside an index: a kit skill not
+    listed with ``url``/``files``, a listed ``url`` whose file is missing or
+    whose path is not ``<name>/SKILL.md``, or a kit skill's served copy that
+    is not byte-identical to the kit's generated copy. Empty means right."""
+    out = []
+    listed = {e["name"]: e for e in data["skills"] if "url" in e or "files" in e}
+    for name in kit_names:
+        if name not in listed:
+            out.append(f"unlisted: {name} is published by the kit but has no url/files")
+    for name, entry in listed.items():
+        if entry.get("files") != ["SKILL.md"]:
+            out.append(f"files: {name} lists {entry.get('files')!r}")
+        if entry.get("url") != f"https://usekeel.io/.well-known/skills/{name}/SKILL.md":
+            out.append(f"url: {name} points at {entry.get('url')!r}")
+        if not (served_root / name / "SKILL.md").is_file():
+            out.append(f"missing: {name} is listed with a url but its SKILL.md is not served")
+    for name in kit_names:
+        served = served_root / name / "SKILL.md"
+        if served.is_file() and served.read_bytes() != (kit_root / name / "SKILL.md").read_bytes():
+            out.append(f"stale: {name}'s served SKILL.md differs from the kit's copy")
+    return out
+
+
+@monorepo_only
+def test_kit_skills_are_listed_and_served_byte_identical():
+    build = _load_build_script()
+    kit = tuple(map(build.kit_public_name, build.kit_skills()))
+    data = json.loads(SKILLS_MANIFEST.read_text(encoding="utf-8"))
+    # Non-vacuity: the kit publishes the listed set (deploy-and-monitor stays
+    # out), every one of its generated copies is served, and the guard saw them.
+    assert len(kit) == 8, kit
+    assert "keel-deploy-and-monitor" not in kit and "keel-strategy-creation" in kit
+    assert sorted(kit) == sorted(p.name for p in KIT_SKILLS.iterdir() if p.is_dir())
+    assert len(build.render_kit_skill_files()) == len(kit)
+    assert _served_problems(data, SERVED_SKILLS, KIT_SKILLS, kit) == []
+    # the bundled skill the kit leaves out is listed without a served file
+    left_out = [e for e in data["skills"] if e["name"] == "deploy-and-monitor"]
+    assert left_out and "url" not in left_out[0] and "files" not in left_out[0]
+    assert not (SERVED_SKILLS / "deploy-and-monitor").exists()
+    # nothing is served that no skill accounts for
+    assert build.orphan_served_skill_files() == []
+
+
+@monorepo_only
+def test_served_skill_guard_fires_on_a_seeded_copy(tmp_path):
+    """Seed each defect into a COPY of the served tree and the kit: the guard
+    names it, and the unseeded copy (the control) stays clean."""
+    build = _load_build_script()
+    kit = tuple(map(build.kit_public_name, build.kit_skills()))
+    data = json.loads(SKILLS_MANIFEST.read_text(encoding="utf-8"))
+
+    def fresh(tag: str) -> tuple[Path, Path]:
+        served, kit_root = tmp_path / tag / "served", tmp_path / tag / "kit"
+        shutil.copytree(SERVED_SKILLS, served)
+        shutil.copytree(KIT_SKILLS, kit_root)
+        return served, kit_root
+
+    served, kit_root = fresh("control")
+    assert _served_problems(data, served, kit_root, kit) == []
+
+    # seed 1: a stale site copy (the kit regenerated, the site did not)
+    served, kit_root = fresh("stale")
+    target = served / kit[0] / "SKILL.md"
+    target.write_text(target.read_text(encoding="utf-8") + "\nedited\n", encoding="utf-8")
+    assert _served_problems(data, served, kit_root, kit) == [
+        f"stale: {kit[0]}'s served SKILL.md differs from the kit's copy"
+    ]
+
+    # seed 2: a skill listed with a url whose file is not served
+    served, kit_root = fresh("missing")
+    (served / kit[-1] / "SKILL.md").unlink()
+    assert _served_problems(data, served, kit_root, kit) == [
+        f"missing: {kit[-1]} is listed with a url but its SKILL.md is not served"
+    ]
+
+    # seed 3: a kit skill listed without url/files
+    served, kit_root = fresh("unlisted")
+    stripped = json.loads(json.dumps(data))
+    for entry in stripped["skills"]:
+        if entry["name"] == kit[1]:
+            del entry["url"], entry["files"]
+    assert _served_problems(stripped, served, kit_root, kit) == [
+        f"unlisted: {kit[1]} is published by the kit but has no url/files"
+    ]
 
 
 # ── Agent card ──────────────────────────────────────────────────────────

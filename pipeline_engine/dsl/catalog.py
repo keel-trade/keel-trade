@@ -1896,7 +1896,7 @@ _ALL_RULES: tuple[Rule, ...] = (
         ts_mirrored=False,
         ts_absent_reason=(
             "Enforced where strategies are saved and run (keel-api, the "
-            "workers, the SDK and klocal all run the Python validator); the "
+            "workers, the SDK and the local runner all run the Python validator); the "
             "registry metadata carries env_injected for a later editor mirror."
         ),
         suggestion_template="Remove '{param}'.",
@@ -5515,7 +5515,7 @@ _ALL_RULES: tuple[Rule, ...] = (
             "The TS editor walk carries no multi-hop producer provenance (no "
             "back-edge from a step to the value it received), which the "
             "producer-chain walk needs. The Python validator gates every save "
-            "and MCP compose and klocal run Python, so the warning reaches "
+            "and MCP compose and local runs use Python, so the warning reaches "
             "users there; mirror when the TS walk gains provenance."
         ),
         suggestion_template=(
@@ -5569,7 +5569,7 @@ _ALL_RULES: tuple[Rule, ...] = (
         ts_absent_reason=(
             "The TS editor walk carries no multi-hop producer provenance (the same gap as "
             "ZONE_SIDE_DROPPED), which the level-slot walk needs. The Python validator gates "
-            "every save, MCP compose and klocal run; mirror when the TS walk gains provenance."
+            "every save, MCP compose and local run; mirror when the TS walk gains provenance."
         ),
         suggestion_template=(
             "Give longs and shorts their own levels: a bullish and a bearish {producer} in two "

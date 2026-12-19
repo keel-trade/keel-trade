@@ -113,7 +113,7 @@ def test_a_run_whose_counts_are_unrecorded_says_nothing():
 
 _GRAPH = json.loads(
     (
-        Path(__file__).resolve().parent / "fixtures/cards/large_card_fixture.graph.json"
+        Path(__file__).resolve().parent / "fixtures/cards/library_confluence_crypto.graph.json"
     ).read_text()
 )
 

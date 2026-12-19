@@ -91,7 +91,9 @@ def _measured() -> dict:
 def _windows_differ(**kw) -> dict:
     """Q-10930: the 2026-12-17 walk's three runs (one starts two months later), built through the compare tool, so
     the card draws the window line the tool serves today, never a stored sentence (``cmp-8``'s predates Q-2422)."""
-    return _walk_envelope([_walk_detail(i, start, cfg) for i, (start, cfg) in enumerate(_WALK)], **kw)
+    return _walk_envelope(
+        [_walk_detail(i, start, cfg) for i, (start, cfg) in enumerate(_WALK)], **kw
+    )
 
 
 def variants() -> list[dict]:
@@ -123,7 +125,12 @@ def variants() -> list[dict]:
     add("cmp-4", "compare", _result(_compare_worst()), _result(_compare_worst(level1=False)))
     add("cmp-8", "compare", _result(_fixture("compare_8.envelope.json")))
     add("cmp-together", "compare", _result(_together(), "together"), None)
-    add("cmp-windows", "compare", _result(_windows_differ()), _result(_windows_differ(state=_WALK_OFF)))
+    add(
+        "cmp-windows",
+        "compare",
+        _result(_windows_differ()),
+        _result(_windows_differ(state=_WALK_OFF)),
+    )
     add("cmp-refused", "compare",
         _error(_refusal("usage_error", CMP_MESSAGE, "invalid_input"), CMP_MESSAGE),
         _error(_refusal("usage_error", CMP_MESSAGE, None), CMP_MESSAGE))  # fmt: skip
@@ -140,7 +147,7 @@ def variants() -> list[dict]:
     add("paper-start", "live-paper", _result(_paper_start()))
     add("paper-wall", "live-paper", _wall_result("wall-paper"))
     # strategy
-    for fx in ("strategy_xl_blocks", "strategy_xl_universe", "strategy_hrp", "strategy_receipt",
+    for fx in ("strategy_xl_blocks", "strategy_xl_universe", "strategy_confluence", "strategy_receipt",
                "strategy_parse_error", "strategy_change"):  # fmt: skip
         add(fx.replace("_", "-"), "strategy", _result(_fixture(f"{fx}.envelope.json")))
     add("strategy-missing", "strategy",
@@ -287,6 +294,9 @@ LEVEL1_OFF_SMALL_TAPS: dict[str, str] = {
     "div.sv-card>div.sv-cfgrow>span.sv-chip": "the strategy card's setting chips, 34 px (`.sv-narrow`)",
     "div.sv-card>div.sv-flow>button.sv-morerow": "the strategy card's Show N more blocks, 30 px",
     "div.sv-card>div.sv-sect>button.sv-r": "the strategy card's Show params, 30 px",
+    # First drawn on a phone by the Library Confluence fixture (2026-12-19): the earlier deep fixture spent the
+    # narrow budget before its parallel, so no counted row reached a phone. Same control on a wide card, same ruling.
+    "div.sv-blk>div.sv-row>span.sv-badge": "the strategy card's counted parallel row's open, 34 px (`.sv-narrow`)",
 }
 
 
@@ -325,7 +335,11 @@ def test_a_level1_wordmark_always_has_words_beside_it(drawn: dict) -> None:
 
 def test_control_a_level1_off_head_keeps_today_s_wrap(drawn: dict) -> None:
     """QD-86, and not vacuous: off, the live head still wraps whole under the wordmark (the rule is level 1's)."""
-    off = [p for k, p in drawn["out"].items() if k.startswith("live-young-paper/") and "/off/claude-" in k]
+    off = [
+        p
+        for k, p in drawn["out"].items()
+        if k.startswith("live-young-paper/") and "/off/claude-" in k
+    ]
     assert off and all(p["brandAlone"] for p in off), [p["brandAlone"] for p in off]
 
 
@@ -334,7 +348,7 @@ PHONE_BUDGET = 680
 
 
 def test_every_card_fits_the_phone_display_area(drawn: dict) -> None:
-    """Seed: item 1's ``INLINE_BUDGET_NARROW_LEVEL1`` taken out (six blocks) -> red on the level 1 HRP strategy card
+    """Seed: item 1's ``INLINE_BUDGET_NARROW_LEVEL1`` taken out (six blocks) -> red on the level 1 strategy card of the former deep fixture
     (its 44 px controls took it to 724 px from 320 to 390 px); with five it was still 686 at 320 to 375, so it is four.
     Seed (Q-10930, run 2026-12-17): ``build_comparison_view``'s ``shown = {}`` (the card draws the agent's whole window
     sentence again) -> red on ``cmp-windows`` at 320 px."""

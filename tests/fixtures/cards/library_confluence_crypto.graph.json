@@ -1,0 +1,369 @@
+{
+  "_fixture": {
+    "captured": "2026-12-19",
+    "note": "A deep public Library strategy: Multi-Indicator Confluence (Crypto), 25 blocks, a two-way top parallel holding 18 of them, depth 3, two named sub-pipelines, slots. Acceptance fixture for mcp-strategy-view V-13/V-14 (PLAN \u00a74.4).",
+    "parsed_with": "pipeline_engine.dsl.parser.parse_strategy \u2192 dsl.emitter.spec_to_graph",
+    "source": "Keel Library entry confluence-crypto (https://usekeel.io/strategies/confluence-crypto)"
+  },
+  "blocks": [
+    {
+      "id": "324ed07278ce",
+      "type": "component",
+      "component": "PriceDataLoader",
+      "params": {}
+    },
+    {
+      "id": "880dcb5b08e4",
+      "type": "slot_store",
+      "slotName": "ohlcv"
+    },
+    {
+      "id": "f59cdfa777d3",
+      "type": "parallel",
+      "branches": {
+        "entries": [
+          {
+            "id": "893d5ba74441",
+            "type": "parallel",
+            "branches": {
+              "const": [
+                {
+                  "id": "6014b2f51b34",
+                  "type": "component",
+                  "component": "ConstantForecast",
+                  "params": {
+                    "value": 1.0
+                  }
+                }
+              ],
+              "setup": [
+                {
+                  "id": "6a446a89880d",
+                  "type": "parallel",
+                  "branches": {
+                    "regime_up": [
+                      {
+                        "id": "e6bd9864e0c6",
+                        "type": "factory_call",
+                        "factoryName": "ema_gate",
+                        "factoryArgs": {}
+                      },
+                      {
+                        "id": "5332285127a4",
+                        "type": "component",
+                        "component": "AboveThresholdFilter",
+                        "params": {
+                          "threshold": 0.0
+                        }
+                      }
+                    ],
+                    "momentum_on": [
+                      {
+                        "id": "2fab8fb2a874",
+                        "type": "component",
+                        "component": "MACD",
+                        "params": {
+                          "fast_period": 12,
+                          "slow_period": 26,
+                          "signal_period": 9
+                        }
+                      },
+                      {
+                        "id": "6e57e3341309",
+                        "type": "component",
+                        "component": "AboveThresholdFilter",
+                        "params": {
+                          "threshold": 0.0
+                        }
+                      }
+                    ],
+                    "not_exhausted": [
+                      {
+                        "id": "fa284b2ff4ef",
+                        "type": "component",
+                        "component": "RSI",
+                        "params": {
+                          "period": 14
+                        }
+                      },
+                      {
+                        "id": "772cb275c032",
+                        "type": "component",
+                        "component": "RangeSelector",
+                        "params": {
+                          "low_threshold": 45,
+                          "high_threshold": 70
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "87dc2ed2ec88",
+                  "type": "component",
+                  "component": "MaskAnd",
+                  "params": {}
+                }
+              ]
+            }
+          },
+          {
+            "id": "4de2b0a91a18",
+            "type": "component",
+            "component": "ApplyMask",
+            "params": {
+              "score_signal": "const",
+              "filter_signal": "setup"
+            }
+          },
+          {
+            "id": "6b4dd76edd95",
+            "type": "slot_store",
+            "slotName": "conf_entry"
+          }
+        ],
+        "exits": [
+          {
+            "id": "303610993aae",
+            "type": "parallel",
+            "branches": {
+              "const": [
+                {
+                  "id": "b4bececeba62",
+                  "type": "component",
+                  "component": "ConstantForecast",
+                  "params": {
+                    "value": 1.0
+                  }
+                }
+              ],
+              "bail": [
+                {
+                  "id": "0ec18bd061a2",
+                  "type": "parallel",
+                  "branches": {
+                    "macd_flip": [
+                      {
+                        "id": "22c71e450569",
+                        "type": "component",
+                        "component": "MACD",
+                        "params": {
+                          "fast_period": 12,
+                          "slow_period": 26,
+                          "signal_period": 9
+                        }
+                      },
+                      {
+                        "id": "24ece4ee72d4",
+                        "type": "component",
+                        "component": "BelowThresholdFilter",
+                        "params": {
+                          "threshold": 0.0
+                        }
+                      }
+                    ],
+                    "below_50": [
+                      {
+                        "id": "2cb96a576404",
+                        "type": "factory_call",
+                        "factoryName": "px_vs_50",
+                        "factoryArgs": {}
+                      },
+                      {
+                        "id": "242db8571c3f",
+                        "type": "component",
+                        "component": "BelowThresholdFilter",
+                        "params": {
+                          "threshold": 0.0
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "c664b80cbd6a",
+                  "type": "component",
+                  "component": "MaskOr",
+                  "params": {}
+                }
+              ]
+            }
+          },
+          {
+            "id": "51a158a41931",
+            "type": "component",
+            "component": "ApplyMask",
+            "params": {
+              "score_signal": "const",
+              "filter_signal": "bail"
+            }
+          },
+          {
+            "id": "bb59c9853ba9",
+            "type": "slot_store",
+            "slotName": "conf_exit"
+          }
+        ]
+      }
+    },
+    {
+      "id": "1cd4ff391020",
+      "type": "component",
+      "component": "TradeManager",
+      "params": {
+        "entries": "conf_entry",
+        "prices": "ohlcv"
+      }
+    },
+    {
+      "id": "2d2220b1e543",
+      "type": "parallel",
+      "branches": {
+        "bail": [
+          {
+            "id": "2b02e0140856",
+            "type": "slot_load",
+            "slotName": "conf_exit"
+          },
+          {
+            "id": "5b700a14914b",
+            "type": "component",
+            "component": "Exit",
+            "params": {}
+          }
+        ]
+      }
+    },
+    {
+      "id": "030a00ef8feb",
+      "type": "component",
+      "component": "Exposure",
+      "params": {}
+    },
+    {
+      "id": "9efae78b8c59",
+      "type": "component",
+      "component": "EqualWeightSizer",
+      "params": {
+        "target_leverage": 1.0,
+        "max_weight": 0.2
+      }
+    }
+  ],
+  "factories": [
+    {
+      "name": "ema_gate",
+      "params": [],
+      "body": [
+        {
+          "id": "f2a1f577b870",
+          "type": "parallel",
+          "branches": {
+            "fast": [
+              {
+                "id": "24615b577630",
+                "type": "component",
+                "component": "EWMA",
+                "params": {
+                  "window": 50
+                }
+              }
+            ],
+            "slow": [
+              {
+                "id": "60141bf322ba",
+                "type": "component",
+                "component": "EWMA",
+                "params": {
+                  "window": 200
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "59a558324dfa",
+          "type": "component",
+          "component": "Crossover",
+          "params": {
+            "fast_key": "fast",
+            "slow_key": "slow"
+          }
+        }
+      ],
+      "bodyName": "ema_gate"
+    },
+    {
+      "name": "px_vs_50",
+      "params": [],
+      "body": [
+        {
+          "id": "ac93275fb805",
+          "type": "parallel",
+          "branches": {
+            "px": [
+              {
+                "id": "41f698059827",
+                "type": "component",
+                "component": "EWMA",
+                "params": {
+                  "window": 2
+                }
+              }
+            ],
+            "e50": [
+              {
+                "id": "e89b8f62dc49",
+                "type": "component",
+                "component": "EWMA",
+                "params": {
+                  "window": 50
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "b4c43942d6d1",
+          "type": "component",
+          "component": "Crossover",
+          "params": {
+            "fast_key": "px",
+            "slow_key": "e50"
+          }
+        }
+      ],
+      "bodyName": "px_vs_50"
+    }
+  ],
+  "globals": {
+    "target_timeframe": "4h"
+  },
+  "universe": {
+    "mode": "top_volume",
+    "market": "perp",
+    "top_n": 15,
+    "resolved": [
+      "BTC",
+      "DOGE",
+      "ETH",
+      "GRAM",
+      "HYPE",
+      "LINK",
+      "LIT",
+      "PUMP",
+      "SOL",
+      "SUI",
+      "VVV",
+      "XPL",
+      "XRP",
+      "ZEC",
+      "kPEPE"
+    ],
+    "resolved_at": "2026-07-06T20:37:14.085090+00:00",
+    "resolution": "u1:9e5a8870b29f.243fa178.21e13d6c9111"
+  },
+  "execution": {
+    "rebalance": "on_change"
+  }
+}

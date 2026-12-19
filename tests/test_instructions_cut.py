@@ -1,9 +1,8 @@
 """Claude Code's instructions cut, the first 512 characters, and today's strings (round L2, L2-59).
 
 What one Claude Code session receives was recorded first (2026-12-15, Claude Code 2.1.319, the level 2 kit's
-local-mcp shape: `keel-artifacts/projects/fable/quant-direction-and-plans/level-2-runs/
-_lane-D-instructions-received/`). The local server's 2,670-character, 2,694-byte string arrived whole, under
-"# MCP Server Instructions" / "## keel", and the session printed it back character for character. The CLI's code
+local-mcp shape, kept as an internal session record). The local server's 2,670-character, 2,694-byte string
+arrived whole, under "# MCP Server Instructions" / "## keel", and the session printed it back character for character. The CLI's code
 cuts at 4,096 characters, counted as a JavaScript string's length (UTF-16 code units). So:
 
 * every instructions string the builder assembles fits 4,096 characters (`assemble.INSTRUCTIONS_MAX_CHARS`, measured
@@ -209,14 +208,20 @@ def _listed(variants: dict[str, str]) -> dict[str, str]:
 
 def test_every_listed_string_fits_openclaws_keep() -> None:
     listed = _listed(_both_level1_states())
-    over = {k: assemble.host_chars(t) for k, t in listed.items() if assemble.host_chars(t) > OPENCLAW_KEEP_CHARS}
+    over = {
+        k: assemble.host_chars(t)
+        for k, t in listed.items()
+        if assemble.host_chars(t) > OPENCLAW_KEEP_CHARS
+    }
     assert not over, f"listed instructions OpenClaw would cut at {OPENCLAW_KEEP_CHARS}: {over}"
     # Not vacuous: both claims texts, both level 1 states, every listed flag set; the largest is the one the hosted
     # connector serves a Research caller with xyz live (paper and screens on): 2,013 characters on this branch before
     # the trim, 1,932 after (production served a Claude session its 2,018-character predecessor on 2026-12-17).
     assert len(listed) == 32
     largest = max(listed, key=lambda k: len(listed[k]))
-    assert largest.endswith("live listed paper_listed=1 screens_listed=1 research_served=1"), largest
+    assert largest.endswith("live listed paper_listed=1 screens_listed=1 research_served=1"), (
+        largest
+    )
 
 
 def test_a_longer_listed_string_reds_openclaws_keep(seeded_live_head) -> None:
@@ -225,7 +230,9 @@ def test_a_longer_listed_string_reds_openclaws_keep(seeded_live_head) -> None:
     seeded_live_head(" Keel." * 14)
     live = _listed(assemble.instruction_variants(live_claims()))
     crypto = _listed(assemble.instruction_variants(None))
-    assert any(assemble.host_chars(t) > OPENCLAW_KEEP_CHARS for t in live.values()), "the seed did not red the keep"
+    assert any(assemble.host_chars(t) > OPENCLAW_KEEP_CHARS for t in live.values()), (
+        "the seed did not red the keep"
+    )
     assert all(assemble.host_chars(t) <= OPENCLAW_KEEP_CHARS for t in crypto.values())
 
 

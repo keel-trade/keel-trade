@@ -43,7 +43,7 @@ PLAYWRIGHT = REPO / "services" / "keel-app" / "node_modules" / "playwright"
 HOUSE = {
     "backtest": "c_backtest.envelope.json",
     "compare": "compare_4.envelope.json",
-    "strategy": "strategy_hrp.envelope.json",
+    "strategy": "strategy_confluence.envelope.json",
     "live": "c_live_overview.envelope.json",
     "screener": "c_screener.envelope.json",
     "study": "study/study-chk_v3.json",

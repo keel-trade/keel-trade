@@ -235,7 +235,7 @@ def test_csp_allows_only_the_host_font_and_cards_are_borderless():
     _, _, resources = _server_with_env(
         KEEL_SERVER_PROFILE="full",
         KEEL_TOOLSETS=ALL_TOOLSETS_ENV,
-        KEEL_APP_URL="https://staging-app.tailf4d598.ts.net",
+        KEEL_APP_URL="https://staging-app.example.ts.net",
     )
     ui = _ui_resources(resources)
     meta = ui[card_resource_uri("backtest")].meta
@@ -252,7 +252,7 @@ def test_csp_allows_only_the_host_font_and_cards_are_borderless():
     widget_csp = openai_meta["openai/widgetCSP"]
     assert widget_csp["connect_domains"] == []
     assert widget_csp["resource_domains"] == []
-    assert "https://staging-app.tailf4d598.ts.net" in widget_csp["redirect_domains"]
+    assert "https://staging-app.example.ts.net" in widget_csp["redirect_domains"]
     assert openai_meta["openai/widgetPrefersBorder"] is False
 
 
@@ -322,10 +322,10 @@ def test_the_chatgpt_twin_declares_a_keel_widget_domain():
     _, _, staged = _server_with_env(
         KEEL_SERVER_PROFILE="full",
         KEEL_TOOLSETS=ALL_TOOLSETS_ENV,
-        KEEL_APP_URL="https://staging-app.tailf4d598.ts.net/app",
+        KEEL_APP_URL="https://staging-app.example.ts.net/app",
     )
     staged_meta = _ui_resources(staged)[openai_card_resource_uri("backtest")].meta
-    assert staged_meta["openai/widgetDomain"] == "https://staging-app.tailf4d598.ts.net"
+    assert staged_meta["openai/widgetDomain"] == "https://staging-app.example.ts.net"
 
 
 def test_the_chatgpt_twin_declares_only_keel_production_origins():
@@ -340,7 +340,7 @@ def test_the_chatgpt_twin_declares_only_keel_production_origins():
         assert domains, kind  # not vacuous: redirect + widget domain at least
         for origin in domains:
             assert _KEEL_OWNED.match(origin), f"{kind}: non-Keel origin {origin!r} on the twin"
-            assert "claude" not in origin and "tailf4d598" not in origin, origin
+            assert "claude" not in origin and "example" not in origin, origin
             checked += 1
     assert checked >= 2 * len(CARD_KINDS)
 

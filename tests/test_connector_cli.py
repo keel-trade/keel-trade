@@ -39,7 +39,7 @@ API_KEY = "nb_ag_" + "a" * 43
 API = "https://api.usekeel.io"
 URL = f"{API}/v1/auth/oauth/token"
 HOSTED = "https://mcp.usekeel.io/mcp"
-STAGING_API = "https://staging-api.tailf4d598.ts.net"
+STAGING_API = "https://staging-api.example.ts.net"
 STAGING_HOSTED = "https://staging-mcp.example.test/mcp"
 
 
@@ -300,7 +300,7 @@ def test_the_staging_api_names_the_staging_app(monkeypatch):
     respx.post(f"{STAGING_API}/v1/auth/oauth/token").mock(
         return_value=_refused(400, "unauthorized_client", "This is an API key.")
     )
-    _assert_one_error_line(_run(), "https://staging-app.tailf4d598.ts.net/settings?tab=api-keys")
+    _assert_one_error_line(_run(), "https://staging-app.example.ts.net/settings?tab=api-keys")
 
 
 @respx.mock

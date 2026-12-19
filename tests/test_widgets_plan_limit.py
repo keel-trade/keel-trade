@@ -41,7 +41,7 @@ from keel.widgets import CARD_KINDS, build_card_html
 HERE = pathlib.Path(__file__).resolve().parent
 CHECK = HERE / "fixtures" / "cards" / "c_plan_limit_check.mjs"
 PLAYWRIGHT = HERE.parents[3] / "services" / "keel-app" / "node_modules" / "playwright"
-BILLING = "https://staging-app.tailf4d598.ts.net/settings?tab=billing&from=agent"
+BILLING = "https://staging-app.example.ts.net/settings?tab=billing&from=agent"
 
 WALL_403 = json.dumps(
     {
@@ -83,14 +83,14 @@ def _real_envelope(monkeypatch) -> dict:
     through the real `view_tool_result` (its structuredContent)."""
     from keel.tools.outcomes._mcp_adapter import view_tool_result
 
-    monkeypatch.setenv("KEEL_APP_URL", "https://staging-app.tailf4d598.ts.net")
+    monkeypatch.setenv("KEEL_APP_URL", "https://staging-app.example.ts.net")
     # A signed-in wall (the hosted surface is never anonymous); the local
     # machine's own claim state must not decide which wall this test draws.
     monkeypatch.setattr("keel.tools.outcomes._handoff._is_anon_session", lambda: False)
     _bootstrap()
     client = MagicMock()
     client.post.side_effect = translate_http_error(403, WALL_403)
-    ctx = ToolContext(api_client=client, app_url="https://staging-app.tailf4d598.ts.net")
+    ctx = ToolContext(api_client=client, app_url="https://staging-app.example.ts.net")
     with pytest.raises(HandoffRequired) as exc:
         get("keel_backtest_run").handler({"strategy_id": "str_x", "end_date": "2026-09-23"}, ctx)
     result = view_tool_result(json.dumps(exc.value.to_envelope()), "keel_backtest_run")
