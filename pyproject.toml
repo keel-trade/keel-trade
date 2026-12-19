@@ -47,6 +47,10 @@ dependencies = [
     "httpx>=0.24",
     "pydantic>=2.0",
     "fastmcp>=4.2.9,<5",
+    # mcp 2.4.0 (2026-12-18) advertises an `extensions` capability to clients on
+    # the 2025-11-25 protocol; tests/test_skills_over_mcp.py holds those clients
+    # to today's handshake. Lift the cap once the server supports 2.4.
+    "mcp>=2.3,<2.4",
 ]
 
 [project.optional-dependencies]

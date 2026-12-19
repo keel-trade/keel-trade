@@ -64,6 +64,9 @@ cannot get one.
   classifiers, links to the skills and the registry entry, and icons.
 - The source archive carries only what the public repository does: no captured
   test fixtures from Keel's own environments.
+- keel-trade asks for `mcp` below 2.4 for now: mcp 2.4.0 (released 2026-12-18)
+  changes the handshake that clients on the 2025-11-25 protocol see from the
+  local MCP server. Support for 2.4 follows in a later release.
 
 ## [0.12.0] — 2026-12-17
 
