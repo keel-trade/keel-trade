@@ -37,10 +37,5 @@
     "stocks",
     "forex",
     "commodities"
-  ],
-  "icon": "./.claude-plugin/icon.png",
-  "documentationUrl": "https://usekeel.io/docs/agents/setup",
-  "supportUrl": "https://usekeel.io/contact",
-  "privacyPolicyUrl": "https://usekeel.io/privacy",
-  "termsOfServiceUrl": "https://usekeel.io/terms"
+  ]
 }
