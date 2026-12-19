@@ -1,6 +1,6 @@
 {
   "name": "keel-trade",
-  "displayName": "Keel",
+  "displayName": "Keel: Hyperliquid backtesting",
   "version": "0.13.0",
   "description": "Backtesting and paper trading for the strategy you describe. Market screener, research, indicators and signals for quant and algo strategies on Hyperliquid perps: crypto, stocks, forex, gold and oil.",
   "author": {

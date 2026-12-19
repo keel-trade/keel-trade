@@ -1,10 +1,10 @@
 <p align="center">
   <a href="https://usekeel.io/agents">
-    <img src="https://usekeel.io/og/keel-mcp.png" alt="Keel for Hyperliquid: research, backtest and paper-trade Hyperliquid strategies with your AI agent" width="100%">
+    <img src="https://usekeel.io/og/keel-mcp.png" alt="Keel: backtesting and paper trading for quant and algo strategies on Hyperliquid perps" width="100%">
   </a>
 </p>
 
-<h1 align="center">Keel for Hyperliquid</h1>
+<h1 align="center">Keel: Hyperliquid backtesting</h1>
 
 <p align="center">
   <strong>An MCP server, a CLI, Agent Skills and Claude Code / Codex plugins to research, backtest and paper-trade <a href="https://hyperliquid.xyz">Hyperliquid</a> perp strategies with your AI agent.</strong><br>

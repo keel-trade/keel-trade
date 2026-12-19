@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.keel-trade/keel-trade",
-  "title": "Keel for Hyperliquid",
-  "description": "Build, backtest and paper-trade Hyperliquid perp strategies with your AI agent, plus market screens.",
+  "title": "Keel: Hyperliquid backtesting",
+  "description": "Backtesting and paper trading for quant and algo strategies on Hyperliquid perps: crypto, stocks, FX",
   "repository": {
     "url": "https://github.com/keel-trade/keel-trade",
     "source": "github"
