@@ -1,10 +1,10 @@
 """Names keep the part that tells them apart (Q-1780).
 
-ChatGPT pass (staging, 768 px): three strategies "Simple Mean Reversion (Top 20
-Perps, 20D)" / "…10D)" / "…30D)". The comparison's column headers all read
-"Simple Mean Reversion (To…" — indistinguishable — and each run receipt read
-"Simple Mean Reversion (Top 20 Perps…": 10D and 30D could not be told apart
-anywhere but the legend.
+ChatGPT pass (staging, 768 px): three strategies whose long names differ only at
+the end ("…, 20D)" / "…10D)" / "…30D)"). The comparison's column headers all read
+the same cut stem — indistinguishable — and each run receipt cut the end: 10D
+and 30D could not be told apart anywhere but the legend. The fixture names are
+Library variants ("Mean Reversion Strategy on Hyperliquid (1h, 20D)" …).
 
 ``tests/fixtures/cards/c_names_check.mjs`` renders those names in real
 Chromium and reads what is SHOWN. Skips (never silently passes) without node
@@ -85,7 +85,7 @@ def test_a_comparison_labels_runs_by_what_differs(names: dict) -> None:
     wide = names["cross3Wide"]
     assert [_clean(c) for c in wide["columns"]] == want, wide["columns"]
     assert wide["legend"] == want, wide["legend"]
-    assert wide["headName"].startswith("Simple Mean Reversion (Top 20 Perps")
+    assert wide["headName"].startswith("Mean Reversion Strategy on Hyperliquid (1h")
     for n in names["names"]:
         assert n in wide["headTitle"], "the full names stay reachable"
     narrow = names["cross3Narrow"]

@@ -1,13 +1,11 @@
 /* Generator for the render-cadence card fixtures (Q-1688, Q-1689).
  *
- * The envelopes it writes are the FOUNDER'S OWN SESSION, not invented
- * numbers: the four `Simple Momentum (ROC 20)` runs recorded in
- * RENDER-CADENCE-2026-09-22 §10 (v1 every_bar, v3 buffer 0.05, v2
- * buffer 0.10, v4 buffer 0.20) plus four later synthetic runs on a
- * shorter window for the 8-run cap, and one run of a DIFFERENT
- * strategy for the cross-strategy shape. They are the same numbers the
- * internal design reference renders, so a capture and a test measure one
- * card.
+ * The strategy is the SDK's public `basic` template with ROC(20)
+ * ("Basic Template (ROC 20)"), saved as v1 every_bar, v3 buffer 0.05,
+ * v2 buffer 0.10 and v4 buffer 0.20, plus four later versions on a
+ * shorter window for the 8-run cap, and one run of the Library's ADX
+ * entry for the cross-strategy shape. The numbers are illustrative: no
+ * run produced them, and they describe no one's strategy.
  *
  * The output is CHECKED IN — this script exists so the provenance of
  * every number is readable and a regeneration is mechanical, not so
@@ -29,7 +27,7 @@ const outDir =
     ? process.argv[process.argv.indexOf("--out") + 1]
     : here;
 
-const NAME = "Simple Momentum (ROC 20)";
+const NAME = "Basic Template (ROC 20)";
 const WIN = { start: "2024-08-15", end: "2026-09-22" };
 const WIN2 = { start: "2025-01-03", end: "2026-09-22" };
 const URL_TS = "https://app.usekeel.io/backtests/btr_9f2a41c8?tab=tearsheet";
@@ -371,7 +369,7 @@ function compareEnv(keys, opts = {}) {
     runs: runs.map((r, i) => ({
       label: opts.cross
         ? i === 0
-          ? "simple_momentum"
+          ? "basic_roc20"
           : "adx_trend_crypto"
         : opts.bareLabels
           ? "v" + r.version
@@ -465,7 +463,7 @@ write(
 );
 
 // ── Comparisons (BUILD §4.4) ─────────────────────────────────────────
-// Two ids: the founder's own v1 → v2, which changed TWO declaration
+// Two ids: a v1 → v2 that changed TWO declaration
 // keys — so no single key varies across the set and every label is
 // bare (§2.2).
 write(

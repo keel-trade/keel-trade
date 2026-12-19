@@ -709,7 +709,7 @@ def test_strategy_validate_defaults_to_full_severity():
 
 
 def test_every_save_writes_a_commit_message_that_names_the_change(monkeypatch):
-    """Q-1752: v2/v3/v4 of Simple Momentum (buffer 5/10/20%) landed with an
+    """Q-1752: v2/v3/v4 of a basic-template strategy (buffer 5/10/20%) landed with an
     EMPTY `message`, so the history could not tell the variants apart and
     the next session backtested v4 thinking it was the base.
 

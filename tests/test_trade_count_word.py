@@ -61,7 +61,7 @@ _DETAIL = {
     "id": "btr_9f3",
     "status": "COMPLETED",
     "strategy_id": "str_mom",
-    "strategy_name": "Simple Momentum (ROC 20)",
+    "strategy_name": "Basic Template (ROC 20)",
     "sequence_number": 3,
     "commit_id": "c_1a2b3c4d",
     "engine": "native",

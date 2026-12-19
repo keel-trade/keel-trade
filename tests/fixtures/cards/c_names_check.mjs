@@ -1,9 +1,10 @@
 /* The distinguishing-name guard (Q-1780).
  *
- * ChatGPT pass, three strategies "Simple Mean Reversion (Top 20 Perps,
- * 20D)" / "…10D)" / "…30D)": the comparison's column headers all read
- * "Simple Mean Reversion (To…" and each run receipt read "Simple Mean
- * Reversion (Top 20 Perps…" — the part that differs was the part cut.
+ * Three strategies whose long names differ only at the end ("…, 20D)" /
+ * "…10D)" / "…30D)"): the comparison's column headers all read the same
+ * cut stem and each run receipt cut the part that differs.
+ * The names are Library variants ("Mean Reversion Strategy on Hyperliquid
+ * (1h, 20D)" …).
  * This renders those names in real Chromium and reads what is shown.
  *
  * Prints ONE JSON object on stdout; ``tests/test_widgets_names.py`` makes
@@ -129,9 +130,9 @@ async function measure(kind, envelope, width) {
 }
 
 const NAMES = [
-  "Simple Mean Reversion (Top 20 Perps, 20D)",
-  "Simple Mean Reversion (Top 20 Perps, 10D)",
-  "Simple Mean Reversion (Top 20 Perps, 30D)",
+  "Mean Reversion Strategy on Hyperliquid (1h, 20D)",
+  "Mean Reversion Strategy on Hyperliquid (1h, 10D)",
+  "Mean Reversion Strategy on Hyperliquid (1h, 30D)",
 ];
 function cross3() {
   const env = readFixture("compare_cross.envelope.json");

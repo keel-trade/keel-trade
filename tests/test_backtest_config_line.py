@@ -1,7 +1,7 @@
 """What a backtest result says about what RAN (Q-1789).
 
 claude.ai, staging dev-f960c13 (chat 7ab81cb7-…): after
-`keel_backtest_run` + `keel_backtest_summarize` on "Simple Momentum
+`keel_backtest_run` + `keel_backtest_summarize` on "Basic Template
 (Top 30 Perps)" v4, the model twice recommended "try a rebalance buffer if
 it currently rebalances every bar" — v4 already had a 20% buffer. The
 result carried the numbers and the window, never the config, so advice
@@ -51,7 +51,7 @@ def _detail(run_id: str, commit_id: str) -> dict:
         "id": run_id,
         "status": "COMPLETED",
         "strategy_id": "str_mom",
-        "strategy_name": "Simple Momentum (Top 30 Perps)",
+        "strategy_name": "Basic Template (Top 30 Perps)",
         "commit_id": commit_id,
         "sequence_number": 4,
         "start_date": "2024-08-15",

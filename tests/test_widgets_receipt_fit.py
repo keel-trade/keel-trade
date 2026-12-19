@@ -163,8 +163,8 @@ SWEEP_WIDTHS = range(484, 721, 8)
 def test_droppable_items_go_before_the_name_is_squeezed_at_every_width(fit: dict) -> None:
     """The same rule, every 8 px from 484 to 720 (Q-10990). A word-end cut
     (Q-10716) can show far less than the room the fit kept for the name:
-    "Simple Momentum…" did not fit CI's 120-125 px room at 560, so the row
-    read "Simple…" (55 px) beside a chip it could have dropped. Which width
+    "Basic Template…" did not fit CI's 120-125 px room at 560, so the row
+    read "Basic…" beside a chip it could have dropped. Which width
     lands in that gap depends on the host's fonts, so the fixed widths above
     passed on a Mac and red only on CI's Linux Chromium; the sweep crosses
     the gap on any machine."""
@@ -298,7 +298,7 @@ def _change_chip(m: dict) -> str | None:
 
 
 def test_a_block_param_change_keeps_its_chip_at_host_widths(fit: dict) -> None:
-    """v2 of the founder's strategy changed `TimeSeriesMeanReversionForecast`
+    """v2 of the long-named strategy changed `TimeSeriesMeanReversionForecast`
     `k 20 → 10`; its receipt read only "v2 valid". At a host width the chip
     stays, shedding the long block path before it would go whole."""
     # SEED: delete the `if (p === 2 && compactable.length) { … }` stage in
@@ -329,7 +329,7 @@ def test_the_block_param_arms_carry_one_change_chip(fit: dict) -> None:
 
 
 def test_a_superseded_save_keeps_both_its_change_and_its_supersession(fit: dict) -> None:
-    """The founder's v2, once v3 was saved: the row read "v2 valid" — the
+    """That v2, once v3 was saved: the row read "v2 valid" — the
     superseded chip (priority 1) went first and the change chip after it.
     At a claude.ai width both stay; the change chip sheds its block path
     before anything is dropped."""

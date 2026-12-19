@@ -11,7 +11,7 @@
     },
     "runs": [
       {
-        "label": "simple_momentum",
+        "label": "basic_roc20",
         "version": 2,
         "status": "completed",
         "metrics": {

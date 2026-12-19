@@ -41,7 +41,12 @@ on:
         options:
           - testpypi
           - pypi-probe
+          - registry-deprecate
         default: testpypi
+      versions:
+        description: "registry-deprecate only: space-separated versions to mark deprecated (never the latest)"
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -370,3 +375,62 @@ jobs:
           "$RUNNER_TEMP/mcp-publisher" validate server.json
           "$RUNNER_TEMP/mcp-publisher" login github-oidc
           "$RUNNER_TEMP/mcp-publisher" publish server.json
+
+  registry-deprecate:
+    # Marks old MCP Registry versions of io.github.keel-trade/keel-trade deprecated, logged in with this
+    # repository's GitHub Actions OIDC identity (the same proof the release's registry job publishes with), so no
+    # person signs in and no OAuth grant is left on any account. Dispatch only. Refuses the registry's current
+    # latest version and anything that is not a plain X.Y.Z. Deprecated versions keep resolving for anyone pinned.
+    name: Deprecate old MCP Registry versions
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'registry-deprecate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.23
+      MCP_PUBLISHER_SHA256: d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c
+      SERVER_NAME: io.github.keel-trade/keel-trade
+      VERSIONS: ${{ inputs.versions }}
+    steps:
+      - name: Check the versions against the registry (never the latest)
+        run: |
+          set -euo pipefail
+          test -n "$VERSIONS" || { echo "::error::no versions given"; exit 1; }
+          latest=$(curl --fail --silent --show-error --retry 3 \
+            "https://registry.modelcontextprotocol.io/v0/servers?search=${SERVER_NAME}" | python3 -c '
+          import json, os, sys
+          d = json.load(sys.stdin)
+          rows = [s for s in d.get("servers", []) if s["server"]["name"] == os.environ["SERVER_NAME"]]
+          latest = [s["server"]["version"] for s in rows
+                    if s.get("_meta", {}).get("io.modelcontextprotocol.registry/official", {}).get("isLatest")]
+          assert len(latest) == 1, f"expected one latest version, got {latest}"
+          print(latest[0])
+          ')
+          echo "registry latest: $latest"
+          for v in $VERSIONS; do
+            [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a version: $v"; exit 1; }
+            [[ "$v" != "$latest" ]] || { echo "::error::refusing to deprecate the latest version $v"; exit 1; }
+          done
+
+      - name: Install mcp-publisher (version and sha256 pinned)
+        run: |
+          set -euo pipefail
+          test "$(uname -s)-$(uname -m)" = "Linux-x86_64"
+          archive=mcp-publisher_linux_amd64.tar.gz
+          curl --fail --location --silent --show-error --retry 3 --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/${archive}"
+          echo "${MCP_PUBLISHER_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" mcp-publisher
+
+      - name: Log in with GitHub OIDC and deprecate
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          for v in $VERSIONS; do
+            "$RUNNER_TEMP/mcp-publisher" status --status deprecated \
+              --message "Superseded by the latest version (keel-trade on PyPI, keel-trade/keel-trade on GitHub)" \
+              "$SERVER_NAME" "$v"
+            echo "### Deprecated $SERVER_NAME $v" >> "$GITHUB_STEP_SUMMARY"
+          done
+          "$RUNNER_TEMP/mcp-publisher" logout || true

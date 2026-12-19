@@ -193,7 +193,7 @@ async function measure(kind, envelope, width, supersedeBy) {
 }
 
 /* A real-length name: what a user actually calls a strategy. */
-const LONG = "Simple Momentum (Top 30 by volume, weekly rebalance)";
+const LONG = "Basic Template (Top 30 by volume, weekly rebalance)";
 function renamed(env) {
   const e = JSON.parse(JSON.stringify(env));
   e.view.name = LONG;
@@ -279,12 +279,13 @@ for (const [name, [kind, file]] of Object.entries(SUPERSEDED)) {
     }),
   );
 }
-/* The founder's re-test (claude.ai, 2026-09-22): "Simple Mean Reversion
- * (Top 20 Perps)" saved as v1 → v2 → v3, each version a lookback edit on
+/* A long-named strategy (the Library's "Mean Reversion Strategy on
+ * Hyperliquid") saved as v1 → v2 → v3, each version a synthetic lookback
+ * edit on a stock component with a long name,
  * TimeSeriesMeanReversionForecast. `mrRead` is a read of it (no change,
  * so the row carries the provenance line); `mrReadSup` is v1 once v3
- * superseded it — the row the founder saw squeeze the name (Q-1797). */
-const MR_NAME = "Simple Mean Reversion (Top 20 Perps)";
+ * superseded it — the row that squeezed the name (Q-1797). */
+const MR_NAME = "Mean Reversion Strategy on Hyperliquid";
 out.mrName = MR_NAME;
 function mrRead() {
   const e = readFixture("strategy_receipt.envelope.json");
@@ -320,7 +321,7 @@ for (const w of MR_WIDTHS) {
   }
 }
 /* `mrSave` is v2 of the same strategy: the ONE change is a block
- * parameter on a long component name — the receipt the founder saw
+ * parameter on a long component name — the receipt that
  * read only "v2 valid" (Q-1795). */
 function mrSave() {
   const e = readFixture("strategy_receipt.envelope.json");

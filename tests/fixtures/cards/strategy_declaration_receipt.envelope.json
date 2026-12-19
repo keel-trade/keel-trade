@@ -1,7 +1,7 @@
 {
   "view": {
     "kind": "strategy",
-    "name": "Simple Momentum (ROC 20)",
+    "name": "Basic Template (ROC 20)",
     "version": 4,
     "status": "DRAFT",
     "validation": {

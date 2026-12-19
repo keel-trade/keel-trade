@@ -323,11 +323,12 @@ ok(
   "legacy envelope (no view) does not render the pipeline",
 );
 
-// 7. The REAL population extremes (O.4, measured over staging's 571 distinct
-//    stored pipelines on 2026-09-20). The deep Library fixture is not the top
-//    of the distribution. The tail is a 189-block pipeline, an
-//    8-branch parallel and a 169-asset universe, and the founder's rule is
-//    that the card handles those, not the average. Each is asserted at the
+// 7. The extremes (O.4). The deep Library fixture is not the top of the
+//    distribution the card must handle: a 189-block pipeline, an 8-branch
+//    parallel and a 169-asset universe were measured as the tail on
+//    2026-09-20, and the rule is that the card handles those, not the
+//    average. The fixtures are synthetic shapes with those quantities, from
+//    stock components (make_shape_fixtures.py). Each is asserted at the
 //    wide AND the narrow width, because a collapse that only works at 720 is
 //    not a collapse.
 const xlBlocksEnv = readFixture("strategy_xl_blocks.envelope.json");
@@ -427,8 +428,9 @@ ok(
 //    the Library fixture's 18-block parallel is large enough that the budget collapses it
 //    to a row first, and every other fixture's parallel is 2-way, so the
 //    `columns <= 3` assertions all ran against an EMPTY array and proved
-//    nothing. This fixture is the smallest real staging pipeline carrying a
-//    3-branch parallel — small enough that the packer is actually reached.
+//    nothing. This fixture is a synthetic 3-branch parallel of 8 blocks
+//    (make_shape_fixtures.py) — small enough that the packer is actually
+//    reached.
 const cols3Env = readFixture("strategy_cols3.envelope.json");
 const cols3Branches = Math.max(
   0,

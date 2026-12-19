@@ -466,7 +466,7 @@ _DETAIL = {
     "id": "btr_9f3",
     "status": "COMPLETED",
     "strategy_id": "str_mom",
-    "strategy_name": "Simple Momentum (ROC 20)",
+    "strategy_name": "Basic Template (ROC 20)",
     "sequence_number": 3,
     "commit_id": "c_1a2b3c4d",
     "engine": "native",
@@ -512,7 +512,7 @@ def test_backtest_receipt_markdown_is_one_line_plus_link():
     lines = view["markdown"].strip().splitlines()
     assert len(lines) == 2, lines
     assert lines[0] == (
-        "Backtest **Simple Momentum (ROC 20)** v3 · Return +60.5% · Max drawdown −43.4% · "
+        "Backtest **Basic Template (ROC 20)** v3 · Return +60.5% · Max drawdown −43.4% · "
         "Sharpe 0.67 · Win rate 26.0% · Aug 15, 2024 – Sep 21, 2026"
     )
     assert lines[1] == f"View in Keel: {_URL}"
@@ -594,7 +594,7 @@ def test_evidence_markdown_lists_the_nine_metrics_and_the_net_of_line():
     text = view["markdown"]
     lines = text.strip().splitlines()
     assert lines[0] == (
-        "**Simple Momentum (ROC 20)** · v3 · completed · Aug 15, 2024 – Sep 21, 2026 · 2.1 years"
+        "**Basic Template (ROC 20)** · v3 · completed · Aug 15, 2024 – Sep 21, 2026 · 2.1 years"
     )
     # Q-1746: the app's first four, in its order and with its labels; the
     # rest on the "more" line, labelled as the app's metrics table.
@@ -800,7 +800,7 @@ def test_missing_metric_is_a_dash_not_a_crash():
 
 def test_no_id_engine_or_stamp_in_header_or_markdown():
     """V-2: registry nouns and formatted numbers. A reader sees
-    "Simple Momentum (ROC 20) v3", never `btr_…`, `native`, a commit
+    "Basic Template (ROC 20) v3", never `btr_…`, `native`, a commit
     hash or an ISO stamp — the fixture carries all four so the sweep is
     not vacuous."""
     for size in ("receipt", "evidence"):
@@ -1054,7 +1054,7 @@ def test_run_wait_success_carries_receipt_view_and_curve():
     env, client = _run(curve=_CURVE)
     assert env["view"]["kind"] == "backtest"
     assert env["view"]["size"] == "receipt"
-    assert env["view"]["markdown"].startswith("Backtest **Simple Momentum (ROC 20)** v3 · Return")
+    assert env["view"]["markdown"].startswith("Backtest **Basic Template (ROC 20)** v3 · Return")
     assert env["curve"]["points"][0] == ["2024-08-15T00:00:00Z", 1000.0, 0.0]
     # Exactly ONE copy per envelope, and it is at the top level.
     assert "curve" not in env["view"]
@@ -1411,7 +1411,7 @@ def test_the_next_line_reaches_the_model_through_the_text_block():
     )
     text = view_tool_result(json.dumps(env), "keel_backtest_run").content[0].text
     # R10A item 3: a card-backed answer carries no `card:` preface by default; the markdown leads
-    assert text.startswith("Backtest **Simple Momentum (ROC 20)** v3")
+    assert text.startswith("Backtest **Basic Template (ROC 20)** v3")
     assert "\nnext: 2 completed runs on this strategy in the last hour" in text
 
 
@@ -1630,10 +1630,10 @@ def test_a_dry_run_calls_the_strategy_what_the_source_calls_it(monkeypatch):
     # An explicit `name` argument outranks the source's — it is what the
     # caller asked the strategy be CALLED.
     named, _ = _compose(
-        {"source": _NAMED_SOURCE, "name": "Simple Momentum (ROC 20)", "dry_run": True},
+        {"source": _NAMED_SOURCE, "name": "Basic Template (ROC 20)", "dry_run": True},
         monkeypatch,
     )
-    assert named["view"]["name"] == "Simple Momentum (ROC 20)"
+    assert named["view"]["name"] == "Basic Template (ROC 20)"
     # Not vacuous, read from the SOURCE rather than the render: the name
     # really is in the pipeline declaration and really is not in the
     # graph the server's parse returns, so it can only have come from
@@ -2096,7 +2096,7 @@ def _varying_set(n):
 def test_compare_labels_from_the_one_declaration_that_varies_across_the_set():
     """Set-wide, not pairwise. A pairwise "exactly one declaration
     differs" rule cannot label the BASELINE — it has nothing to differ
-    from — and it fails the founder's own v1→v2, which changed two keys.
+    from — and it fails a v1→v2 that changed two keys.
 
     # SEED: in _run_label, return `stem` unconditionally — this row reds
     # while the two-key row below stays green.
@@ -2527,7 +2527,7 @@ def test_cli_human_format_prints_backtest_markdown_first_and_skips_the_curve():
     env, _ = _run(curve=_CURVE)
     out = _cli_render(env)
     lines = [line for line in out.splitlines() if line.strip()]
-    assert lines[0].startswith("Backtest **Simple Momentum (ROC 20)** v3 · Return")
+    assert lines[0].startswith("Backtest **Basic Template (ROC 20)** v3 · Return")
     assert "2024-08-15T00:00:00Z" not in out
     assert "curve" not in out
     # Non-vacuity the seed cannot move: the envelope really carries a

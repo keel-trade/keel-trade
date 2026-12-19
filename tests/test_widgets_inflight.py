@@ -580,7 +580,7 @@ def test_chatgpt_draws_a_meta_move_receipt_and_plan_limit(samples: dict) -> None
     wait, done = (receipt[t] for t in sorted(receipt, key=int))
     assert _in_flight(wait) and wait["liveText"] == "Running backtest…"
     assert done["receiptRow"] and not _in_flight(done), done["text"]
-    assert "Simple Momentum" in done["text"], done["text"]
+    assert "Basic Template" in done["text"], done["text"]
     limit = samples["metaMoveLimit"]
     wait, done = (limit[t] for t in sorted(limit, key=int))
     assert _in_flight(wait)

@@ -170,7 +170,7 @@ async function measure(kind, envelope, opts) {
   return m;
 }
 
-/* The founder's save: an Execution buffer edit, with the universe's
+/* A save: an Execution buffer edit, with the universe's
  * resolved list reported alongside it (the server lane is removing that
  * report; the card must draw it sanely while it exists). */
 const SYMS = readFixture("strategy_declaration_change.envelope.json").view
@@ -199,9 +199,9 @@ const runs = {
     { open: true },
   ),
 };
-/* The founder's name was "Simple Momentum (Top 30 …" — truncated at full
+/* A long name ("Basic Template (Top 30 …") was truncated at full
  * desktop width because the row's change chip ate it. */
-const LONG = "Simple Momentum (Top 30 by volume, weekly rebalance)";
+const LONG = "Basic Template (Top 30 by volume, weekly rebalance)";
 function longSave() {
   const env = founderSave("receipt");
   env.view.name = LONG;

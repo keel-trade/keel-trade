@@ -1,25 +1,27 @@
 {
   "strategy": {
-    "name": "an_8_branch_parallel",
+    "name": "eight_branch_shape",
     "status": "valid"
   },
   "view": {
+    "at": "2026-12-19T18:15:26.078Z",
     "categories": {
-      "CumulativeSum": "signal_transform",
       "Difference": "signal_transform",
       "DollarVolumeLoader": "data_loader",
+      "DonchianChannel": "indicator",
       "EWMA": "indicator",
+      "EWMATransform": "signal_transform",
       "EqualWeightSizer": "position_sizer",
       "ForecastCombiner": "forecast_composer",
+      "ForecastScaler": "forecast_mapper",
+      "FundingDataLoader": "data_loader",
       "OpenInterestLoader": "data_loader",
       "PremiumLoader": "data_loader",
       "PriceDataLoader": "data_loader",
+      "ROC": "indicator",
+      "RSI": "indicator",
       "SignalROC": "signal_transform",
-      "TakerFlowLoader": "data_loader",
-      "TargetSignalProjector": "signal_transform",
-      "TwapVolumeLoader": "data_loader",
-      "VWAPLoader": "data_loader",
-      "WhalePrintLoader": "data_loader"
+      "TargetSignalProjector": "signal_transform"
     },
     "change": null,
     "evidence": null,
@@ -42,8 +44,10 @@
         "total": 0
       }
     },
-    "markdown": "**an_8_branch_parallel** \u00b7 valid \u00b7 1h\nuniverse  Manual basket \u00b7 HL perps\nexecution Buffered 0.2\n\n\u2026 Parallel \u00b7 8 branches \u00b7 19 blocks (oi 3, cvd 3, twap 2, vwap 2, whale 2, dollar 2, premium 3, momentum 2)\nForecastCombiner\nEqualWeightSizer\n",
-    "name": "an_8_branch_parallel",
+    "kind": "strategy",
+    "markdown": "**eight_branch_shape** \u00b7 valid \u00b7 1h\nuniverse  Manual basket \u00b7 HL perps\nexecution Buffered 0.2\n\n\u2026 Parallel \u00b7 8 branches \u00b7 19 blocks (trend 2, momentum 2, reversion 2, breakout 2, funding 3, volume 2, oi 3, premium 3)\nForecastCombiner\nEqualWeightSizer(1)\n",
+    "name": "eight_branch_shape",
+    "seq": 2,
     "size": "structure",
     "status": "valid",
     "status_text": "Valid",
@@ -51,416 +55,168 @@
       "blocks": [
         {
           "branches": {
-            "cvd": [
+            "breakout": [
               {
-                "args": {
-                  "cache_freshness_hours": 12,
-                  "cache_only": false,
-                  "dex_name": "native",
-                  "max_stale_days": 90,
-                  "measure": "volume",
-                  "output_format": "dict",
-                  "side": "net",
-                  "symbols": [
-                    "AAVE",
-                    "ADA",
-                    "APT",
-                    "ARB",
-                    "AVAX",
-                    "BCH",
-                    "BNB",
-                    "BTC",
-                    "CHIP",
-                    "DOGE",
-                    "ETH",
-                    "GRAM",
-                    "HYPE",
-                    "LINK",
-                    "LTC",
-                    "NEAR",
-                    "OP",
-                    "SOL",
-                    "SUI",
-                    "XRP"
-                  ],
-                  "use_cache": true
-                },
-                "category": "data_loader",
-                "component": "TakerFlowLoader",
+                "component": "PriceDataLoader",
+                "id": "668543a010e3",
+                "params": {},
                 "type": "component"
               },
               {
-                "args": {
-                  "reset": "none"
+                "component": "DonchianChannel",
+                "id": "965ccab2907e",
+                "params": {
+                  "period": 20
                 },
-                "category": "signal_transform",
-                "component": "CumulativeSum",
-                "type": "component"
-              },
-              {
-                "args": {
-                  "period": 3
-                },
-                "category": "signal_transform",
-                "component": "SignalROC",
                 "type": "component"
               }
             ],
-            "dollar": [
+            "funding": [
               {
-                "args": {
-                  "cache_freshness_hours": 12,
-                  "cache_only": false,
-                  "dex_name": "native",
-                  "max_stale_days": 90,
-                  "output_format": "dict",
-                  "symbols": [
-                    "AAVE",
-                    "ADA",
-                    "APT",
-                    "ARB",
-                    "AVAX",
-                    "BCH",
-                    "BNB",
-                    "BTC",
-                    "CHIP",
-                    "DOGE",
-                    "ETH",
-                    "GRAM",
-                    "HYPE",
-                    "LINK",
-                    "LTC",
-                    "NEAR",
-                    "OP",
-                    "SOL",
-                    "SUI",
-                    "XRP"
-                  ],
-                  "use_cache": true
-                },
-                "category": "data_loader",
-                "component": "DollarVolumeLoader",
+                "component": "FundingDataLoader",
+                "id": "8d4b9faa20ac",
+                "params": {},
                 "type": "component"
               },
               {
-                "args": {
-                  "period": 3
+                "component": "EWMATransform",
+                "id": "1d53646587c7",
+                "params": {
+                  "span": 24
                 },
-                "category": "signal_transform",
-                "component": "SignalROC",
+                "type": "component"
+              },
+              {
+                "component": "ForecastScaler",
+                "id": "127b04067516",
+                "params": {
+                  "avg_abs_target": 10.0
+                },
                 "type": "component"
               }
             ],
             "momentum": [
               {
-                "args": {
-                  "cache_freshness_hours": 12,
-                  "cache_only": false,
-                  "dex_name": "native",
-                  "exchange": "hyperliquid",
-                  "force_live_only": false,
-                  "max_gap_fill": 3,
-                  "max_stale_days": 90,
-                  "output_format": "dict",
-                  "symbols": [
-                    "AAVE",
-                    "ADA",
-                    "APT",
-                    "ARB",
-                    "AVAX",
-                    "BCH",
-                    "BNB",
-                    "BTC",
-                    "CHIP",
-                    "DOGE",
-                    "ETH",
-                    "GRAM",
-                    "HYPE",
-                    "LINK",
-                    "LTC",
-                    "NEAR",
-                    "OP",
-                    "SOL",
-                    "SUI",
-                    "XRP"
-                  ],
-                  "timeframe": "1h",
-                  "use_cache": true
-                },
-                "category": "data_loader",
                 "component": "PriceDataLoader",
+                "id": "4e6055fb22a9",
+                "params": {},
                 "type": "component"
               },
               {
-                "args": {
-                  "min_periods": 20,
-                  "window": 20
+                "component": "ROC",
+                "id": "c8da99ca5ac6",
+                "params": {
+                  "period": 14
                 },
-                "category": "indicator",
-                "component": "EWMA",
                 "type": "component"
               }
             ],
             "oi": [
               {
-                "args": {
-                  "cache_freshness_hours": 12,
-                  "cache_only": false,
-                  "dex_name": "native",
-                  "interval": "1h",
-                  "max_stale_days": 90,
-                  "output_format": "dict",
-                  "source": "hyperliquid",
-                  "symbols": [
-                    "AAVE",
-                    "ADA",
-                    "APT",
-                    "ARB",
-                    "AVAX",
-                    "BCH",
-                    "BNB",
-                    "BTC",
-                    "CHIP",
-                    "DOGE",
-                    "ETH",
-                    "GRAM",
-                    "HYPE",
-                    "LINK",
-                    "LTC",
-                    "NEAR",
-                    "OP",
-                    "SOL",
-                    "SUI",
-                    "XRP"
-                  ],
-                  "use_cache": true
-                },
-                "category": "data_loader",
                 "component": "OpenInterestLoader",
+                "id": "a35843e57623",
+                "params": {},
                 "type": "component"
               },
               {
-                "args": {
-                  "period": 1
-                },
-                "category": "signal_transform",
                 "component": "Difference",
+                "id": "88f0dd6e1113",
+                "params": {},
                 "type": "component"
               },
               {
-                "args": {},
-                "category": "signal_transform",
                 "component": "TargetSignalProjector",
+                "id": "202611d64cf3",
+                "params": {},
                 "type": "component"
               }
             ],
             "premium": [
               {
-                "args": {
-                  "cache_freshness_hours": 12,
-                  "cache_only": false,
-                  "dex_name": "native",
-                  "interval": "1h",
-                  "max_stale_days": 90,
-                  "output_format": "dict",
-                  "source": "hyperliquid",
-                  "symbols": [
-                    "AAVE",
-                    "ADA",
-                    "APT",
-                    "ARB",
-                    "AVAX",
-                    "BCH",
-                    "BNB",
-                    "BTC",
-                    "CHIP",
-                    "DOGE",
-                    "ETH",
-                    "GRAM",
-                    "HYPE",
-                    "LINK",
-                    "LTC",
-                    "NEAR",
-                    "OP",
-                    "SOL",
-                    "SUI",
-                    "XRP"
-                  ],
-                  "use_cache": true
-                },
-                "category": "data_loader",
                 "component": "PremiumLoader",
+                "id": "dc33b0389f94",
+                "params": {},
                 "type": "component"
               },
               {
-                "args": {
-                  "period": 3
-                },
-                "category": "signal_transform",
                 "component": "SignalROC",
+                "id": "eedcba292f1c",
+                "params": {
+                  "period": 24
+                },
                 "type": "component"
               },
               {
-                "args": {},
-                "category": "signal_transform",
                 "component": "TargetSignalProjector",
+                "id": "a5f6c158b674",
+                "params": {},
                 "type": "component"
               }
             ],
-            "twap": [
+            "reversion": [
               {
-                "args": {
-                  "cache_freshness_hours": 12,
-                  "cache_only": false,
-                  "dex_name": "native",
-                  "max_stale_days": 90,
-                  "output_format": "dict",
-                  "symbols": [
-                    "AAVE",
-                    "ADA",
-                    "APT",
-                    "ARB",
-                    "AVAX",
-                    "BCH",
-                    "BNB",
-                    "BTC",
-                    "CHIP",
-                    "DOGE",
-                    "ETH",
-                    "GRAM",
-                    "HYPE",
-                    "LINK",
-                    "LTC",
-                    "NEAR",
-                    "OP",
-                    "SOL",
-                    "SUI",
-                    "XRP"
-                  ],
-                  "use_cache": true
-                },
-                "category": "data_loader",
-                "component": "TwapVolumeLoader",
+                "component": "PriceDataLoader",
+                "id": "12c03796fd07",
+                "params": {},
                 "type": "component"
               },
               {
-                "args": {
-                  "period": 3
+                "component": "RSI",
+                "id": "480830c8f10a",
+                "params": {
+                  "period": 14
                 },
-                "category": "signal_transform",
-                "component": "SignalROC",
                 "type": "component"
               }
             ],
-            "vwap": [
+            "trend": [
               {
-                "args": {
-                  "cache_freshness_hours": 12,
-                  "cache_only": false,
-                  "dex_name": "native",
-                  "max_stale_days": 90,
-                  "output_format": "dict",
-                  "symbols": [
-                    "AAVE",
-                    "ADA",
-                    "APT",
-                    "ARB",
-                    "AVAX",
-                    "BCH",
-                    "BNB",
-                    "BTC",
-                    "CHIP",
-                    "DOGE",
-                    "ETH",
-                    "GRAM",
-                    "HYPE",
-                    "LINK",
-                    "LTC",
-                    "NEAR",
-                    "OP",
-                    "SOL",
-                    "SUI",
-                    "XRP"
-                  ],
-                  "use_cache": true
-                },
-                "category": "data_loader",
-                "component": "VWAPLoader",
+                "component": "PriceDataLoader",
+                "id": "4c54f7f3a784",
+                "params": {},
                 "type": "component"
               },
               {
-                "args": {
-                  "period": 3
+                "component": "EWMA",
+                "id": "dd0f90138b9d",
+                "params": {
+                  "window": 20
                 },
-                "category": "signal_transform",
-                "component": "SignalROC",
                 "type": "component"
               }
             ],
-            "whale": [
+            "volume": [
               {
-                "args": {
-                  "bucket": "100k",
-                  "cache_freshness_hours": 12,
-                  "cache_only": false,
-                  "dex_name": "native",
-                  "max_stale_days": 90,
-                  "output_format": "dict",
-                  "side": "net",
-                  "symbols": [
-                    "AAVE",
-                    "ADA",
-                    "APT",
-                    "ARB",
-                    "AVAX",
-                    "BCH",
-                    "BNB",
-                    "BTC",
-                    "CHIP",
-                    "DOGE",
-                    "ETH",
-                    "GRAM",
-                    "HYPE",
-                    "LINK",
-                    "LTC",
-                    "NEAR",
-                    "OP",
-                    "SOL",
-                    "SUI",
-                    "XRP"
-                  ],
-                  "use_cache": true
-                },
-                "category": "data_loader",
-                "component": "WhalePrintLoader",
+                "component": "DollarVolumeLoader",
+                "id": "26af562baf52",
+                "params": {},
                 "type": "component"
               },
               {
-                "args": {
-                  "period": 3
-                },
-                "category": "signal_transform",
                 "component": "SignalROC",
+                "id": "82a7b980d10e",
+                "params": {
+                  "period": 24
+                },
                 "type": "component"
               }
             ]
           },
+          "id": "4dd3d0268f61",
           "type": "parallel"
         },
         {
-          "args": {
-            "weights": "equal"
-          },
-          "category": "forecast_composer",
           "component": "ForecastCombiner",
+          "id": "9ece47b15fc8",
+          "params": {},
           "type": "component"
         },
         {
-          "args": {
-            "target_leverage": 1
-          },
-          "category": "position_sizer",
           "component": "EqualWeightSizer",
+          "id": "cb5f36091903",
+          "params": {
+            "target_leverage": 1.0
+          },
           "type": "component"
         }
       ],
@@ -475,7 +231,7 @@
       "globals": {
         "target_timeframe": "1h"
       },
-      "name": "an_8_branch_parallel",
+      "name": "eight_branch_shape",
       "universe": {
         "assets": [
           "AAVE",
@@ -486,10 +242,8 @@
           "BCH",
           "BNB",
           "BTC",
-          "CHIP",
           "DOGE",
           "ETH",
-          "GRAM",
           "HYPE",
           "LINK",
           "LTC",
@@ -497,6 +251,8 @@
           "OP",
           "SOL",
           "SUI",
+          "TAO",
+          "UNI",
           "XRP"
         ],
         "market": "perp",
