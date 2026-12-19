@@ -68,7 +68,7 @@ For a client configured by a JSON file, the hosted server is:
 This repository is Keel's agent kit. It holds:
 
 - [`skills/`](skills): Agent Skills ([agentskills.io](https://agentskills.io/specification)) that teach an agent how to build, backtest, check and change strategies with Keel;
-- the plugin manifests that package those skills with Keel's hosted MCP server: [`.claude-plugin/`](.claude-plugin) (Claude Code), [`.codex-plugin/`](.codex-plugin) (Codex) and [`gemini-extension.json`](gemini-extension.json) (Gemini CLI), plus [`.mcp.json`](.mcp.json);
+- the plugin that packages those skills with Keel's hosted MCP server, in [`plugins/keel-trade/`](plugins/keel-trade) (Claude Code and Codex, listed through [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json)), and the Gemini CLI extension, [`gemini-extension.json`](gemini-extension.json) with [`GEMINI.md`](GEMINI.md);
 - the `keel-trade` Python package: a single `pipx install` gives you both a CLI and a stdio MCP server, so the same tools work from a terminal or from any MCP-capable agent.
 
 [Install per client below](#install-the-agent-kit).
@@ -137,7 +137,7 @@ The plugin is Keel's skills plus the address of the hosted MCP server, `https://
 | Client | Install |
 | --- | --- |
 | **Claude Code** | `/plugin marketplace add keel-trade/keel-trade`, then `/plugin install keel-trade@keel-trade` (on Claude Code 2.1.275 or later, one step: `/plugin install keel-trade --marketplace keel-trade/keel-trade`). Then run `/mcp` and choose Authenticate. |
-| **Codex** | `codex mcp add keel --url https://mcp.usekeel.io/mcp`, then `codex mcp login keel`; add the skills with `npx skills add keel-trade/keel-trade`. The Codex plugin manifest is [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json). |
+| **Codex** | `codex mcp add keel --url https://mcp.usekeel.io/mcp`, then `codex mcp login keel`; add the skills with `npx skills add keel-trade/keel-trade`. The Codex plugin is [`plugins/keel-trade/`](plugins/keel-trade) (`codex plugin marketplace add keel-trade/keel-trade`). |
 | **Gemini CLI** | `pipx install keel-trade`, then `gemini extensions install https://github.com/keel-trade/keel-trade`. It asks for a Keel API key: create one at [app.usekeel.io/settings?tab=api-keys](https://app.usekeel.io/settings?tab=api-keys). Gemini CLI runs the local server, because it cannot finish the hosted sign-in. |
 | **Any agent that reads skills** ([skills.sh](https://skills.sh)) | `npx skills add keel-trade/keel-trade` |
 | **Terminal, scripts, CI** | `pipx install keel-trade`: the `keel` CLI and the local MCP server ([install](#install)) |

@@ -46,14 +46,17 @@ INIT_VERSION_RE = re.compile(r'^__version__ = "([^"]+)"$', re.MULTILINE)
 # followed by a dot that starts no further number ("since 0.9.0." or
 # "keel-trade-0.9.0.mcpb"); "1.2.3.4" is not a version.
 ANY_VERSION_RE = re.compile(r"(?<![\d.])\d+\.\d+\.\d+(?:\.dev\d+)?(?!\.?\d)")
-# The plugin and extension manifests at the repo root that carry the release's
-# version (one version everywhere, spec 05 §4): the Claude Code plugin, the
-# Codex plugin and the Gemini CLI extension. The marketplace file carries none
+# The plugin and extension manifests that carry the release's version (one
+# version everywhere, spec 05 §4): the Claude and Codex plugins (in the plugin
+# folder plugins/keel-trade/, which the Claude directory reads on its own), the
+# Gemini CLI extension and the portable plugin (Hermes), at the root. The
+# marketplace file and the two MCP server files carry none
 # (a plugin.json version wins over a marketplace entry's).
 VERSIONED_MANIFESTS = (
-    ".claude-plugin/plugin.json",
-    ".codex-plugin/plugin.json",
+    "plugins/keel-trade/.claude-plugin/plugin.json",
+    "plugins/keel-trade/.codex-plugin/plugin.json",
     "gemini-extension.json",
+    "plugin.json",
 )
 
 
@@ -190,7 +193,10 @@ def stamp_manifest(doc: dict, version: str, label: str) -> dict:
     if not isinstance(doc.get("version"), str):
         raise ReleaseError(f"{label} carries no version string to stamp")
     doc["version"] = version
-    stale = sorted({v for s in _strings(doc) for v in ANY_VERSION_RE.findall(s) if v != version})
+    # A `$schema` URL names the schema's own version (the portable plugin's
+    # agent-plugins.org/schemas/1.0.0/...), never the release's: not scanned.
+    body = {k: v for k, v in doc.items() if k != "$schema"}
+    stale = sorted({v for s in _strings(body) for v in ANY_VERSION_RE.findall(s) if v != version})
     if stale:
         raise ReleaseError(f"{label} still carries other versions after stamping: {stale}")
     return doc
