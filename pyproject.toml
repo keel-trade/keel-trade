@@ -46,15 +46,17 @@ dependencies = [
     "pyyaml>=6.0",
     "httpx>=0.24",
     "pydantic>=2.0",
-    "fastmcp>=4.2.9,<5",
-    # mcp 2.4.0 (2026-12-18) advertises an `extensions` capability to clients on
-    # the 2025-11-25 protocol; tests/test_skills_over_mcp.py holds those clients
-    # to today's handshake. Lift the cap once the server supports 2.4.
-    "mcp>=2.3,<2.4",
+    # fastmcp-slim[server] is what `fastmcp` installs minus the client extra
+    # (email-validator, dnspython): keel serves MCP and never runs a fastmcp client.
+    "fastmcp-slim[server]>=4.2.9,<5",
+    # mcp 2.4 carries `capabilities.extensions` on 2025-11-25 `initialize`; the
+    # server strips it there (keel/mcp/server.py, without_extensions_on_handshake),
+    # so both 2.3 and 2.4 serve today's handshake (tests/test_skills_over_mcp.py).
+    "mcp>=2.3,<3",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.21", "respx>=0.20"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.21", "respx>=0.20", "fastmcp-slim[client]>=4.2.9,<5"]
 
 [project.urls]
 Homepage = "https://usekeel.io"

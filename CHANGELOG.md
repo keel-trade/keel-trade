@@ -6,6 +6,11 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- keel-trade works with `mcp` 2.4: a client on the 2025-11-25 protocol sees the
+  same handshake from the local MCP server as before.
+- keel-trade installs only the server part of fastmcp (`fastmcp-slim[server]`),
+  which leaves out fastmcp's client and its email-address checking packages.
+
 ## [0.13.0] — 2026-12-19
 
 The hosted connector with no browser. `keel connector token` prints a one-hour

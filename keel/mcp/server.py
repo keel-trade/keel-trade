@@ -79,6 +79,43 @@ class KeelMCP(FastMCP):
         return await super().call_tool(canonical_tool_name(name), arguments, **kwargs)
 
 
+def without_extensions_on_handshake(result: Any) -> Any:
+    """An ``initialize`` result as Keel has always sent it: no ``capabilities.extensions`` on a handshake-era
+    protocol (2025-11-25 and older).
+
+    Until mcp 2.4.0 the SDK's 2025-11-25 wire model had no ``extensions`` field, so the result sieve dropped the map
+    fastmcp builds (MCP Apps UI and, for a server serving skills, Skills) and a handshake-era client never saw it.
+    mcp 2.4.0 (python-sdk #3776) added the field, so the same server began advertising both to every legacy client,
+    Skills included for a caller who is off. Extensions are a 2026-07-28 capability: a 2026-07-28 client reads them
+    from ``server/discover``, which this leaves alone. Returns ``result`` itself when there is nothing to drop.
+    """
+    from mcp_types.version import HANDSHAKE_PROTOCOL_VERSIONS
+
+    capabilities = getattr(result, "capabilities", None)
+    if (
+        capabilities is None
+        or getattr(capabilities, "extensions", None) is None
+        or getattr(result, "protocol_version", None) not in HANDSHAKE_PROTOCOL_VERSIONS
+    ):
+        return result
+    return result.model_copy(
+        update={"capabilities": capabilities.model_copy(update={"extensions": None})}
+    )
+
+
+def _handshake_fence() -> Any:
+    from fastmcp.server.middleware import Middleware
+
+    class HandshakeExtensionsFence(Middleware):
+        """``initialize`` on a handshake-era protocol answers without ``capabilities.extensions``
+        (:func:`without_extensions_on_handshake`)."""
+
+        async def on_initialize(self, context: Any, call_next: Any) -> Any:
+            return without_extensions_on_handshake(await call_next(context))
+
+    return HandshakeExtensionsFence()
+
+
 def create_server() -> FastMCP:
     """Create and configure the MCP server.
 
@@ -128,6 +165,8 @@ def create_server() -> FastMCP:
             Icon(src=KEEL_ICON_URL, mimeType=KEEL_ICON_MIME, sizes=KEEL_ICON_SIZES),
         ],
     )
+    # A 2025-11-25 (or older) client keeps today's handshake under mcp 2.4+ (without_extensions_on_handshake).
+    mcp.add_middleware(_handshake_fence())
 
     _outcomes_bootstrap()
     _outcomes_mcp_register(mcp, OUTCOMES)
