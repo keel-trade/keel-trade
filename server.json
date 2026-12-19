@@ -25,7 +25,7 @@
       "sizes": ["1024x1024"]
     }
   ],
-  "websiteUrl": "https://usekeel.io/agents?utm_source=keel_mcp&utm_medium=directory&utm_content=mcp_registry",
+  "websiteUrl": "https://usekeel.io/?utm_source=keel_mcp&utm_medium=directory&utm_content=mcp_registry",
   "remotes": [
     {
       "type": "streamable-http",
