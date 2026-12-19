@@ -60,7 +60,7 @@ plugins/keel-trade/.codex-plugin/plugin.json
 plugins/keel-trade/.mcp.json
 plugins/keel-trade/skills/*/SKILL.md
 plugins/keel-trade/README.md
-plugins/keel-trade/assets/icon.png
+plugins/keel-trade/.claude-plugin/icon.png
 gemini-extension.json
 GEMINI.md
 # The same plugin as a Portable Agent Plugins v1 package (agent-plugins.org): what Hermes's plugin catalog installs.

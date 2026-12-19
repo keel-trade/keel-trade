@@ -4,17 +4,29 @@
     "status": "valid"
   },
   "view": {
-    "at": "2026-12-19T18:15:26.077Z",
     "categories": {
+      "ADX": "indicator",
+      "ATR": "indicator",
+      "BollingerBands": "indicator",
       "CrossSectionalZScore": "signal_transform",
       "Crossover": "signal_composer",
+      "DonchianChannel": "indicator",
       "EWMA": "indicator",
       "EmpiricalFDM": "forecast_mapper",
       "ForecastCapper": "forecast_mapper",
       "ForecastCombiner": "forecast_composer",
       "ForecastScaler": "forecast_mapper",
       "ForecastWeightNormalizer": "position_sizer",
-      "PriceDataLoader": "data_loader"
+      "MACD": "indicator",
+      "PriceDataLoader": "data_loader",
+      "QuantileRankTransform": "signal_transform",
+      "ROC": "indicator",
+      "RSI": "indicator",
+      "RelativeVolume": "indicator",
+      "ReturnVolatility": "indicator",
+      "Stochastic": "indicator",
+      "SuperTrend": "indicator",
+      "VolatilityStandardizer": "forecast_mapper"
     },
     "change": null,
     "evidence": null,
@@ -40,7 +52,6 @@
     "kind": "strategy",
     "markdown": "**long_pipeline_shape** \u00b7 valid \u00b7 1d @ 12h\nuniverse  Top 170 by volume \u00b7 HL perps\nexecution Buffered 0.25\n\nPriceDataLoader\nstore ohlcv\n\u251c fast  EWMA(2)\n\u2514 slow  EWMA(8)\nCrossover(fast_key=fast, slow_key=slow)\nForecastScaler(10)\nForecastCapper(20)\nstore ewmac_2\n\u251c fast  EWMA(3)\n\u2514 slow  EWMA(12)\nCrossover(fast_key=fast, slow_key=slow)\nForecastScaler(10)\n\u2026 177 more blocks\n",
     "name": "long_pipeline_shape",
-    "seq": 1,
     "size": "structure",
     "status": "valid",
     "status_text": "Valid",
@@ -62,7 +73,7 @@
             "fast": [
               {
                 "component": "EWMA",
-                "id": "d09caa3acb3c",
+                "id": "65191c14cf30",
                 "params": {
                   "window": 2
                 },
@@ -80,7 +91,7 @@
               }
             ]
           },
-          "id": "65191c14cf30",
+          "id": "d09caa3acb3c",
           "type": "parallel"
         },
         {
@@ -118,7 +129,7 @@
             "fast": [
               {
                 "component": "EWMA",
-                "id": "361437245d12",
+                "id": "082a33ca6e3b",
                 "params": {
                   "window": 3
                 },
@@ -136,7 +147,7 @@
               }
             ]
           },
-          "id": "082a33ca6e3b",
+          "id": "361437245d12",
           "type": "parallel"
         },
         {
@@ -173,11 +184,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "0f28709a2e61",
-                "params": {
-                  "window": 4
-                },
+                "component": "ROC",
+                "id": "63fcaaec4c41",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -192,7 +201,7 @@
               }
             ]
           },
-          "id": "63fcaaec4c41",
+          "id": "0f28709a2e61",
           "type": "parallel"
         },
         {
@@ -229,11 +238,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "fe5d470617ea",
-                "params": {
-                  "window": 5
-                },
+                "component": "RSI",
+                "id": "abedcd9cdafe",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -248,7 +255,7 @@
               }
             ]
           },
-          "id": "abedcd9cdafe",
+          "id": "fe5d470617ea",
           "type": "parallel"
         },
         {
@@ -285,11 +292,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "93ef49edf482",
-                "params": {
-                  "window": 6
-                },
+                "component": "MACD",
+                "id": "77bae7441a87",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -304,7 +309,7 @@
               }
             ]
           },
-          "id": "77bae7441a87",
+          "id": "93ef49edf482",
           "type": "parallel"
         },
         {
@@ -341,11 +346,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "1de020bf0988",
-                "params": {
-                  "window": 7
-                },
+                "component": "BollingerBands",
+                "id": "edef8857c5fb",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -360,7 +363,7 @@
               }
             ]
           },
-          "id": "edef8857c5fb",
+          "id": "1de020bf0988",
           "type": "parallel"
         },
         {
@@ -397,11 +400,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "de50293a6797",
-                "params": {
-                  "window": 8
-                },
+                "component": "DonchianChannel",
+                "id": "c67ace745893",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -416,7 +417,7 @@
               }
             ]
           },
-          "id": "c67ace745893",
+          "id": "de50293a6797",
           "type": "parallel"
         },
         {
@@ -453,11 +454,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "6e4872bb9f80",
-                "params": {
-                  "window": 9
-                },
+                "component": "ATR",
+                "id": "aa2b2b189b2d",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -472,7 +471,7 @@
               }
             ]
           },
-          "id": "aa2b2b189b2d",
+          "id": "6e4872bb9f80",
           "type": "parallel"
         },
         {
@@ -509,11 +508,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "673b6d2b999c",
-                "params": {
-                  "window": 10
-                },
+                "component": "ADX",
+                "id": "5d5bd7f7012d",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -528,7 +525,7 @@
               }
             ]
           },
-          "id": "5d5bd7f7012d",
+          "id": "673b6d2b999c",
           "type": "parallel"
         },
         {
@@ -565,11 +562,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "acdd6e3bf639",
-                "params": {
-                  "window": 11
-                },
+                "component": "Stochastic",
+                "id": "18a60983ecab",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -584,7 +579,7 @@
               }
             ]
           },
-          "id": "18a60983ecab",
+          "id": "acdd6e3bf639",
           "type": "parallel"
         },
         {
@@ -621,11 +616,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "2c4cb265723f",
-                "params": {
-                  "window": 12
-                },
+                "component": "SuperTrend",
+                "id": "aad052c2b5a9",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -640,7 +633,7 @@
               }
             ]
           },
-          "id": "aad052c2b5a9",
+          "id": "2c4cb265723f",
           "type": "parallel"
         },
         {
@@ -677,11 +670,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "e70e7b3bc317",
-                "params": {
-                  "window": 13
-                },
+                "component": "RelativeVolume",
+                "id": "58b3b670ff43",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -696,7 +687,7 @@
               }
             ]
           },
-          "id": "58b3b670ff43",
+          "id": "e70e7b3bc317",
           "type": "parallel"
         },
         {
@@ -733,11 +724,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "d0cfeaa16e77",
-                "params": {
-                  "window": 14
-                },
+                "component": "ReturnVolatility",
+                "id": "64e59740fdd4",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -752,7 +741,7 @@
               }
             ]
           },
-          "id": "64e59740fdd4",
+          "id": "d0cfeaa16e77",
           "type": "parallel"
         },
         {
@@ -789,11 +778,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "7604f0f6b3f2",
-                "params": {
-                  "window": 15
-                },
+                "component": "ROC",
+                "id": "a2ad0c87c843",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -808,7 +795,7 @@
               }
             ]
           },
-          "id": "a2ad0c87c843",
+          "id": "7604f0f6b3f2",
           "type": "parallel"
         },
         {
@@ -845,11 +832,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "b8545e422ee6",
-                "params": {
-                  "window": 16
-                },
+                "component": "RSI",
+                "id": "449b7c5f4135",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -864,7 +849,7 @@
               }
             ]
           },
-          "id": "449b7c5f4135",
+          "id": "b8545e422ee6",
           "type": "parallel"
         },
         {
@@ -901,11 +886,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "fb95817da2ec",
-                "params": {
-                  "window": 17
-                },
+                "component": "MACD",
+                "id": "eec9a037dba2",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -920,7 +903,7 @@
               }
             ]
           },
-          "id": "eec9a037dba2",
+          "id": "fb95817da2ec",
           "type": "parallel"
         },
         {
@@ -957,11 +940,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "71610d067fea",
-                "params": {
-                  "window": 18
-                },
+                "component": "BollingerBands",
+                "id": "7a8de1135eb4",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -976,7 +957,7 @@
               }
             ]
           },
-          "id": "7a8de1135eb4",
+          "id": "71610d067fea",
           "type": "parallel"
         },
         {
@@ -1013,11 +994,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "9fc2f7ddbddd",
-                "params": {
-                  "window": 19
-                },
+                "component": "DonchianChannel",
+                "id": "b10f4775ffd1",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -1032,7 +1011,7 @@
               }
             ]
           },
-          "id": "b10f4775ffd1",
+          "id": "9fc2f7ddbddd",
           "type": "parallel"
         },
         {
@@ -1069,11 +1048,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "6dbb09f9fc1e",
-                "params": {
-                  "window": 20
-                },
+                "component": "ATR",
+                "id": "f817627bf4f4",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -1088,7 +1065,7 @@
               }
             ]
           },
-          "id": "f817627bf4f4",
+          "id": "6dbb09f9fc1e",
           "type": "parallel"
         },
         {
@@ -1125,11 +1102,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "7c82ee28f0be",
-                "params": {
-                  "window": 21
-                },
+                "component": "ADX",
+                "id": "dfa565d35f51",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -1144,7 +1119,7 @@
               }
             ]
           },
-          "id": "dfa565d35f51",
+          "id": "7c82ee28f0be",
           "type": "parallel"
         },
         {
@@ -1181,11 +1156,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "56fbd568b09c",
-                "params": {
-                  "window": 22
-                },
+                "component": "Stochastic",
+                "id": "96dc73071d80",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -1200,7 +1173,7 @@
               }
             ]
           },
-          "id": "96dc73071d80",
+          "id": "56fbd568b09c",
           "type": "parallel"
         },
         {
@@ -1237,11 +1210,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "c1c1a9486234",
-                "params": {
-                  "window": 23
-                },
+                "component": "SuperTrend",
+                "id": "da4d462c784f",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -1256,7 +1227,7 @@
               }
             ]
           },
-          "id": "da4d462c784f",
+          "id": "c1c1a9486234",
           "type": "parallel"
         },
         {
@@ -1293,11 +1264,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "5aa80eda39b9",
-                "params": {
-                  "window": 24
-                },
+                "component": "RelativeVolume",
+                "id": "cdf27ac82b18",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -1312,7 +1281,7 @@
               }
             ]
           },
-          "id": "cdf27ac82b18",
+          "id": "5aa80eda39b9",
           "type": "parallel"
         },
         {
@@ -1349,11 +1318,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "25d1a8a7ca52",
-                "params": {
-                  "window": 25
-                },
+                "component": "ReturnVolatility",
+                "id": "2b91e9488371",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -1368,7 +1335,7 @@
               }
             ]
           },
-          "id": "2b91e9488371",
+          "id": "25d1a8a7ca52",
           "type": "parallel"
         },
         {
@@ -1405,11 +1372,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "b0bb439b120a",
-                "params": {
-                  "window": 26
-                },
+                "component": "ROC",
+                "id": "897f7a211268",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -1424,7 +1389,7 @@
               }
             ]
           },
-          "id": "897f7a211268",
+          "id": "b0bb439b120a",
           "type": "parallel"
         },
         {
@@ -1461,11 +1426,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "da27d6e80591",
-                "params": {
-                  "window": 27
-                },
+                "component": "RSI",
+                "id": "83101caf363e",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -1480,7 +1443,7 @@
               }
             ]
           },
-          "id": "83101caf363e",
+          "id": "da27d6e80591",
           "type": "parallel"
         },
         {
@@ -1517,11 +1480,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "c63c8dde910e",
-                "params": {
-                  "window": 28
-                },
+                "component": "MACD",
+                "id": "f5f858bf0a0c",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -1536,7 +1497,7 @@
               }
             ]
           },
-          "id": "f5f858bf0a0c",
+          "id": "c63c8dde910e",
           "type": "parallel"
         },
         {
@@ -1573,11 +1534,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "e635ebbf64ec",
-                "params": {
-                  "window": 29
-                },
+                "component": "BollingerBands",
+                "id": "3fb5a723ff24",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -1592,7 +1551,7 @@
               }
             ]
           },
-          "id": "3fb5a723ff24",
+          "id": "e635ebbf64ec",
           "type": "parallel"
         },
         {
@@ -1629,11 +1588,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "22f791df85f1",
-                "params": {
-                  "window": 30
-                },
+                "component": "DonchianChannel",
+                "id": "36ae41b99c91",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -1648,7 +1605,7 @@
               }
             ]
           },
-          "id": "36ae41b99c91",
+          "id": "22f791df85f1",
           "type": "parallel"
         },
         {
@@ -1685,11 +1642,9 @@
           "branches": {
             "fast": [
               {
-                "component": "EWMA",
-                "id": "280e4fd6bcd9",
-                "params": {
-                  "window": 31
-                },
+                "component": "ATR",
+                "id": "21892aede905",
+                "params": {},
                 "type": "component"
               }
             ],
@@ -1704,7 +1659,7 @@
               }
             ]
           },
-          "id": "21892aede905",
+          "id": "280e4fd6bcd9",
           "type": "parallel"
         },
         {
@@ -1750,11 +1705,9 @@
           "type": "component"
         },
         {
-          "component": "ForecastCapper",
+          "component": "VolatilityStandardizer",
           "id": "20d156c2b4a6",
-          "params": {
-            "limit": 20.0
-          },
+          "params": {},
           "type": "component"
         },
         {
@@ -1764,11 +1717,9 @@
           "type": "component"
         },
         {
-          "component": "ForecastScaler",
+          "component": "QuantileRankTransform",
           "id": "29be898ce187",
-          "params": {
-            "avg_abs_target": 10.0
-          },
+          "params": {},
           "type": "component"
         },
         {

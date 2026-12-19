@@ -125,7 +125,11 @@ def xl_branches() -> dict:
         "momentum": [c("PriceDataLoader"), c("ROC", period=14)],
         "reversion": [c("PriceDataLoader"), c("RSI", period=14)],
         "breakout": [c("PriceDataLoader"), c("DonchianChannel", period=20)],
-        "funding": [c("FundingDataLoader"), c("EWMATransform", span=24), c("ForecastScaler", avg_abs_target=10.0)],
+        "funding": [
+            c("FundingDataLoader"),
+            c("EWMATransform", span=24),
+            c("ForecastScaler", avg_abs_target=10.0),
+        ],
         "volume": [c("DollarVolumeLoader"), c("SignalROC", period=24)],
         "oi": [c("OpenInterestLoader"), c("Difference"), c("TargetSignalProjector")],
         "premium": [c("PremiumLoader"), c("SignalROC", period=24), c("TargetSignalProjector")],
@@ -184,7 +188,9 @@ def _forecast_system(i: _Ids, buckets: list[tuple[str, list[int]]]) -> list[dict
 def xl_universe() -> dict:
     """A top-170 universe resolved to 169 assets, over a bucketed forecast system of ordinary size."""
     i = _Ids("xl_universe")
-    blocks = _forecast_system(i, [("fast", [2, 4, 8, 16]), ("medium", [8, 16, 32, 64]), ("slow", [16, 32, 64])])
+    blocks = _forecast_system(
+        i, [("fast", [2, 4, 8, 16]), ("medium", [8, 16, 32, 64]), ("slow", [16, 32, 64])]
+    )
     universe = {"mode": "top_volume", "market": "perp", "top_n": 170, "assets": list(WIDE_UNIVERSE)}
     return _graph(
         "wide_universe_shape",
@@ -195,6 +201,12 @@ def xl_universe() -> dict:
     )
 
 
+#: The fast leg's indicator, cycled over the buckets after the first two, so the long shape names many stock
+#: components (the fixture corpus's category check reads them) while the visible head stays plain EWMA buckets.
+FAST_LEGS = ["ROC", "RSI", "MACD", "BollingerBands", "DonchianChannel", "ATR", "ADX", "Stochastic", "SuperTrend",
+             "RelativeVolume", "ReturnVolatility"]  # fmt: skip
+
+
 def xl_blocks() -> dict:
     """189 leaf blocks: a loader, 30 crossover buckets of six blocks, and a seven-block sizing tail."""
     i = _Ids("xl_blocks")
@@ -202,14 +214,18 @@ def xl_blocks() -> dict:
     def c(component, **params):
         return {"id": i(), "type": "component", "component": component, "params": params}
 
-    blocks = [c("PriceDataLoader"), {"id": i(), "type": "slot_store", "slotName": "ohlcv"}]
-    for fast in range(2, 32):
+    blocks = [
+        c("PriceDataLoader"),
+        {"id": i(), "type": "slot_store", "slotName": "ohlcv"},
+    ]
+    for n, fast in enumerate(range(2, 32)):
+        leg = c("EWMA", window=fast) if n < 2 else c(FAST_LEGS[(n - 2) % len(FAST_LEGS)])
         blocks += [
             {
                 "id": i(),
                 "type": "parallel",
                 "branches": {
-                    "fast": [c("EWMA", window=fast)],
+                    "fast": [leg],
                     "slow": [c("EWMA", window=fast * 4)],
                 },
             },
@@ -221,9 +237,9 @@ def xl_blocks() -> dict:
     blocks += [
         c("ForecastCombiner"),
         c("EmpiricalFDM"),
-        c("ForecastCapper", limit=20.0),
+        c("VolatilityStandardizer"),
         c("CrossSectionalZScore"),
-        c("ForecastScaler", avg_abs_target=10.0),
+        c("QuantileRankTransform"),
         c("ForecastCapper", limit=20.0),
         c("ForecastWeightNormalizer", target_leverage=1.0),
     ]
@@ -243,14 +259,18 @@ SHAPES = {
     "xl_blocks": (xl_blocks, lambda s: count_blocks(s["blocks"]) == 189),
     "xl_branches": (
         xl_branches,
-        lambda s: max(len(b["branches"]) for b in s["blocks"] if b["type"] == "parallel") == 8
-        and count_blocks(s["blocks"]) == 21,
+        lambda s: (
+            max(len(b["branches"]) for b in s["blocks"] if b["type"] == "parallel") == 8
+            and count_blocks(s["blocks"]) == 21
+        ),
     ),
     "xl_universe": (xl_universe, lambda s: len(s["universe"]["assets"]) == 169),
     "cols3": (
         cols3,
-        lambda s: [len(b["branches"]) for b in s["blocks"] if b["type"] == "parallel"] == [3]
-        and count_blocks(s["blocks"]) <= 12,
+        lambda s: (
+            [len(b["branches"]) for b in s["blocks"] if b["type"] == "parallel"] == [3]
+            and count_blocks(s["blocks"]) <= 12
+        ),
     ),
 }
 
@@ -261,7 +281,13 @@ def main(argv: list[str]) -> int:
     for label, (builder, holds) in SHAPES.items():
         graph = builder()
         view = build_view(graph, {"name": graph["name"], "status": "valid"}, mobile=False)
-        assert view is not None and holds(view["structure"]), (label, view and view["structure"].get("blocks"))
+        assert view is not None and holds(view["structure"]), (
+            label,
+            view and view["structure"].get("blocks"),
+        )
+        # The supersession election key (`at`, `seq`) reads the clock; a fixture carries none, so a rerun is identical.
+        view.pop("at", None)
+        view.pop("seq", None)
         envelope = {"strategy": {"name": graph["name"], "status": "valid"}, "view": view}
         path = out_dir / f"strategy_{label}.envelope.json"
         path.write_text(json.dumps(envelope, indent=2, sort_keys=True) + "\n", encoding="utf-8")

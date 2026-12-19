@@ -38,7 +38,7 @@
     "forex",
     "commodities"
   ],
-  "icon": "./assets/icon.png",
+  "icon": "./.claude-plugin/icon.png",
   "documentationUrl": "https://usekeel.io/docs/agents/setup",
   "supportUrl": "https://usekeel.io/contact",
   "privacyPolicyUrl": "https://usekeel.io/privacy",

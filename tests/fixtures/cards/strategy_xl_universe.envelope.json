@@ -4,7 +4,6 @@
     "status": "valid"
   },
   "view": {
-    "at": "2026-12-19T18:15:26.079Z",
     "categories": {
       "EWMA": "indicator",
       "EmpiricalFDM": "forecast_mapper",
@@ -39,7 +38,6 @@
     "kind": "strategy",
     "markdown": "**wide_universe_shape** \u00b7 valid \u00b7 1d @ 12h\nuniverse  Top 170 by volume \u00b7 HL perps\nexecution Buffered 0.25\n\nPriceDataLoader\nstore ohlcv\nRealizedVolatility(30)\nstore vol\n\u2026 Parallel \u00b7 3 branches \u00b7 39 blocks (fast 14, medium 14, slow 11)\nForecastCombiner\nEmpiricalFDM\nForecastCapper(20)\nVolWeightSizer(vol_slot=vol, target_leverage=1, max_weight=0.1)\n",
     "name": "wide_universe_shape",
-    "seq": 3,
     "size": "structure",
     "status": "valid",
     "status_text": "Valid",

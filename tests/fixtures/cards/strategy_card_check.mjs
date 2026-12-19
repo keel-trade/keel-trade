@@ -417,10 +417,21 @@ ok(
   `at 390 the packer produced ${Math.max(0, ...xlBranchesNarrow.columns)} columns, cap is 1`,
 );
 
-// 169 assets must not widen the card and must state the remainder.
+// 169 assets must not widen the card and must state the remainder or the
+// universe's size. Until 2026-12-19 the second arm passed on the fixture's
+// NAME ("a_169_asset_universe"), not on anything the card said; the name no
+// longer carries the number, and the size the card states is the header's
+// ("Top 170 by volume").
+const xlUniverseTotal = xlUniverseEnv.view.header.universe.total;
+ok(
+  !String(xlUniverseEnv.view.name).includes(String(xlAssets)) &&
+    !String(xlUniverseEnv.view.name).includes(String(xlUniverseTotal)),
+  "fixture drift: the universe fixture's name carries its size, so the check below could pass on the name",
+);
 ok(
   /\+\s*\d+/.test(xlUniverseWide.bodyText) ||
-    xlUniverseWide.bodyText.includes(String(xlAssets)),
+    xlUniverseWide.bodyText.includes(String(xlAssets)) ||
+    xlUniverseWide.bodyText.includes(`Top ${xlUniverseTotal}`),
   "the 169-asset universe neither truncated with a +N nor stated its size",
 );
 
