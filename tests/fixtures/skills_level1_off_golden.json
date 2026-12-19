@@ -14,28 +14,28 @@
         "sha256": "55381dcb7038f55e61dd2ea2f355466ff9dc62bb0fcb9f5da1525189e8aea021"
       },
       "overfit-check": {
-        "bytes": 4984,
-        "sha256": "e3e1bca3e548a531224936ce8c58d3d18ed1e3ba698e1d88cab86195c0d7b9a7"
+        "bytes": 4981,
+        "sha256": "7f4cb382f6aa417a45c0bce08e245a3ad6465c84c24d74a7fa4f33b473ce374b"
       },
       "portfolio-review": {
         "bytes": 4272,
         "sha256": "4ca197cc4282cf7ac05f01ee666b80da9aed49b590f72b6f46569c3e14a4c131"
       },
       "recover-from-error": {
-        "bytes": 6744,
-        "sha256": "0b048d746ae7a7a2df63cd15f3b2ae12f794c5a00d53f130a4d988c8e72c52ee"
+        "bytes": 6742,
+        "sha256": "c853d9dc7f4b08f4f39b6631df66cdfc8e3c3ec0f249a12c0944b4d42c0cc590"
       },
       "screen-creation": {
-        "bytes": 7834,
-        "sha256": "b60f1489e5f5a932e166baedfdd91397365591cb4a5dacb50984929b3df0c444"
+        "bytes": 7833,
+        "sha256": "af4e0a1e958dace84d550bef65e3b59252f50b05455bf0ad3c8f1a862443eac3"
       },
       "strategy-creation": {
-        "bytes": 15026,
-        "sha256": "8064918d188a28d0ca92714bba0f8dcf48c8b96c114cf686cc5353c1c7a7bbeb"
+        "bytes": 15025,
+        "sha256": "c60f2a4aaf1ad6a08346220146c46e8e1251b464d84b0548682127c2710a5e2b"
       },
       "strategy-fork-and-iterate": {
         "bytes": 8213,
-        "sha256": "c6f120e3055ac8c104e099a1af1a2e4e5fabcf984fce7f27cfd38ad11fbbfa5f"
+        "sha256": "46a40b7e1c9520456dcce1b25829ef8d7c7a31bd6515f5c9682d694341e83e31"
       }
     },
     "listed": {
@@ -52,28 +52,28 @@
         "sha256": "cdc1173a93d56088637bae1b2e1474592808a21271e5faf99b8e6f2b0003d6ce"
       },
       "overfit-check": {
-        "bytes": 4984,
-        "sha256": "e3e1bca3e548a531224936ce8c58d3d18ed1e3ba698e1d88cab86195c0d7b9a7"
+        "bytes": 4981,
+        "sha256": "7f4cb382f6aa417a45c0bce08e245a3ad6465c84c24d74a7fa4f33b473ce374b"
       },
       "portfolio-review": {
         "bytes": 4075,
         "sha256": "1b60c140da423587f8392c080cb1347652df6758cdab2b1c1777d23eef4cd210"
       },
       "recover-from-error": {
-        "bytes": 6092,
-        "sha256": "2a2cbb9cbb80fc1e95d654be94d5624f013d5c8853332d682a71d478e9c8afa1"
+        "bytes": 6090,
+        "sha256": "14394be853bc3875784e595ea5be14192d22b4ceaf80b12c6863b9de8882145c"
       },
       "screen-creation": {
-        "bytes": 7739,
-        "sha256": "9a1f142602baf2d378d479314cdca46649c4070013558b45bf30fb19fc4017c9"
+        "bytes": 7738,
+        "sha256": "be812da05e3c11a0b1519cbf5e126a802c88087091476f2ec6d34cbdec5a1d84"
       },
       "strategy-creation": {
-        "bytes": 14772,
-        "sha256": "bf73fef72600102a0af38ee2e2c7d449b66c2ea23132eaf0c15421ecc607a466"
+        "bytes": 14771,
+        "sha256": "eec7e2c34cac99adfccb017d85fc3ec9ce1be6470c507cfa14075d53abf43ef1"
       },
       "strategy-fork-and-iterate": {
         "bytes": 7557,
-        "sha256": "a1757f2f14861059329aecd17795f2053e10266eec1d437d117a393f0780755e"
+        "sha256": "92acd352ef84791c2d12d893ed56e0cabf77a7f1310e7b1d9083291089b16449"
       }
     }
   },
@@ -83,6 +83,7 @@
     "2026-12-16": "QD-112 (founder): the off text's last ask-or-hold lines became facts, every other byte kept: recover-from-error's paste line, overfit-check's depth step, screen-creation's cross-sectional step and its one-question line, and strategy-creation's one-question, ask-which-assets, timeframe-consent and vague-request lines; the renderings that moved: full/strategy-creation, full/screen-creation, full/overfit-check, full/recover-from-error, listed/strategy-creation, listed/screen-creation, listed/overfit-check, listed/recover-from-error. Handoff R9-T lists each line.",
     "2026-12-16 (LN4)": "QD-103 and Show, don't judge (lane LN4, open list L4-18, L4-19, L3-32): screen-creation's and recover-from-error's split-screen lines became facts; portfolio-review names the Keel config directory for keel://context/user (F128); overfit-check reports measurements against the person's bar with no ROBUST, MIXED or OVERFIT grade (Q-6787); every other byte kept; the renderings that moved: full/screen-creation, full/overfit-check, full/portfolio-review, full/recover-from-error, listed/screen-creation, listed/overfit-check, listed/recover-from-error. Handoff LN4 lists each line.",
     "2026-12-17 (J5)": "QD-103 (lane J5, Q-10944): the bundled skills' last \"Do not\" lines became facts: deploy-and-monitor's go-live handoff line, portfolio-review's day / week / MTD line and its main-account line, recover-from-error's \"Step 6 — Do not loop\" heading (now \"When the loop does not converge\"), strategy-fork-and-iterate's brand-new-strategy line; every other byte kept; the renderings that moved: full/strategy-fork-and-iterate, full/deploy-and-monitor, full/portfolio-review, full/recover-from-error, listed/strategy-fork-and-iterate, listed/portfolio-review, listed/recover-from-error. Handoff J5 lists each line; the golden rebased by NINT4.",
-    "2026-12-17 (SKILLS)": "The founder's rule (2026-12-17, guide, do not discourage; lane TONE's finding, lane SKILLS): backtest-and-analyze's Step 3 line \"unusual for a real edge; say so plainly\" became the fact (\"rare for an edge that lasts\") with overfit-check as the person's option; every other byte kept; the renderings that moved: full/backtest-and-analyze, listed/backtest-and-analyze. Handoff SKILLS lists the line."
+    "2026-12-17 (SKILLS)": "The founder's rule (2026-12-17, guide, do not discourage; lane TONE's finding, lane SKILLS): backtest-and-analyze's Step 3 line \"unusual for a real edge; say so plainly\" became the fact (\"rare for an edge that lasts\") with overfit-check as the person's option; every other byte kept; the renderings that moved: full/backtest-and-analyze, listed/backtest-and-analyze. Handoff SKILLS lists the line.",
+    "2026-12-19": "Claude plugin directory validation (MCP_FORWARDS_CREDENTIAL_ENV) read the verb \"pass\" as a password; five skills reword it (pass -> set/give, \"First-pass\" -> \"A first\", \"read-only pass\" -> \"read-only check\", \"second pass\" -> \"second run\"), every other byte kept; the renderings that moved: full/strategy-creation, full/screen-creation, full/strategy-fork-and-iterate, full/overfit-check, full/recover-from-error, listed/strategy-creation, listed/screen-creation, listed/strategy-fork-and-iterate, listed/overfit-check, listed/recover-from-error"
   }
 }
