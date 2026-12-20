@@ -68,7 +68,7 @@ For a client configured by a JSON file, the hosted server is:
 This repository is Keel's agent kit. It holds:
 
 - [`skills/`](skills): Agent Skills ([agentskills.io](https://agentskills.io/specification)) that teach an agent how to build, backtest, check and change strategies with Keel;
-- the plugin that packages those skills with Keel's hosted MCP server, for Claude Code in [`plugins/keel-trade/`](plugins/keel-trade) (listed through [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json)) and for Codex in [`plugins/keel-trade-codex/`](plugins/keel-trade-codex) (listed through [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json)), and the Gemini CLI extension, [`gemini-extension.json`](gemini-extension.json) with [`GEMINI.md`](GEMINI.md);
+- the plugin that packages those skills with Keel's hosted MCP server, for Claude Code in [`plugins/keel-trade/`](plugins/keel-trade) (listed through [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json)), for Codex in [`plugins/keel-trade-codex/`](plugins/keel-trade-codex) (listed through [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json)) and for Grok Bot and Grok Build in [`plugins/keel-trade-grok/`](plugins/keel-trade-grok) (listed through [`.cursor-plugin/marketplace.json`](.cursor-plugin/marketplace.json)), and the Gemini CLI extension, [`gemini-extension.json`](gemini-extension.json) with [`GEMINI.md`](GEMINI.md);
 - the `keel-trade` Python package: a single `pipx install` gives you both a CLI and a stdio MCP server, so the same tools work from a terminal or from any MCP-capable agent.
 
 [Install per client below](#install-the-agent-kit).

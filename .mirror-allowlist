@@ -53,7 +53,8 @@ skills/*/SKILL.md
 # One plugin folder per consumer. Claude: the marketplace at the root and the
 # folder it names (the plugin, the one remote MCP server, the same skills, the
 # listing README, and the icon the sync copies from scripts/icon.png). Codex:
-# its marketplace and its own folder, same server and skills, its icon. Then
+# its marketplace and its own folder, same server and skills, its icon. Grok:
+# the Grok Build / Cursor marketplace index and its own folder, the same. Then
 # the Gemini CLI extension and its context file. Exact paths.
 .claude-plugin/marketplace.json
 plugins/keel-trade/.claude-plugin/plugin.json
@@ -66,6 +67,12 @@ plugins/keel-trade-codex/.codex-plugin/plugin.json
 plugins/keel-trade-codex/.mcp.json
 plugins/keel-trade-codex/skills/*/SKILL.md
 plugins/keel-trade-codex/assets/icon.png
+.cursor-plugin/marketplace.json
+plugins/keel-trade-grok/.cursor-plugin/plugin.json
+plugins/keel-trade-grok/mcp.json
+plugins/keel-trade-grok/skills/*/SKILL.md
+plugins/keel-trade-grok/README.md
+plugins/keel-trade-grok/assets/icon.png
 gemini-extension.json
 GEMINI.md
 # The same plugin as a Portable Agent Plugins v1 package (agent-plugins.org): what Hermes's plugin catalog installs.
