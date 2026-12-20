@@ -77,6 +77,8 @@ plugins/keel-trade-hermes/plugin.json
 plugins/keel-trade-hermes/mcp.json
 plugins/keel-trade-hermes/skills/*/SKILL.md
 plugins/keel-trade-hermes/README.md
+# ClawHub's copy of the skills (no license line: ClawHub applies MIT-0).
+clawhub/skills/*/SKILL.md
 gemini-extension.json
 GEMINI.md
 # The same plugin as a Portable Agent Plugins v1 package (agent-plugins.org): what Hermes's plugin catalog installs.

@@ -1,6 +1,6 @@
 [project]
 name = "keel-trade"
-version = "0.13.0"
+version = "0.13.1"
 description = "Keel — CLI and MCP server for building and backtesting Hyperliquid strategies with your AI assistant"
 readme = "AGENTS.md"
 requires-python = ">=3.11"

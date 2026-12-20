@@ -1,7 +1,7 @@
 {
   "name": "keel-trade",
   "description": "Backtesting and paper trading for the strategy you describe. Market screener, research, indicators and signals for quant and algo strategies on Hyperliquid perps: crypto, stocks, forex, gold and oil.",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "author": {
     "name": "Keel Software, Inc.",
     "email": "support@usekeel.io"
