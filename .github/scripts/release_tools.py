@@ -58,6 +58,7 @@ VERSIONED_MANIFESTS = (
     "plugins/keel-trade/.claude-plugin/plugin.json",
     "plugins/keel-trade-codex/.codex-plugin/plugin.json",
     "plugins/keel-trade-grok/.cursor-plugin/plugin.json",
+    "plugins/keel-trade-hermes/plugin.json",
     "gemini-extension.json",
     "plugin.json",
 )
