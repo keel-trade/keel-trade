@@ -25,7 +25,7 @@ Keel measures the strategies you design. It does not give investment advice or r
 
 ## Use it
 
-Add the plugin, then connect Keel and sign in with your Keel account on the page that opens. In Claude Code: `/plugin marketplace add keel-trade/keel-trade`, then `/plugin install keel-trade@keel-trade`, then run `/mcp` and choose Authenticate. Then ask Claude, for example:
+Add Keel from the Claude directory, then connect it and sign in with your Keel account on the page that opens. Then ask Claude, for example:
 
 - Build a momentum strategy across the top 20 Hyperliquid perps and backtest it
 - Check whether my strategy holds up against costs, delay and chance

@@ -12,6 +12,7 @@ Two things are held here.
   golden's ``rebased`` key names the fourteen renderings that moved, and handoff FR1-P lists each line.
   A second on 2026-12-19: five skills reword "pass" (the Claude plugin directory's credential scan reads it as a
   password); the ``rebased`` key names the ten renderings that moved.
+  A third on 2026-12-20: backtest-and-analyze drops "$X" (the directory reads it as a variable); two renderings.
 * **The store rendering** (``render_store``, spec 02 §7.4): only the Agent Skills frontmatter keys, the reference
   index in the body, every fence resolved. It is what skills over MCP serve (``keel.mcp.skills_over_mcp``) and what
   the ChatGPT package can take.

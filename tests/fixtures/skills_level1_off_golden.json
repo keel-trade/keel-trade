@@ -2,8 +2,8 @@
   "renderings": {
     "full": {
       "backtest-and-analyze": {
-        "bytes": 6507,
-        "sha256": "22c4695896ace4f39dd3b2dfa11b57eaab2bce8f324394f2fdc0c9a202c35ace"
+        "bytes": 6523,
+        "sha256": "62fef99a1f3b5b72aa6eddc8f427bf60d045b1bc05e8b0d716348310f49d2852"
       },
       "component-discovery": {
         "bytes": 4365,
@@ -40,8 +40,8 @@
     },
     "listed": {
       "backtest-and-analyze": {
-        "bytes": 6271,
-        "sha256": "ffa462176f8457faef99d2a215ae61a78177d2fffe05949014d598db6ef4f9d7"
+        "bytes": 6287,
+        "sha256": "afd79383e17d8e463fd2ea0662b04dc6030463b99779ea6bc18bf8842a94adf5"
       },
       "component-discovery": {
         "bytes": 4365,
@@ -84,6 +84,7 @@
     "2026-12-16 (LN4)": "QD-103 and Show, don't judge (lane LN4, open list L4-18, L4-19, L3-32): screen-creation's and recover-from-error's split-screen lines became facts; portfolio-review names the Keel config directory for keel://context/user (F128); overfit-check reports measurements against the person's bar with no ROBUST, MIXED or OVERFIT grade (Q-6787); every other byte kept; the renderings that moved: full/screen-creation, full/overfit-check, full/portfolio-review, full/recover-from-error, listed/screen-creation, listed/overfit-check, listed/recover-from-error. Handoff LN4 lists each line.",
     "2026-12-17 (J5)": "QD-103 (lane J5, Q-10944): the bundled skills' last \"Do not\" lines became facts: deploy-and-monitor's go-live handoff line, portfolio-review's day / week / MTD line and its main-account line, recover-from-error's \"Step 6 — Do not loop\" heading (now \"When the loop does not converge\"), strategy-fork-and-iterate's brand-new-strategy line; every other byte kept; the renderings that moved: full/strategy-fork-and-iterate, full/deploy-and-monitor, full/portfolio-review, full/recover-from-error, listed/strategy-fork-and-iterate, listed/portfolio-review, listed/recover-from-error. Handoff J5 lists each line; the golden rebased by NINT4.",
     "2026-12-17 (SKILLS)": "The founder's rule (2026-12-17, guide, do not discourage; lane TONE's finding, lane SKILLS): backtest-and-analyze's Step 3 line \"unusual for a real edge; say so plainly\" became the fact (\"rare for an edge that lasts\") with overfit-check as the person's option; every other byte kept; the renderings that moved: full/backtest-and-analyze, listed/backtest-and-analyze. Handoff SKILLS lists the line.",
-    "2026-12-19": "Claude plugin directory validation (MCP_FORWARDS_CREDENTIAL_ENV) read the verb \"pass\" as a password; five skills reword it (pass -> set/give, \"First-pass\" -> \"A first\", \"read-only pass\" -> \"read-only check\", \"second pass\" -> \"second run\"), every other byte kept; the renderings that moved: full/strategy-creation, full/screen-creation, full/strategy-fork-and-iterate, full/overfit-check, full/recover-from-error, listed/strategy-creation, listed/screen-creation, listed/strategy-fork-and-iterate, listed/overfit-check, listed/recover-from-error"
+    "2026-12-19": "Claude plugin directory validation (MCP_FORWARDS_CREDENTIAL_ENV) read the verb \"pass\" as a password; five skills reword it (pass -> set/give, \"First-pass\" -> \"A first\", \"read-only pass\" -> \"read-only check\", \"second pass\" -> \"second run\"), every other byte kept; the renderings that moved: full/strategy-creation, full/screen-creation, full/strategy-fork-and-iterate, full/overfit-check, full/recover-from-error, listed/strategy-creation, listed/screen-creation, listed/strategy-fork-and-iterate, listed/overfit-check, listed/recover-from-error",
+    "2026-12-20": "Claude plugin directory policy (\"Commands in the plugin's text\") reads \"$X\" as a variable; backtest-and-analyze says \"add a fixed amount every week\" instead of \"add $X a week\", every other byte kept; the renderings that moved: full/backtest-and-analyze, listed/backtest-and-analyze"
   }
 }
