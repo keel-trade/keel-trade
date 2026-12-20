@@ -47,14 +47,15 @@ INIT_VERSION_RE = re.compile(r'^__version__ = "([^"]+)"$', re.MULTILINE)
 # "keel-trade-0.9.0.mcpb"); "1.2.3.4" is not a version.
 ANY_VERSION_RE = re.compile(r"(?<![\d.])\d+\.\d+\.\d+(?:\.dev\d+)?(?!\.?\d)")
 # The plugin and extension manifests that carry the release's version (one
-# version everywhere, spec 05 §4): the Claude and Codex plugins (in the plugin
-# folder plugins/keel-trade/, which the Claude directory reads on its own), the
+# version everywhere, spec 05 §4): the Claude plugin (plugins/keel-trade/, which
+# the Claude directory reads on its own) and the Codex plugin
+# (plugins/keel-trade-codex/, one folder per consumer), the
 # Gemini CLI extension and the portable plugin (Hermes), at the root. The
 # marketplace file and the two MCP server files carry none
 # (a plugin.json version wins over a marketplace entry's).
 VERSIONED_MANIFESTS = (
     "plugins/keel-trade/.claude-plugin/plugin.json",
-    "plugins/keel-trade/.codex-plugin/plugin.json",
+    "plugins/keel-trade-codex/.codex-plugin/plugin.json",
     "gemini-extension.json",
     "plugin.json",
 )

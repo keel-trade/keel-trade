@@ -50,17 +50,22 @@ server.json
 # Agent Skills at the root, read by skills.sh, Hermes taps, ClawHub and the
 # plugins below; only SKILL.md, so a new file class inside a skill reddens G1.
 skills/*/SKILL.md
-# The one-plugin marketplace at the root, and the plugin folder it names: the
-# Claude and Codex plugins, the one remote MCP server, the same skills, the
-# listing README, and the icon the sync copies from scripts/icon.png. Then the
-# Gemini CLI extension and its context file. Exact paths.
+# One plugin folder per consumer. Claude: the marketplace at the root and the
+# folder it names (the plugin, the one remote MCP server, the same skills, the
+# listing README, and the icon the sync copies from scripts/icon.png). Codex:
+# its marketplace and its own folder, same server and skills, its icon. Then
+# the Gemini CLI extension and its context file. Exact paths.
 .claude-plugin/marketplace.json
 plugins/keel-trade/.claude-plugin/plugin.json
-plugins/keel-trade/.codex-plugin/plugin.json
 plugins/keel-trade/.mcp.json
 plugins/keel-trade/skills/*/SKILL.md
 plugins/keel-trade/README.md
 plugins/keel-trade/.claude-plugin/icon.png
+.agents/plugins/marketplace.json
+plugins/keel-trade-codex/.codex-plugin/plugin.json
+plugins/keel-trade-codex/.mcp.json
+plugins/keel-trade-codex/skills/*/SKILL.md
+plugins/keel-trade-codex/assets/icon.png
 gemini-extension.json
 GEMINI.md
 # The same plugin as a Portable Agent Plugins v1 package (agent-plugins.org): what Hermes's plugin catalog installs.

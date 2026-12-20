@@ -1,0 +1,20 @@
+{
+  "name": "keel-trade",
+  "interface": {
+    "displayName": "Keel"
+  },
+  "plugins": [
+    {
+      "name": "keel-trade",
+      "source": {
+        "source": "local",
+        "path": "./plugins/keel-trade-codex"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Finance"
+    }
+  ]
+}
