@@ -6,7 +6,7 @@ and wrote the docs that describe it. This file holds them to the registry:
 
 * the generated ``tool-reference.md`` and ``sdk/tool-reference.mdx`` carry one
   row per paper tool, named exactly as the registry names it, with ``✓`` in
-  the Hosted column (prod serves paper to every host, ``KEEL_LISTED_PAPER_HOSTS:
+  the Hosted column of the two an MCP client is served (prod serves paper to every host, ``KEEL_LISTED_PAPER_HOSTS:
   all`` since release-v1.196; the column read ``—`` while paper was switched on
   per host, and the generator kept reading the retired alias until Q-9838) and
   ``simulated`` in its description;
@@ -78,7 +78,7 @@ if not SITE_DOCS.is_dir():  # pragma: no cover - the SDK published alone
 def _paper_tools() -> list[str]:
     _bootstrap()
     names = sorted(name for name in OUTCOMES if name.startswith("keel_paper_"))
-    assert names == ["keel_paper_control", "keel_paper_deploy"], names
+    assert names == ["keel_paper_control", "keel_paper_deploy", "keel_paper_renew"], names
     return names
 
 
@@ -109,7 +109,9 @@ def test_tool_reference_rows_match_the_registry(path):
         rows = [line for line in text.splitlines() if line.startswith(f"| `{name}` |")]
         assert len(rows) == 1, f"{path.name}: expected one table row for {name}, got {rows}"
         cells = [cell.strip() for cell in rows[0].strip("|").split("|")]
-        assert cells[1] == "✓", f"{path.name}: {name}'s Hosted column reads {cells[1]!r}"
+        # `keel paper renew` buys a month: a terminal command, on no MCP surface.
+        hosted = "—" if OUTCOMES[name].cli_only else "✓"
+        assert cells[1] == hosted, f"{path.name}: {name}'s Hosted column reads {cells[1]!r}"
         lines = [
             line for line in _section(text, "### `paper`").splitlines() if f"`{name}`:" in line
         ]

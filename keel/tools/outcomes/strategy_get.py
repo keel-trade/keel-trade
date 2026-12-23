@@ -17,7 +17,7 @@ from keel.api_path import seg
 from keel.errors import KeelError, NotFoundError
 
 from . import register
-from ._base import OutcomeResult, OutcomeTool, ToolContext
+from ._base import OutcomeResult, OutcomeTool, ToolContext, with_edits
 from ._listed_projection import LISTED_SOURCE_FIELDS, listed_strategy_metadata, pick
 from ._ownership import fetch_ownership_projection, ownership_envelope_fields
 from ._surface_hints import tool_ref
@@ -200,20 +200,55 @@ EVIDENCE_LISTING_LIMIT = 50
 RECENT_RUNS_LIMIT = 5
 
 
-def _list_runs(client: Any, strategy_id: str) -> list[dict] | None:
-    """One strategy's `/v1/backtests` listing rows (newest first by queue
-    time), or None when the listing fails — advisory like every render read."""
+#: The listing's per-run answer to "is this run a variation" (agent-surface-quality S2), asked with
+#: ``include=variation``: ``true``/``false`` with level 1 on, ``null`` off, exactly what
+#: ``GET /v1/backtests/{id}?include=variation`` says of the run. Popped off every row, so the rows are today's.
+LISTING_VARIATION_KEY = "is_variation"
+
+
+def _list_runs_marked(client: Any, strategy_id: str) -> tuple[list[dict] | None, dict[str, Any]]:
+    """``(rows, marks)``: one strategy's `/v1/backtests` listing rows (newest first by queue time), or None when the
+    listing fails — advisory like every render read — and each listed run's variation answer by run id.
+
+    The listing is asked ``include=variation``; keel-api then states on every row what the run's own
+    ``?include=variation`` read would (:data:`LISTING_VARIATION_KEY`), so :func:`variation_check` needs no read per
+    run (report M: one read per listed run whose hash is not the version's, up to 50). The key is popped, so the rows
+    are byte for byte the listing without the ask. An older keel-api marks nothing: ``marks`` is empty and every run
+    is read about as before."""
     from ._pagination import extract_paginated
 
     try:
-        payload = client.get("/v1/backtests", strategy_id=strategy_id, limit=EVIDENCE_LISTING_LIMIT)
+        payload = client.get(
+            "/v1/backtests",
+            strategy_id=strategy_id,
+            limit=EVIDENCE_LISTING_LIMIT,
+            include="variation",
+        )
     except Exception:  # noqa: BLE001 — a render nicety never fails a tool call
-        return None
+        return None, {}
     rows, _ = extract_paginated(payload)
-    return [r for r in rows if isinstance(r, dict)]
+    out: list[dict] = []
+    marks: dict[str, Any] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if LISTING_VARIATION_KEY in row:
+            row = dict(row)
+            mark = row.pop(LISTING_VARIATION_KEY)
+            run_id = row.get("id")
+            if isinstance(run_id, str) and run_id and (mark is None or isinstance(mark, bool)):
+                marks[run_id] = mark
+        out.append(row)
+    return out, marks
 
 
-def variation_check(client: Any, known: dict[str, str]) -> Any:
+def _list_runs(client: Any, strategy_id: str) -> list[dict] | None:
+    """One strategy's `/v1/backtests` listing rows (newest first by queue
+    time), or None when the listing fails — advisory like every render read."""
+    return _list_runs_marked(client, strategy_id)[0]
+
+
+def variation_check(client: Any, known: dict[str, str], marks: dict[str, Any] | None = None) -> Any:
     """`is_variation(row)` for `choose_evidence` (L1-17): is this listed run a variation?
 
     keel-api's listing marks no variation run (a `set` or pick-day run records
@@ -223,7 +258,10 @@ def variation_check(client: Any, known: dict[str, str]) -> Any:
     the version as saved, with no read. Any other run is asked about once with
     `GET /v1/backtests/{id}?include=variation` (level 1): True when it serves a
     variation, False when it serves null, None when the read fails or serves no
-    `variation` key (level 1 off): the run is then taken as before L1-17."""
+    `variation` key (level 1 off): the run is then taken as before L1-17.
+
+    `marks` (the listing's own answer per run, :func:`_list_runs_marked`) answers in place of that read: the same
+    True, False or None, with no request. A run the listing did not mark is read as before."""
 
     def is_variation(row: dict) -> bool | None:
         commit = row.get("commit_id")
@@ -232,6 +270,8 @@ def variation_check(client: Any, known: dict[str, str]) -> Any:
         run_id = row.get("id")
         if not isinstance(run_id, str) or not run_id:
             return None
+        if marks and run_id in marks:
+            return marks[run_id]
         try:
             payload = client.get(f"/v1/backtests/{seg(run_id)}", include="variation")
         except Exception:  # noqa: BLE001 — a render nicety never fails a tool call
@@ -415,12 +455,16 @@ def view_for_strategy(
         source=source,
         # The same evidence choice `keel_strategy_get` makes (Q-1879), so a
         # save's card and the next read's card quote the same run.
-        evidence=_representative_evidence(
-            _list_runs(client, strategy_id),
-            meta,
-            variation_check(client, known_hashes(meta)),
-        ),
+        evidence=_evidence_for(client, strategy_id, meta, known_hashes(meta)),
     )
+
+
+def _evidence_for(
+    client: Any, strategy_id: str, view_meta: dict, known: dict[str, str]
+) -> dict | None:
+    """:func:`_representative_evidence` over one marked listing (no read per listed run)."""
+    rows, marks = _list_runs_marked(client, strategy_id)
+    return _representative_evidence(rows, view_meta, variation_check(client, known, marks))
 
 
 def _listed_versions(payload: Any) -> dict[str, Any]:
@@ -508,8 +552,14 @@ def paper_books(client: Any, strategy_id: str | None) -> tuple[list[dict[str, An
         _toolsets.is_listed_profile() and not _toolsets.listed_paper_enabled()
     ):
         return [], None
+    # One strategy's books are asked for by its id (agent-surface-quality S2: the read was the account's first 100
+    # books, kept to this one's). The rows are still kept to it below: a keel-api that does not know the filter
+    # answers the account's page, as before.
+    narrow = {} if strategy_id is None else {"strategy_id": strategy_id}
     try:
-        answer = client.get("/v1/deployments", capital_class="practice", limit=_PAPER_BOOKS_READ)
+        answer = client.get(
+            "/v1/deployments", capital_class="practice", limit=_PAPER_BOOKS_READ, **narrow
+        )
     except Exception as e:  # noqa: BLE001 — an advisory read never fails the answer it rides
         return [], f"This strategy's paper books were not read ({e})."
     items, _cursor = extract_paginated(answer)
@@ -591,7 +641,42 @@ def _library_read(client: Any, strategy_id: str, version: str) -> OutcomeResult 
     return OutcomeResult(run_id=strategy_id, share_url=None, extra={**block, "words": words})
 
 
+def _reads() -> Any:
+    """The call's read pool (:class:`._backtest_view.ReadPool`, agent-surface-quality S2; report M: six sequential
+    requests, 731 ms p50, since v1.220). None of the strategy read's first reads needs another's answer."""
+    from ._backtest_view import ReadPool
+
+    return ReadPool()
+
+
+def _addresses_call(ref: str) -> dict[str, Any] | None:
+    """Level 1 (RW-44, L2-16; round 3b item 24): where this version's settings are read with their addresses, the
+    names `settings` on keel_strategy_compose takes. On the answer, never in the hosted description (QD-85)."""
+    from ._handoff import answer_next_call
+
+    return answer_next_call(
+        "keel_research_get",
+        {"subject": ref},
+        "Lists this version's settings with their addresses, the names `settings` on keel_strategy_compose takes.",
+    )
+
+
+def _start_settings(reads: Any, client: Any, ref: str | None) -> Any:
+    """The settings read (L2-90), started as soon as the version is known, when the answer will carry it: a study
+    reference and a served addresses call, exactly when the sequential handler made it. None otherwise."""
+    if ref is None or _addresses_call(ref) is None:
+        return None
+    from ._settings_view import settings_block
+
+    return reads.start(settings_block, client, ref)
+
+
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
+    with _reads() as reads:
+        return _read_strategy(args, ctx, reads)
+
+
+def _read_strategy(args: dict, ctx: ToolContext, reads: Any) -> OutcomeResult:
     strategy_id: str = (args.get("strategy_id") or "").strip()
     if not strategy_id:
         raise KeelError(
@@ -608,14 +693,29 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
 
     client = ctx.get_client()
 
+    # Every read the answer needs that waits on no other answer, started together (S2); taken below in the order
+    # they were always made. `include=graph` asks keel-api for the derived graph model (pipeline blocks, universe,
+    # globals, execution) beside the metadata — the strategy card's glass box renders from it (Q-1505, D2.2
+    # render-only: the server derives, the card draws). Best-effort on the server side: a source that will not
+    # parse comes back without `graph`, never as an error.
+    meta_read = reads.start(client.get, f"/v1/strategies/{seg(strategy_id)}", include="graph")
+    versions_read = (
+        reads.start(client.get, f"/v1/strategies/{seg(strategy_id)}/versions")
+        if include_versions
+        else None
+    )
+    version_read = reads.start(_read_version, client, strategy_id, version)
+    ownership_read = (
+        reads.start(fetch_ownership_projection, ctx, strategy_id)
+        if include_ownership_hint
+        else None
+    )
+    books_read = reads.start(paper_books, client, strategy_id)
+    runs_read = reads.start(_list_runs_marked, client, strategy_id)
+    standing_read = reads.start(standing_fields, client, strategy_id, version)
+
     try:
-        # `include=graph` asks keel-api for the derived graph model
-        # (pipeline blocks, universe, globals, execution) beside the
-        # metadata — the strategy card's glass box renders from it
-        # (Q-1505, D2.2 render-only: the server derives, the card
-        # draws). Best-effort on the server side: a source that will
-        # not parse comes back without `graph`, never as an error.
-        meta = client.get(f"/v1/strategies/{seg(strategy_id)}", include="graph")
+        meta = reads.take(meta_read)
     except NotFoundError:
         library = _library_read(client, strategy_id, version)
         if library is not None:
@@ -642,16 +742,16 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             meta = {**meta, "latest_backtest_metrics": trimmed}
     body: dict[str, Any] = {"metadata": listed_strategy_metadata(meta) if listed else meta}
 
-    if include_versions:
+    if versions_read is not None:
         try:
-            versions = client.get(f"/v1/strategies/{seg(strategy_id)}/versions")
+            versions = reads.take(versions_read)
             body["versions"] = _listed_versions(versions) if listed else versions
         except KeelError as e:
             body["versions_error"] = str(e)
 
     # ONE read of the version serves `include_source`, the view and the
     # Code tab. A non-HEAD ref that names no version raises here (Q-7657).
-    version_payload, version_unread = _read_version(client, strategy_id, version)
+    version_payload, version_unread = reads.take(version_read)
     source_text: str | None = version_payload.get("source") if version_payload else None
     if include_source and version_payload is not None:
         body["source"] = pick(version_payload, LISTED_SOURCE_FIELDS) if listed else version_payload
@@ -667,8 +767,8 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         )
 
     body["resource_uri"] = f"keel://strategy/{strategy_id}/source"
-    if include_ownership_hint:
-        body.update(ownership_envelope_fields(fetch_ownership_projection(ctx, strategy_id)))
+    if ownership_read is not None:
+        body.update(ownership_envelope_fields(reads.take(ownership_read)))
 
     # V-6 (ratified 2026-09-19): every strategy link lands in the editor.
     # Routed through the ONE owner of app-URL shape, never an f-string.
@@ -683,7 +783,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     from ._strategy_view import build_view
 
     # Q-10630: the strategy's running paper books, which the row's `status` and `deployed_*` (real capital) do not say.
-    books, paper_error = paper_books(client, strategy_id)
+    books, paper_error = reads.take(books_read)
     newest = meta.get("current_sequence") if isinstance(meta, dict) else None
     on_paper = paper_line(books, newest)
     if on_paper is not None:
@@ -691,7 +791,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     elif paper_error is not None:
         body["paper"] = {"books": [], "error": paper_error}
 
-    runs = _list_runs(client, strategy_id)
+    runs, marks = reads.take(runs_read)
     # The strategy's newest runs, every status (Q-2269): the run ids
     # `keel_backtest_summarize`, `keel_backtest_compare` and
     # `keel_share_create` take, so "my latest backtest" resolves from here.
@@ -703,6 +803,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         body["recent_runs_left_out"] = left_out
     view = None
     ref = None
+    settings_read = None
     if version_payload is None and not _is_head(version):
         # The requested version was not read: no view, and HEAD apart.
         head = meta.get("current_sequence") if isinstance(meta, dict) else None
@@ -716,8 +817,11 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                 view_meta.get("current_sequence"),
                 meta.get("kind") if isinstance(meta, dict) else None,
             )
+        # The two reads that need the version's answer start now, beside the evidence choice (S2).
+        settings_read = _start_settings(reads, client, ref)
+        units_read = reads.start(screen_units, client, strategy_id) if _is_screen(graph) else None
         evidence = _representative_evidence(
-            runs, view_meta, variation_check(client, known_hashes(meta, version_payload))
+            runs, view_meta, variation_check(client, known_hashes(meta, version_payload), marks)
         )
         view = build_view(
             graph,
@@ -728,30 +832,19 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             head_version=head,
             # A screen names its outputs in their units and view labels, as
             # compose's save does (Q-3639); a strategy makes no extra read.
-            units=screen_units(client, strategy_id) if _is_screen(graph) else None,
+            units=reads.take(units_read) if units_read is not None else None,
             paper_line=on_paper,
         )
     if view is not None:
         body["view"] = view
     if ref is not None:
         body["study_ref"] = ref
-        # Level 1 (RW-44, L2-16; round 3b item 24): where this version's settings are read with their addresses,
-        # the names `settings` on keel_strategy_compose takes. On the answer, never in the hosted description (QD-85).
-        from ._handoff import answer_next_call
-
-        addresses = answer_next_call(
-            "keel_research_get",
-            {"subject": ref},
-            "Lists this version's settings with their addresses, the names `settings` on keel_strategy_compose "
-            "takes.",
-        )
+        addresses = _addresses_call(ref)
         if addresses is not None:
             body["addresses"] = addresses
             # L2-90 (A-19), level 1 on: the settings themselves, each address with its value and what it is, from
             # the same address list (agents read the 35 to 47 KB strategy, a study or a diff to find them).
-            from ._settings_view import settings_block
-
-            settings = settings_block(client, ref)
+            settings = reads.take(settings_read) if settings_read is not None else None
             if settings is not None:
                 body["settings"] = settings
     if head is not None:
@@ -762,7 +855,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             "name": meta.get("name") if isinstance(meta, dict) else None,
         }
 
-    body.update(standing_fields(client, strategy_id, version))
+    body.update(reads.take(standing_read))
 
     # Card + per-surface render hints (spec 06 R2/R3) — render-only.
     from ._render import card_render_block
@@ -817,6 +910,25 @@ LEVEL1_SENTENCE = (
     "`family` and its `parts` (clock, coin rule, components, shape) say where it stands."
 )
 
+#: The level 1 copy as edits of :data:`DESCRIPTION` (the hosted connector's reviewed copy and the local one alike).
+#: agent-surface-quality (spec 01 §3, lane K1): the opening says what the person gets and when the read applies; the
+#: closing names the sibling it is not.
+LEVEL1_EDITS = (
+    RECENT_RUNS_EDIT,
+    (
+        "Render a saved strategy as its structure card — a version's commit id alone is "
+        "`keel_strategy_history`, with no card.",
+        "Shows one saved strategy as its card: its rules, settings, where it stands and its newest "
+        "backtests; a version's commit id alone is `keel_strategy_history`. Use this when the person asks "
+        "what a strategy does or how it stands, or before changing or testing it, so the change starts "
+        "from the saved version.",
+    ),
+    (
+        "Changing it is `keel_strategy_compose`.",
+        "Not for changing it (`keel_strategy_compose`).",
+    ),
+)
+
 
 STRATEGY_GET = register(
     OutcomeTool(
@@ -829,8 +941,9 @@ STRATEGY_GET = register(
         # structure); system/chat/collaboration.md §4/§7 (plan the change from the real types/slots,
         # not memory); context-architecture-design Part F (search → get → fork).
         description=DESCRIPTION,
-        level1_description=DESCRIPTION.replace(*RECENT_RUNS_EDIT) + LEVEL1_SENTENCE,
-        listed_level1_description=(RECENT_RUNS_EDIT,),
+        # The CLI and the local server, level 1 on: the hosted text (ASQ-18), then where a strategy stands.
+        level1_description=with_edits(DESCRIPTION, LEVEL1_EDITS) + LEVEL1_SENTENCE,
+        listed_level1_description=LEVEL1_EDITS,
         input_schema={
             "type": "object",
             "required": ["strategy_id"],

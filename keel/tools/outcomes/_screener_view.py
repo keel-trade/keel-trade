@@ -20,29 +20,49 @@ SUBJECT = {
         "type": "string",
         "pattern": "^str_[0-9a-z]{26}$",
         "x-cli-positional": True,
-        "description": "A saved screen.",
+        "description": "A saved screen's id (str_…), from keel_screener_list or the answer that saved it.",
     },
     "version": {
         "type": "integer",
         "minimum": 1,
-        "description": "A saved version, only with strategy_id.",
+        "description": "A saved version of that screen, only with strategy_id.",
     },
-    "run_id": {"type": "string", "pattern": "^res_[0-9a-z]{26}$", "description": "One result run."},
-    "share_id": {"type": "string", "description": "A shared or followed screen."},
+    "run_id": {
+        "type": "string",
+        "pattern": "^res_[0-9a-z]{26}$",
+        "description": "One result run (res_…), from a keel_screener_run answer.",
+    },
+    "share_id": {
+        "type": "string",
+        "description": "A shared or followed screen, by the share_id keel_screener_list gives.",
+    },
     "ranked_by": {
         "type": "string",
-        "description": "Output to rank; defaults to the first line view, then first continuous per-asset output, then any per-asset output.",
+        "description": (
+            "The output to rank by, one of the screen's output names; omitted, the first line view, then the "
+            "first continuous per-asset output, then any per-asset output."
+        ),
     },
-    "order": {"type": "string", "enum": ["desc", "asc"], "description": "Highest or lowest first."},
+    "order": {
+        "type": "string",
+        "enum": ["desc", "asc"],
+        "description": "desc: highest first. asc: lowest first. Omitted, the view's own order, else highest first.",
+    },
 }
 VIEW = {
     "anyOf": [
         {"type": "string"},
         {"type": "object", "additionalProperties": {"type": ["number", "string", "boolean"]}},
     ],
-    "description": "View source or declared control values, read without saving.",
+    "description": (
+        "A view source, or the screen's declared control values as an object, applied to this read "
+        "without saving; a saved change is keel_screener_view_set."
+    ),
 }
 TERMINAL = {"COMPLETED", "FAILED", "TIMEOUT", "CANCELLED", "EXPIRED"}
+
+# Agent-surface-quality (spec 01 §3, lane K3): the parameter text above says where each id comes from, what each
+# value means and what an omitted one takes (sources: orchestration/handoffs/K3.md).
 
 # ── Level 1 (tool spec T20; lane S2): every row by page, and what is left of the meter ──────────────────────────
 #

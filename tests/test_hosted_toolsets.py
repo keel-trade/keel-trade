@@ -18,6 +18,7 @@ from keel.hosting import bind_request_credentials, clear_request_credentials
 from keel.tools.outcomes import OUTCOMES, _bootstrap
 from keel.tools.outcomes._base import ToolContext
 from keel.tools.outcomes._mcp_adapter import loaded_tool_names
+from keel.tools.outcomes._toolsets import LEVEL1_CAPABILITIES, Level1State, level1_context
 
 
 HOSTED_EXCLUDED = {
@@ -29,6 +30,7 @@ HOSTED_EXCLUDED = {
     "keel_strategy_workspaces",
     "keel_auth_login",
     "keel_auth_logout",
+    "keel_accounts_connect",  # agentic-finance spec 08: signs with the caller's own wallet
 }
 
 ALL_TOOLSETS_ENV = "read-only,backtest,share,live-read,paper,live-write"
@@ -47,14 +49,14 @@ def _bootstrap_registry():
 # ---------------------------------------------------------------------------
 
 
-def test_exactly_the_8_fs_bound_tools_are_local_only():
-    """The spec 01 R2 list, exactly — no more, no fewer. A new
+def test_exactly_the_reviewed_tools_are_local_only():
+    """The spec 01 R2 list and the wallet-signing connect, exactly — no more, no fewer. A new
     FS-bound tool must declare local_only=True to join this set."""
     local_only = {t.name for t in OUTCOMES.values() if t.local_only}
     assert local_only == HOSTED_EXCLUDED
 
 
-def test_hosted_loads_everything_except_the_8(monkeypatch):
+def test_hosted_loads_everything_except_the_local_only(monkeypatch):
     monkeypatch.setenv("KEEL_TOOLSETS", ALL_TOOLSETS_ENV)
     monkeypatch.setenv("KEEL_EXECUTION_MODE", "hosted")
     hosted = set(loaded_tool_names(OUTCOMES))
@@ -76,7 +78,7 @@ def test_local_mode_tool_surface_is_unchanged(monkeypatch):
     assert set(loaded_tool_names(OUTCOMES)) == set(OUTCOMES) - cli_only - level1
 
 
-def test_exactly_the_five_cli_only_tools_and_the_cli_still_registers_them():
+def test_exactly_the_reviewed_cli_only_tools_and_the_cli_still_registers_them():
     """L13 §2b: five screen commands are CLI-only — absent from MCP on every
     profile, still `keel` commands.
 
@@ -91,9 +93,15 @@ def test_exactly_the_five_cli_only_tools_and_the_cli_still_registers_them():
 
     # Research's CLI-only verbs (07 §2.2, AT-1).
     cli_only = {t.name for t in OUTCOMES.values() if t.cli_only}
-    assert cli_only == SCREENER_CLI_ONLY | RESEARCH_CLI_ONLY
+    # ... and agentic-finance's `keel work` (an MCP client asks keel_find(question="work")) and `keel paper renew`.
+    assert cli_only == SCREENER_CLI_ONLY | RESEARCH_CLI_ONLY | {
+        "keel_work_list",
+        "keel_paper_renew",
+    }
     root = click.Group("keel")
-    cli_register_all(root, OUTCOMES)
+    # Level 1 with every capability: `keel work` is a command once the service lists `orders`.
+    with level1_context(Level1State(on=True, capabilities=LEVEL1_CAPABILITIES)):
+        cli_register_all(root, OUTCOMES)
     for name in sorted(cli_only):
         node = root
         for part in OUTCOMES[name].cli_path:

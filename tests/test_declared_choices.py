@@ -74,8 +74,12 @@ def test_the_sweep_covers_the_published_enums():
 @pytest.mark.parametrize(("tool_name", "param"), ENUMS)
 def test_a_value_outside_the_enum_is_refused_before_the_handler(tool_name, param):
     tool = OUTCOMES[tool_name]
+    args = {param: "not_a_value_q2273"}
+    if (tool_name, param) == ("keel_find", "question"):
+        # Lane Q (ASQ Q5): free text alone answers the overview; with another input it is still refused here.
+        args["ref"] = "str_a"
     with pytest.raises(KeelError) as exc:
-        tool.handler({param: "not_a_value_q2273"}, ToolContext(is_tty=False))
+        tool.handler(args, ToolContext(is_tty=False))
     expected = OWNED_CODES.get((tool_name, param), ("UsageError", "usage_error"))[1]
     assert exc.value.error_code == expected, (tool_name, param, str(exc.value))
     assert f"`{param}`" in str(exc.value) and "not_a_value_q2273" in str(exc.value)

@@ -929,6 +929,7 @@
       needs: ["strategy_id"],
       invoking: "Running backtest…",
       size: "receipt",
+      dryRun: "receipt",
       present: true,
     },
     keel_backtest_watch: {
@@ -988,6 +989,7 @@
       needs: ["strategy_id"],
       invoking: "Starting the paper run…",
       size: "view",
+      dryRun: "receipt",
     },
     keel_paper_control: {
       kind: "live",

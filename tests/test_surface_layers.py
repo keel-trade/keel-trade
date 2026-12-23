@@ -493,6 +493,8 @@ CONSENT_RE = re.compile(
     re.IGNORECASE,
 )
 RELAY_RE = re.compile(r"\baction_url\b|\blimit_view\b|\bpaths to more\b", re.IGNORECASE)
+#: The G4 families G7 no longer applies to skills (agent-surface-quality R item 3).
+SKILL_LIFTED_FAMILIES = frozenset({"live-money"})
 _FRONT_MATTER_RE = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
 
 
@@ -507,8 +509,20 @@ def skill_violations(name: str, description: str, body: str) -> list[str]:
     dropped before the sentence rules run.
     """
     body = _FRONT_MATTER_RE.sub("", body, count=1)
-    out = [f"{name}: {fam} {m!r}" for fam, m in family_hits(description, scope="strict")]
-    out += [f"{name}: {fam} {m!r}" for fam, m in family_hits(body, scope="body")]
+    # agent-surface-quality spec 01 §4 R item 3 (2026-12-21): the hosted-copy word bans no longer read skills, so the
+    # live-money family left (a recipe names the paper run and the web app's hand-off in its own words). Commerce and
+    # plan names stay: a listed skill reaches ChatGPT, whose rule (O1 §5.1) bars displaying plans or promoting
+    # upgrades there (decisions.md, "Kept").
+    out = [
+        f"{name}: {fam} {m!r}"
+        for fam, m in family_hits(description, scope="strict")
+        if fam not in SKILL_LIFTED_FAMILIES
+    ]
+    out += [
+        f"{name}: {fam} {m!r}"
+        for fam, m in family_hits(body, scope="body")
+        if fam not in SKILL_LIFTED_FAMILIES
+    ]
     for text in (description, body):
         for sentence in sentences(text):
             if SELF_TRIGGER_RE.search(sentence):
@@ -544,7 +558,11 @@ def test_g7_listed_skill_bodies_are_method_only(surface):
 def test_g7_control_arms():
     assert skill_violations("x", "Use after three consecutive keel_* errors.", "")
     assert skill_violations("x", "", "Then `keel_strategy_notes_add(note=...)` the summary.")
-    assert skill_violations("x", "", "MIXED — thesis holds in most windows; run forward small.")
+    # Lifted 2026-12-21 (R item 3): a live-money phrase in a skill passes; commerce and plan names still red.
+    assert not skill_violations("x", "", "MIXED — thesis holds in most windows; run forward small.")
+    assert not skill_violations("x", "Use when a tested strategy should go live.", "")
+    assert skill_violations("x", "", "Trader or Pro include more backtests; see plans.")
+    assert skill_violations("x", "Upgrade for more studies.", "")
     assert skill_violations("x", "", "give the user the `action_url`.")
     assert not skill_violations(
         "x", "", "When the user asks to save it, `keel_strategy_notes_add` stores one note."

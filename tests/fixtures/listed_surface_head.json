@@ -392,7 +392,7 @@
         "additionalProperties": false,
         "properties": {
           "id": {
-            "description": "Strategy id (`str_...`), backtest run id (`btr_...`), running strategy id (`dep_...`), or share id (the token in a `usekeel.io/share/<id>` URL).",
+            "description": "Strategy id (`str_...`), backtest run id (`btr_...`), running strategy id (`dep_...`), study id (`stu_...`), project id (`prj_...`), or share id (the token in a `usekeel.io/share/<id>` URL, or a shared study's 23 characters).",
             "type": "string"
           }
         },
@@ -799,7 +799,7 @@
             "type": "string"
           },
           "backtest_id": {
-            "description": "A completed run's backtest_id.",
+            "description": "A completed run's id: the `run_id` that `keel_backtest_run` returns.",
             "type": "string"
           },
           "compare_to": {
@@ -868,7 +868,7 @@
         "readOnlyHint": false,
         "title": "Run Backtest"
       },
-      "description": "Submit a NEW backtest run of a saved strategy's newest version unless `version` pins one — a finished run's result is `keel_backtest_summarize`, a running one's wait `keel_backtest_watch`. Defaults: the window is the platform's default for the strategy's timeframe, to today UTC (`end_date` exclusive) — and a realistic cost model (starting capital, ~4.5 bps fees + ~4.5 bps slippage); the result names the window, any start move, and the declarations and pipeline that ran. Returns `run_id`; with `wait=true` (the default) also `summary_metrics` and the tearsheet link, or `status_url` on a polling timeout. Uses one backtest from the plan's allowance; see `keel_plan_usage`.",
+      "description": "Submit a NEW backtest run of a saved strategy's newest version unless `version` pins one — a finished run's result is `keel_backtest_summarize`, a running one's wait `keel_backtest_watch`. Defaults: the window is the platform's default for the strategy's timeframe, to today UTC (`end_date` exclusive) — and a realistic cost model (starting capital, ~4.5 bps fees + ~4.5 bps slippage); the result names the window, any start move, and the declarations and pipeline that ran. Returns `run_id`; with `wait=true` (the default) also `summary_metrics` and the tearsheet link, or `status_url` on a polling timeout. Uses one backtest from the plan's allowance (`keel_plan_usage`).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -920,7 +920,7 @@
             "type": "boolean"
           },
           "start_date": {
-            "description": "Inclusive start date, YYYY-MM-DD. Optional; when omitted the run uses the default window for the strategy's timeframe (5min 60 days, 15min 90 days, coarser 5,000 bars, capped at available data). Any window works, including the last day or week: a short window's indicators are computed over enough earlier history automatically, so the strategy can hold positions from the first bar. Windows default by clock (shorter on fine clocks). To compare variants — another clock, parameters or universe — run the first, then pass its start_date/end_date to the others; a finer clock may take longer, and a start before its data is moved and named. Warm-up: indicators need history before they produce signals. Short windows get it automatically, but a strategy with long lookbacks, or a window near the start of our data, can still spend part of the window warming up. In `exposure`, a first position late in the window, or few bars held, may be warm-up (or the strategy choosing to stay flat). `notes` flags a window that was all warm-up.",
+            "description": "Inclusive start date, YYYY-MM-DD. Optional; when omitted the run uses the default window for the strategy's timeframe (5min 60 days, 15min 90 days, coarser 5,000 bars, capped at available data). Any window works, including the last day or week: a short window's indicators are computed over enough earlier history automatically, so the strategy can hold positions from the first bar. Windows default by clock (shorter on fine clocks). Variants (another clock, parameters or universe) compare over one window when each carries the first run's start_date and end_date; a finer clock may take longer, and a start before its data is moved and named. Warm-up: indicators need history before they produce signals. Short windows get it automatically, but a strategy with long lookbacks, or a window near the start of our data, can still spend part of the window warming up. In `exposure`, a first position late in the window, or few bars held, may be warm-up (or the strategy choosing to stay flat). `notes` flags a window that was all warm-up.",
             "format": "date",
             "type": "string"
           },
@@ -4545,7 +4545,7 @@
             "type": "boolean"
           },
           "permission": {
-            "description": "`view` (source hidden) or `fork` (source shown and copyable): the same choice as `include_source`. Give either one, or both if they agree; a disagreeing pair is refused before anything is published. Default: `view`.",
+            "description": "`view` (source hidden) or `fork` (source shown and copyable): the same choice as `include_source`. Either one, or both if the two match; a disagreeing pair is refused before anything is published. Default: `view`.",
             "enum": ["view", "fork"],
             "type": "string"
           },
@@ -6849,7 +6849,7 @@
         "readOnlyHint": true,
         "title": "Search Strategies"
       },
-      "description": "Lists this account's strategies, the entry point for an existing one before `keel_strategy_get`. It matches `query` (name substring) and pages with `limit` and `cursor` (the prior result's `next_cursor`; none on the last page). Each result carries id, name and last-updated time. Library entries are `keel_library_list`; components are `keel_components_search`.",
+      "description": "Lists this account's strategies, the entry point for an existing one before `keel_strategy_get`. It matches `query` (words across its fields) and pages with `limit` and `cursor` (the prior result's `next_cursor`; none on the last page). Each result carries id, name and last-updated time. Library entries are `keel_library_list`; components are `keel_components_search`.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -6865,7 +6865,7 @@
             "type": "integer"
           },
           "query": {
-            "description": "Name substring filter.",
+            "description": "Words to match in the name, description, library entry, components, timeframe or coin rule, or a state (running, on paper, never run, yesterday). Omitted: every strategy.",
             "type": "string"
           }
         },

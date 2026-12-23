@@ -15,7 +15,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from keel.errors import SCREEN_COINS_CODES, KeelError, assert_plan_copy, more_plan_names
+from keel.errors import (
+    SCREEN_COINS_CODES,
+    KeelError,
+    assert_plan_copy,
+    more_plan_names,
+    without_other_plans,
+)
 
 
 #: The input every tool that runs, saves or copies a screen takes (default false: nothing narrows without it).
@@ -133,6 +139,10 @@ def narrowed_fields(response: Any) -> dict[str, Any]:
     projected = {k: served[k] for k in _NARROWED_KEYS if served.get(k) is not None}
     if "higher_plans" in served or "more_plans" in served:
         projected["more_plans"] = more_plan_names(served)
+    for key in ("message", "words"):
+        if isinstance(projected.get(key), str):
+            # ASQ-9 / O-2: no other plan's name in the server's words on ChatGPT and Codex.
+            projected[key] = without_other_plans(projected[key], served)
     line = projected.get("message") or projected.get("words")
     if not isinstance(line, str) or not line.strip():
         return {"plan_narrowed": projected}
@@ -154,6 +164,10 @@ def findings_fields(findings: Any) -> dict[str, Any]:
         if not isinstance(finding, dict) or not isinstance(finding.get("code"), str):
             continue
         entry = {k: finding[k] for k in _FINDING_KEYS if finding.get(k) is not None}
+        for key in ("message", "suggestion"):
+            if isinstance(entry.get(key), str):
+                # ASQ-9 / O-2: no other plan's name in the server's words on ChatGPT and Codex.
+                entry[key] = without_other_plans(entry[key], finding)
         if "higher_plans" in finding or "more_plans" in finding:
             entry["more_plans"] = more_plan_names(finding)
         remedy = _remedy(finding.get("remedy"))

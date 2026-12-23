@@ -34,6 +34,8 @@ from __future__ import annotations
 import logging
 import math
 import re
+import threading
+from contextvars import ContextVar
 from datetime import date, timedelta
 from typing import Any
 
@@ -667,9 +669,9 @@ def _pct_share(share: float) -> str:
 #: (keel-api `resolve_effective_window`). `{pair}` is "" or " (v1:
 #: start_date=… end_date=…)" — compare names the first run's exact pair.
 WINDOW_APPROACH_TEMPLATE = (
-    "Windows default by clock (shorter on fine clocks). To compare variants — another "
-    "clock, parameters or universe — run the first, then pass its start_date/end_date "
-    "to the others{pair}; a finer clock may take longer, and a start before its data "
+    "Windows default by clock (shorter on fine clocks). Variants (another clock, parameters or "
+    "universe) compare over one window when each carries the first run's start_date and "
+    "end_date{pair}; a finer clock may take longer, and a start before its data "
     "is moved and named."
 )
 WINDOW_APPROACH_TEXT = WINDOW_APPROACH_TEMPLATE.format(pair="")
@@ -2387,9 +2389,116 @@ def parallel_map(fn: Any, items: Any) -> list[Any]:
     items = list(items)
     if len(items) <= 1:
         return [fn(item) for item in items]
+    active = _ACTIVE_POOL.get()
+    if active is not None:
+        # Inside a call that holds a :class:`ReadPool` (S2): its reads share that pool, so the call's reads in flight
+        # stay within MAX_PARALLEL_READS together.
+        started = [active.start(fn, item) for item in items]
+        return [future.result() for future in started]
     with ThreadPoolExecutor(max_workers=min(MAX_PARALLEL_READS, len(items))) as pool:
         futures = [pool.submit(contextvars.copy_context().run, fn, item) for item in items]
         return [future.result() for future in futures]
+
+
+#: The :class:`ReadPool` of the call in progress, when it holds one (S2).
+_ACTIVE_POOL: ContextVar[Any] = ContextVar("keel_read_pool", default=None)
+
+
+class ReadPool:
+    """A tool call's keel-api reads started together and taken in the order the call always made them
+    (agent-surface-quality S2; report M: the strategy read, a summary, a compare and a run each made their reads
+    one after another).
+
+    One pool of :data:`MAX_PARALLEL_READS` for the whole call (never a pool inside it, so the in-flight cap above
+    holds), each read in a copy of the caller's context (a hosted request's credentials and level 1 state).
+    :meth:`take` hands back what the read returned or raises what it raised, at the point the sequential code made
+    it, so every answer and every error is unchanged; only the wall clock is. A read nobody takes (the call ended
+    early on an error) is cancelled, or waited out on exit, never left running against the call's client."""
+
+    def __init__(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        self._pool = ThreadPoolExecutor(max_workers=MAX_PARALLEL_READS)
+        self._token: Any = None
+
+    def __enter__(self) -> ReadPool:
+        # The call's :func:`parallel_map` reads run on this pool too.
+        self._token = _ACTIVE_POOL.set(self)
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        if self._token is not None:
+            _ACTIVE_POOL.reset(self._token)
+            self._token = None
+        self._pool.shutdown(wait=True, cancel_futures=True)
+
+    def start(self, fn: Any, *args: Any, **kwargs: Any) -> Any:
+        import contextvars
+
+        context = contextvars.copy_context()
+        # A read on a worker never queues more reads on this pool and waits for them (a worker that waits on a read
+        # queued behind it would wait forever): inside a worker, `parallel_map` keeps its own executor.
+        context.run(_ACTIVE_POOL.set, None)
+        return self._pool.submit(context.run, fn, *args, **kwargs)
+
+    @staticmethod
+    def take(future: Any) -> Any:
+        return future.result()
+
+
+class PrefetchClient:
+    """A client whose named GETs were started early on a :class:`ReadPool` (S2): a later ``get`` of exactly that
+    path and those parameters takes the started read's answer, or raises what it raised; any other request goes
+    to the client, as before. For reads of things that do not change while the call waits (a version's source by
+    its commit id, a version's settings), so the answer is the one the later read would have had. A started read
+    is taken once; asked again, the request is made again."""
+
+    def __init__(self, client: Any, pool: ReadPool) -> None:
+        self._client = client
+        self._pool = pool
+        self._started: dict[str, Any] = {}
+
+    @staticmethod
+    def _key(path: str, params: dict) -> str:
+        import json
+
+        return json.dumps([path, params], sort_keys=True, default=str)
+
+    def prefetch_get(self, path: str, **params: Any) -> None:
+        key = self._key(path, params)
+        if key not in self._started:
+            self._started[key] = self._pool.start(self._client.get, path, **params)
+
+    def prefetch_post(self, path: str, json: Any) -> None:  # noqa: A002 — the client's own keyword
+        """A POST that reads (``/v1/find``, ``/v1/get``), started early the same way."""
+        key = self._key(path, {"json": json, "method": "POST"})
+        if key not in self._started:
+            self._started[key] = self._pool.start(self._client.post, path, json=json)
+
+    def _taken(self, key: str) -> Any:
+        started = self._started.pop(key, None)
+        # A read still waiting for a worker is withdrawn and made by the caller: a worker never waits on a read
+        # queued behind it.
+        if started is not None and started.cancel():
+            return None
+        return started
+
+    def get(self, path: str, **params: Any) -> Any:
+        started = self._taken(self._key(path, params))
+        if started is not None:
+            return started.result()
+        return self._client.get(path, **params)
+
+    def post(self, path: str, json: Any = None, **params: Any) -> Any:  # noqa: A002
+        started = (
+            self._taken(self._key(path, {"json": json, "method": "POST"})) if not params else None
+        )
+        if started is not None:
+            return started.result()
+        return self._client.post(path, json=json, **params)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._client, name)
 
 
 def fetch_curve(client: Any, backtest_id: str) -> dict | None:
@@ -4229,6 +4338,41 @@ def _pair_clause(members: list[str], defined: dict[str, Any]) -> str:
     return "; ".join(f"{m}: {str(defined[m]).strip().rstrip('.')}" for m in members) + "."
 
 
+#: How long one process keeps ``GET /v1/measures``' answer (S2). The list is the same for every account and holds
+#: nothing of any account's (``services/keel-api/src/routers/measures.py``): it changes only when keel-api ships a
+#: new list, so a summary and a positions read stop paying 13 KB of definitions each (report M).
+MEASURES_TTL_S = 300.0
+_MEASURES_CACHE: dict[str, tuple[float, Any]] = {}
+_MEASURES_LOCK = threading.Lock()
+
+
+def _api_url(client: Any) -> str | None:
+    """The keel-api a client talks to (a ``KeelClient``'s config), or None for one that names none."""
+    config = getattr(client, "_config", None)
+    url = getattr(config, "api_url", None)
+    return url if isinstance(url, str) and url else None
+
+
+def measures_list(client: Any) -> Any:
+    """``GET /v1/measures``' answer, kept per keel-api for :data:`MEASURES_TTL_S`. Only a successful object answer
+    is kept; a failure raises as the read did, and a client that names no keel-api is read every time. A copy is
+    handed out, so no caller can change what the next one reads."""
+    import copy
+    import time
+
+    url = _api_url(client)
+    if url is not None:
+        with _MEASURES_LOCK:
+            kept = _MEASURES_CACHE.get(url)
+        if kept is not None and time.monotonic() - kept[0] < MEASURES_TTL_S:
+            return copy.deepcopy(kept[1])
+    answer = client.get("/v1/measures")
+    if url is not None and isinstance(answer, dict):
+        with _MEASURES_LOCK:
+            _MEASURES_CACHE[url] = (time.monotonic(), copy.deepcopy(answer))
+    return answer
+
+
 def measure_lines(client: Any, ids: Any) -> list[str] | None:
     """For each family with two or more of ``ids`` in one answer (two win rates, two Sharpes), one line saying how
     they differ (L2-14), read from the definitions ``GET /v1/measures`` serves; the last line ends with the read that
@@ -4252,7 +4396,7 @@ def measure_lines(client: Any, ids: Any) -> list[str] | None:
     from keel.errors import KeelError
 
     try:
-        answer = client.get("/v1/measures")
+        answer = measures_list(client)
     except KeelError:
         return None
     rows = answer.get("measures") if isinstance(answer, dict) else None

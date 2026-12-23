@@ -42,12 +42,16 @@ def test_strategy_get_names_recent_runs_as_the_answers_at_the_same_length():
         "`recent_runs` lists its newest runs" in reviewed
     )  # non-vacuous: today's wording is served
     assert "the answer's `recent_runs`" in new and "the answer's" not in reviewed
-    assert len(new) == len(reviewed)
+    # Agent-surface-quality (lane K1 under lane R's ruled budget): the new text also says when the tool applies and
+    # what it is not for, so it is no longer held to the reviewed length; it is held to the per-description ceiling.
+    from tests.test_listed_screens import DESCRIPTION_MAX_CHARS
+
+    assert len(reviewed) < len(new) <= DESCRIPTION_MAX_CHARS
     # Every tool and field the reviewed text named, the new text names.
     import re
 
     names = re.compile(r"`([^`]+)`")
-    assert set(names.findall(reviewed)) == set(names.findall(new))
+    assert set(names.findall(reviewed)) <= set(names.findall(new))
 
 
 def test_strategy_get_local_copy_with_level1_on_and_off():

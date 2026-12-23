@@ -81,6 +81,7 @@ KIT_SKILLS_ROOT = REPO_ROOT / "packages" / "keel-trade" / "public-overlay" / "sk
 #: of the service the skill is for. The skill is published while it exists.
 SITE_SKILLS: dict[str, str] = {
     "keel-indicators": "infrastructure/helm/indicator-api/values-prod.yaml",
+    "keel-trading-agent": "infrastructure/helm/keel-api/values-prod.yaml",
 }
 
 INSTALL_BLOCK = {
@@ -229,19 +230,62 @@ def orphan_served_skill_files() -> list[Path]:
     return sorted(p for p in root.glob("*/**/*") if p.is_file() and p not in expected)
 
 
+def level1_every_org() -> bool:
+    """Whether keel-api serves level 1, with the new hosted definitions, to every org: the kit builder's one reader of
+    keel-api's registry defaults (``build_public_kit.level1_every_org``, QD-117)."""
+    return _load_kit_builder().level1_every_org()
+
+
+def prod_screens_every_host() -> bool:
+    """Whether prod's hosted connector serves screens to every host: ``check_surface_routing``'s one reader of the
+    mcp-server prod values (``prod_listed_screens_all_hosts``)."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "check_surface_routing", Path(__file__).resolve().parent / "check_surface_routing.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.prod_listed_screens_all_hosts()
+
+
+def hosted_skill_split() -> tuple[list[str], list[str]]:
+    """``(served, excluded)``: the bundled skills the hosted connector serves EVERY caller, and the rest, in bundled
+    order. The one owner of the hosted skill set for this index's ``hosted`` block and the published skill count
+    (``check_surface_routing.compute_numbers()['skills_hosted']``).
+
+    The listed profile withholds ``keel.mcp.server.listed_excluded_skills(level1=...)`` per caller: the excluded
+    skills, less those a level 1 reader is admitted to (``deploy-and-monitor``'s level 1 text, Q-11033) while level 1
+    is on for every org (:func:`level1_every_org`), and the screen skills unless prod serves screens to every host
+    (:func:`prod_screens_every_host`). Until agent-surface-quality D6 this block subtracted both sets whatever prod
+    served, so the index said seven while prod served nine (usage review report E §1.4)."""
+    sys.path.insert(0, str(SDK_ROOT))
+    from keel.mcp.server import (
+        LISTED_EXCLUDED_SKILLS,
+        LISTED_LEVEL1_ADMITTED_SKILLS,
+        LISTED_SCREEN_SKILLS,
+    )
+    from keel.skills import BUNDLED_SKILLS
+
+    withheld = set(LISTED_EXCLUDED_SKILLS)
+    if level1_every_org():
+        withheld -= set(LISTED_LEVEL1_ADMITTED_SKILLS)
+    if not prod_screens_every_host():
+        withheld |= set(LISTED_SCREEN_SKILLS)
+    served = [name for name in BUNDLED_SKILLS if name not in withheld]
+    excluded = [name for name in BUNDLED_SKILLS if name in withheld]
+    return served, excluded
+
+
 def build_manifest() -> dict:
     """Build the manifest dict from the live skill registry."""
     sys.path.insert(0, str(SDK_ROOT))
-    from keel.mcp.server import LISTED_EXCLUDED_SKILLS, LISTED_SCREEN_SKILLS
     from keel.skills import BUNDLED_SKILLS, list_skills
 
     surface = json.loads(AGENT_SURFACE_PATH.read_text(encoding="utf-8"))
     endpoint = surface["endpoint"]["hosted"]
-    # The hosted endpoint as every caller is served it: the screens flag is
-    # per host and off in prod until the founder flips it (screeners L13).
-    hosted_excluded = LISTED_EXCLUDED_SKILLS | LISTED_SCREEN_SKILLS
-    served = [name for name in BUNDLED_SKILLS if name not in hosted_excluded]
-    excluded = [name for name in BUNDLED_SKILLS if name in hosted_excluded]
+    # The hosted endpoint as every caller is served it (agent-surface-quality D6: level 1 and prod's screens flag).
+    served, excluded = hosted_skill_split()
     skills_map = list_skills()
     kit = set(kit_skills())
     skills = []

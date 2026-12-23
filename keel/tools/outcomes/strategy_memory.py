@@ -166,17 +166,20 @@ def _read_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
 
 #: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
 #: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
-_LISTED_LEVEL1_STRATEGY_NOTES_READ = (  # Q-11050: "saved" and "The result carries" said in fewer words
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
+_LISTED_LEVEL1_STRATEGY_NOTES_READ = (
     "Reads the notes on one of the caller's strategies, kept across sessions (adding one is "
-    "`keel_strategy_notes_add`). It returns `notes`: the most recent `limit` notes (default "
-    "10), newest first, each with its text, author and time — why prior changes were made, baseline "
-    "metrics, known risks."
+    "`keel_strategy_notes_add`). Use this when the person comes back to a strategy and asks why it is built "
+    "the way it is, or before changing it. It returns `notes`: the most recent `limit` notes (default 10), "
+    "newest first, each with its text, author and time."
 )
 
 STRATEGY_MEMORY_READ = register(
     OutcomeTool(
         name="keel_strategy_notes_read",
         listed_level1_description=_LISTED_LEVEL1_STRATEGY_NOTES_READ,
+        # The CLI and the local server, level 1 on: the same text (ASQ-18).
+        level1_description=_LISTED_LEVEL1_STRATEGY_NOTES_READ,
         required_action="strategy.read",
         cli_path=("strategy", "memory-read"),
         toolset="read-only",
@@ -456,8 +459,19 @@ STRATEGY_MEMORY_WRITE = register(
         listed_level1_description=(
             (
                 "A note is a brief, strategy-specific record (a rationale, a baseline, a risk), not a transcript "
-                "of the conversation.",
-                "A note is a brief record (a rationale, a baseline, a risk), not a transcript.",
+                "of the conversation. ",
+                # agentic-finance: "Use this when" names the same three; the room went to keel_indicator_screen.
+                "",
+            ),
+            # Review C M3 (2026-12-21): the hosted text opens with what the tool does, in the third person (an
+            # opening that reads as an order to the model is the form ChatGPT's scanner flagged in September).
+            ("Add a note to a strategy's saved notes,", "Adds a note to a strategy's saved notes,"),
+            # agent-surface-quality (spec 01 §3, lane K1): when a note applies, and the record it is not.
+            (
+                "in later sessions. Each call appends one note;",
+                "in later sessions. Use this when the person asks to note something on one strategy: why a "
+                "change was made, a baseline, a risk. Not for a decision, finding or terms on any strategy, run "
+                "or study (`keel_record`). Each call appends one note;",
             ),
         ),
         listed_description=(
@@ -470,11 +484,15 @@ STRATEGY_MEMORY_WRITE = register(
         ),
         # Level 1 (CLI and local server only; the hosted copy is unchanged, so the hosted budget is untouched).
         level1_description=(
-            "Add a note to a strategy's saved notes, kept with the strategy in the user's "
+            "Adds a note to a strategy's saved notes, kept with the strategy in the user's "
             "Keel account and returned by `keel_strategy_notes_read` in later sessions. "
-            "Each call appends one note; none is edited or removed. A note is a brief, "
-            "strategy-specific record (a rationale, a baseline, a risk), not a transcript "
-            "of the conversation. With `about` (any reference: a version, a run, a study, a book) the note is "
+            # The hosted copy's "Use this when" (ASQ-18: one text per consumer). Its "Not for … (`keel_record`)" is
+            # left out here: a local caller may not be served that tool (Q-9642, tests/test_r3e_q9642_names.py). The
+            # `about` and `role` sentences are local.
+            "Use this when the person asks to note something on one strategy: why a change was made, a baseline, "
+            "a risk. "
+            "Each call appends one note; none is edited or removed. A note is a brief "
+            "record (a rationale, a baseline, a risk), not a transcript. With `about` (any reference: a version, a run, a study, a book) the note is "
             "a record on that thing, at most 500 characters. "
             "`role` defaults to `agent`; `user` marks a human-authored note. Changing the "
             "source is `keel_strategy_compose`."

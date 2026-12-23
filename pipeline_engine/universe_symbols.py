@@ -29,8 +29,8 @@ Two readings since the member rule (hip3-markets S01 §5.9):
 :func:`listed_universe_symbols` is the list the rules above give (what
 compile injects, and what every identity, limit and count reader reads), and
 :func:`effective_universe_symbols` is its MEMBERS, the list minus what the
-member rule removes for an org with builder dexes active. With xyz off for the
-org the two are the same list (S00 §3.1). :func:`apply_member_rule` narrows a
+member rule removes while builder dexes are active (the global switch). With
+xyz off the two are the same list (S00 §3.1). :func:`apply_member_rule` narrows a
 reconstructed pipeline's loaders to the members.
 """
 
@@ -138,10 +138,10 @@ def effective_universe_symbols(
     """The MEMBERS of a Universe: the listed list minus what the member rule
     removes (S01 §5.9), or ``None`` when the declaration has no answer.
 
-    The rule narrows only for an org with builder dexes active
-    (``active_builder_dexes`` is ``db.venue_identity.active_builder_dexes(org)``
-    or keel-api's async twin): with xyz off for the org, or with no argument,
-    the members ARE the listed list, so every reader behaves as HEAD (S00
+    The rule narrows only while builder dexes are active
+    (``active_builder_dexes`` is ``db.venue_identity.active_builder_dexes()``,
+    the global switch, or keel-api's async twin): with xyz off, or with no
+    argument, the members ARE the listed list, so every reader behaves as HEAD (S00
     §3.1, §3.5 E-2). A reader that decides which markets a run loads,
     reconciles or describes as traded reads this; every other reader reads
     :func:`listed_universe_symbols`.
@@ -156,8 +156,8 @@ def effective_universe_symbols(
 
 
 def member_rule_removals(universe: Any, *, active_builder_dexes: Sequence[str]) -> list[str]:
-    """What the member rule removes from the listed list for this org:
-    :func:`universe_class_exclusions` when the org has builder dexes active,
+    """What the member rule removes from the listed list:
+    :func:`universe_class_exclusions` while builder dexes are active,
     ``[]`` otherwise (S00 §3.1: with xyz off nothing narrows). For a reader
     that keeps its own HEAD reading of the list and subtracts these. Never
     raises on a declaration's contents."""
@@ -206,7 +206,7 @@ def universe_trades_nothing_reason(
     """The one "nothing to trade" predicate (S01 §5.9): ``None`` when the
     members are non-empty; today's "Universe not resolved" sentence when the
     listed list is empty or absent; otherwise (a non-empty list whose every
-    member the rule removed, only possible for an org with builder dexes
+    member the rule removed, only possible while builder dexes are
     active) the sentence eval-worker, backtest-worker and eval-shard all
     refuse with. Never raises on a declaration's contents."""
     from pipeline_engine.dsl.spec import RESOLVE_UNIVERSE_AGAIN
@@ -242,7 +242,7 @@ def apply_member_rule(
     names its own markets is left alone. The removed members are recorded on
     the pipeline as the runtime attribute ``class_excluded_`` (never
     serialised; S02 renders one ``SYMBOL_NOT_IN_CLASS`` note per member) and
-    returned in list order. With nothing removed (every org with xyz off,
+    returned in list order. With nothing removed (xyz off,
     every list with no member outside its class) it touches nothing and
     returns ``()``. When every member is removed it raises
     :class:`UniverseHasNoMembers` and writes nothing; the workers refuse
@@ -426,7 +426,7 @@ class TradedMarkets:
     trigger, HM-8's cap and S05's deploy preview."""
 
     #: ``effective_universe_symbols(blob["universe"])``: the listed list minus
-    #: the member rule's removals for the org's active builder dexes.
+    #: the member rule's removals for the active builder dexes.
     members: tuple[str, ...]
     #: Every loader's own ``symbols`` that differ from the listed list,
     #: deduplicated in walk order. A loader whose list IS the listed list

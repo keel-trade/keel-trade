@@ -100,7 +100,13 @@ def test_plan_usage_names_what_other_plans_include_on_the_listed_profile(
         len([p for p in listed if " included on " in p]) >= 5
     )  # non-vacuity: four study types and re-pick
     more = cat.names(_higher("backtest_runs"))
+    # Lane R (ASQ-9): the plans page is named by its one sanctioned line (keel.plans_link) on every host but
+    # ChatGPT and Codex; every other line is plan copy.
+    plans_lines = [line for line in listed if line.startswith("Keel's plans page: ")]
+    assert len(plans_lines) == 1, plans_lines
     for line in listed:
+        if line in plans_lines:
+            continue
         assert_plan_copy(line)  # no price, no "now", "only", "unlock", no link
         assert "http" not in line and "$" not in line
     # every plan named is one the server served for that line's own unit

@@ -43,6 +43,17 @@ LISTED_DESCRIPTION = (
 DESCRIPTION = LISTED_DESCRIPTION + " `source_file` reads the source from a local file."
 REQUIRED_ACTION = "backtest.screener.run"
 
+#: S2 (report M): the loop slept 2 s before its first status read, so a screen done in 1 s was seen at 2 s. The
+#: first seconds read every half second (a run row read is ~24 ms in prod), then every 2 s as before.
+_POLL_FAST_S = 0.5
+_POLL_FAST_WINDOW_S = 10.0
+_POLL_S = 2.0
+
+
+def _poll_delay(elapsed_s: float) -> float:
+    """Seconds before the next status read, ``elapsed_s`` into the wait."""
+    return _POLL_FAST_S if elapsed_s < _POLL_FAST_WINDOW_S else _POLL_S
+
 
 def _handler(args, ctx):
     if sum(bool(args.get(k)) for k in ("strategy_id", "source", "source_file")) != 1:
@@ -109,7 +120,7 @@ def _handler(args, ctx):
             while str(
                 run.get("status", "")
             ).upper() not in TERMINAL and time.monotonic() - started < _poll_budget_s(ctx):
-                time.sleep(2)
+                time.sleep(_poll_delay(time.monotonic() - started))
                 run = client.get(f"/v1/result-runs/{seg(rid)}")
         if str(run.get("status", "")).upper() in TERMINAL:
             envelope = read_envelope(
@@ -194,8 +205,16 @@ PROPERTIES.update(
             "description": 'Screener DSL source with Globals and Universe, e.g. Globals(target_timeframe="1d", bar_offset="12h"). Grammar: keel_help(topic="screener").',
         },
         "source_file": {"type": "string", "description": "Local screener DSL path."},
-        "start_date": {"type": "string", "format": "date", "description": "Inclusive first day."},
-        "end_date": {"type": "string", "format": "date", "description": "Exclusive last day."},
+        "start_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Inclusive first day (YYYY-MM-DD); omitted, 120 days of history plus the outputs' warm-up.",
+        },
+        "end_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Exclusive last day (YYYY-MM-DD); omitted, the last closed bar.",
+        },
         "view": VIEW,
         # Q-10710 (level 1, published only while the caller's service lists `screens`): a one-off run's title.
         "name": {
@@ -205,26 +224,40 @@ PROPERTIES.update(
             "description": "A one-off `source`'s title, not saved.",
             "x-level1": "screens",
         },
-        "wait": {"type": "boolean", "default": True, "description": "Wait up to the poll budget."},
+        "wait": {
+            "type": "boolean",
+            "default": True,
+            "description": (
+                "Wait for the run up to the poll budget (default true); a run still going answers with the "
+                "keel_screener_view call that reads it."
+            ),
+        },
         "narrow_to_plan": NARROW_PARAM,
         "present": present_param_schema("`receipt`"),
     }
 )
-#: Level 1, the hosted connector (QD-85): this tool's reviewed listed copy differs by host, so its new copy
-#: is edits to the copy each host is served (`_base.listed_level1_text`), instructions to the model taken out
-#: and no fact cut; served only to a caller whose block says `hosted_definitions: "new"`.
-_LISTED_LEVEL1_EDITS = (
-    (
-        "Uses one backtest from the plan's allowance; see `keel_plan_usage`.",
-        "Uses one backtest from the plan's allowance (`keel_plan_usage`).",
-    ),
+#: Level 1, the hosted connector (the copy every account is served, QD-115): one text for every host
+#: (agent-surface-quality spec 01 §3, lane K3; ASQ-18). It says the person's question, when the tool applies and
+#: what it is not for, and keeps every name the reviewed copies carry. Each line's source: handoffs/K3.md.
+_LISTED_LEVEL1_SCREENER_RUN = (
+    "Which coins rank highest or lowest right now: runs a screen, a Keel file with `Outputs(...)` in "
+    "place of `Execution(...)`, and returns its outputs ranked across its coins at the last closed bar. "
+    "Top movers, funding extremes, open-interest changes: questions like these are screens. Use this when "
+    "the person asks which coins are highest or lowest on something now. `strategy_id` runs a saved "
+    "screen (`keel_screener_list` has the ids); `source` (with an optional `view`) runs an unsaved one. "
+    "Not for a strategy backtest (`keel_backtest_run`), and not for re-sorting or filtering a run already "
+    "made (`keel_screener_view`, `keel_screener_view_set`). A ranking is data, not a recommendation. Uses "
+    "one backtest from the plan's allowance (`keel_plan_usage`)."
 )
 
 
 TOOL = register(
     OutcomeTool(
         name="keel_screener_run",
-        listed_level1_description=_LISTED_LEVEL1_EDITS,
+        listed_level1_description=_LISTED_LEVEL1_SCREENER_RUN,
+        # The CLI and the local server (level 1 on) read the same text, with the one local-file fact after it.
+        level1_description=_LISTED_LEVEL1_SCREENER_RUN
+        + " `source_file` reads the source from a local file.",
         cli_path=("screener", "run"),
         toolset="backtest",
         description=DESCRIPTION,

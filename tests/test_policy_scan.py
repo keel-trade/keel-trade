@@ -112,15 +112,28 @@ FORBIDDEN_NAME_STEMS = (
 
 # Text rule (titles, descriptions, param descriptions, instructions):
 # word-boundary token families incl. inflections + phrases.
+#
+# ASQ-8 (founder, 2026-12-21; agent-surface-quality decisions.md): the native
+# trading words a strategy is described in, "funding", "trading", "leverage"
+# and "size", are allowed in hosted copy, because that copy states that the
+# connector places no live trades (the boundary sentence below, asserted in
+# the instructions and in keel_account_status). It is still ONE law: the
+# listing scanner's FORBIDDEN_TEXT_RE (scan_listing_copy.py, which also feeds
+# the site and the consent page through shared/copy-law.json) changed with it,
+# and test_surface_routing.test_copy_law_is_one_law_and_bites pins the two.
+# What stays banned is the capability vocabulary: deploy, fund/funds/funded,
+# trade/trades/traded, buy, sell, wallet, amount, "go live", "start trading",
+# and "upgrade" (promotion, ASQ-8: "Upgrade stays banned in hosted copy").
+NATIVE_TRADING_WORDS = ("funding", "trading", "leverage", "leverages", "leveraged")
 FORBIDDEN_TEXT_RE = re.compile(
     r"\b("
     r"deploy(?:s|ed|ing|ment|ments)?"
-    r"|fund(?:s|ed|ing)?"
-    r"|trade[sd]?|trading"
+    r"|fund(?:s|ed)?"
+    r"|funding (?:your |an |a |the )?accounts?"
+    r"|trade[sd]?"
     r"|buy(?:s|ing)?|bought"
     r"|sell(?:s|ing)?|sold"
     r"|wallets?"
-    r"|leverage[sd]?"
     r"|amounts?"
     r"|upgrade[sd]?"
     r"|go live|going live|start trading"
@@ -146,8 +159,12 @@ STATUS_BOUNDARY_CLAUSE = "it cannot place orders, move funds or connect wallets"
 
 # Parameter rule: money-semantics tokens forbidden in parameter NAMES
 # (underscore-split segments) and, word-bounded, in parameter
-# descriptions. "size" is included — pagination params must say
-# "maximum rows", not "page size", so the scan needs no allow-list.
+# descriptions. A NAME is the call's shape: a listed parameter named
+# `leverage` or `size` would read as an order input, which the connector
+# has none of (A1 §4A, O1 §5.2b), so the name rule keeps every token.
+# Parameter COPY follows ASQ-8: "leverage" and "size" describe a strategy
+# ("the strategy's leverage cap", "position size"), so the description rule
+# drops exactly those two (FORBIDDEN_PARAM_DESC_TOKENS).
 FORBIDDEN_PARAM_TOKENS = (
     "amount",
     "wallet",
@@ -160,8 +177,12 @@ FORBIDDEN_PARAM_TOKENS = (
     "quantity",
     "usd",
 )
+#: ASQ-8: the parameter-copy tokens, FORBIDDEN_PARAM_TOKENS less the native words.
+FORBIDDEN_PARAM_DESC_TOKENS = tuple(
+    t for t in FORBIDDEN_PARAM_TOKENS if t not in ("leverage", "size")
+)
 FORBIDDEN_PARAM_DESC_RE = re.compile(
-    r"\b(" + "|".join(FORBIDDEN_PARAM_TOKENS) + r")\b", re.IGNORECASE
+    r"\b(" + "|".join(FORBIDDEN_PARAM_DESC_TOKENS) + r")\b", re.IGNORECASE
 )
 
 # Enum values: outright money tokens only (see module docstring).
@@ -457,7 +478,8 @@ _LIVE_VERBS = (
     "start trading",
     "go live",
     "going live",
-    "trading",
+    # "trading" left this list with ASQ-8 (a native word, allowed); "trade" is the verb that stays banned.
+    "trade",
     "funded",
 )
 _PAPER_PHRASES = ("paper trading", "paper-trading", "paper-deploy", "simulated")
@@ -469,8 +491,10 @@ def test_the_carve_out_admits_only_paper_compounds():
         assert _text_violations("probe", "text", phrase), phrase
     for phrase in _PAPER_PHRASES:
         assert not _text_violations("probe", "text", phrase, paper=True), phrase
-    # Off, no allowance applies: "paper trading" violates (AC-06-7).
-    assert _text_violations("probe", "text", "paper trading")
+    # Off, no allowance applies: "paper deploy" violates (AC-06-7). ("paper trading" no longer does: "trading"
+    # is a native word, ASQ-8.)
+    assert _text_violations("probe", "text", "paper deploy")
+    assert not _text_violations("probe", "text", "paper trading")
 
 
 def test_paper_compound_re_needs_the_paper_prefix():
@@ -1105,9 +1129,14 @@ def test_listed_copy_does_not_sort_the_users_request(listed_surface):
 # …", "names must match", "Omit first-session ownership guidance fields".
 # Listed copy states what a tool does and returns; method lives in the
 # strategy-creation skill.
+#
+# ASQ-7 (2026-12-21) took "Use `" out: it banned naming a sibling tool ("Use `keel_strategy_search` to discover"),
+# which both directories ask for ("when to use it", "Distinguish it from similar tools", OpenAI's "start with 'Use
+# this when…' and call out disallowed cases"). A description now says "Use this when … Not for … (`keel_x`)."
+# (agent-surface-quality spec 01 §3); test_asq_rules.py proves that shape passes every listed rule.
 STEERING_RE = re.compile(
     r"\bshould\b|\bmust\b|\bthe agent (?:can|should|will|needs)\b|\bmethod is\b"
-    r"|\bUse `|\bcannot fail\b"
+    r"|\bcannot fail\b"
     r"|\bguidance\b",
     re.IGNORECASE,
 )
@@ -1117,13 +1146,11 @@ def test_listed_copy_describes_rather_than_steers(listed_surface):
     """# SEED (run 2026-09-25): in `backtest_run.py` set the `strategy_id`
     description back to "Strategy to backtest. Use `keel_strategy_search` to
     discover." — this reds naming keel_backtest_run while the control arms
-    stay green. Revert by reversing that edit."""
+    stay green. Revert by reversing that edit. (Since ASQ-7, 2026-12-21, that
+    sentence passes: naming a sibling is allowed. A seed today appends " The
+    agent should compare runs." to the same description.)"""
     # Control arms: each retired phrasing matches; its factual rewrite does not.
     for retired, rewrite in (
-        (
-            "Strategy to backtest. Use `keel_strategy_search` to discover.",
-            "The strategy to backtest: a `str_...` id, as `keel_strategy_search` returns.",
-        ),
         (
             "Variants meant to be compared should share one window",
             "runs share one window when each carries the same end_date",
@@ -1904,8 +1931,16 @@ def test_floor_refusal_is_a_plan_limit_handoff_with_structured_facts(
     assert body["message"].startswith(f"Paper and live on {own} run {floor_words(floor)}"), body
     # The agent-facing message names the DSL field, as the talking points do;
     # only the card's `limit_view` keeps plain words (Q-7601 fix round).
-    assert f"A version with `target_timeframe` {floor} runs on paper and live here." in body["message"], body
-    assert body["message"] == " ".join(body["talking_points"]), body
+    assert (
+        f"A version with `target_timeframe` {floor} runs on paper and live here." in body["message"]
+    ), body
+    # ASQ-9: the plans link line rides the talking points last on a plans-shown caller (these fixtures bind none);
+    # the message is the rest.
+    from keel.plans_link import PLANS_URL_RE
+
+    spoken = [p for p in body["talking_points"] if not PLANS_URL_RE.search(p)]
+    assert len(spoken) == len(body["talking_points"]) - 1, body["talking_points"]
+    assert body["message"] == " ".join(spoken), body
     # Q-10631: a clock floor has no reset; what runs instead is the card's note.
     assert body["limit_view"]["note"] == (
         f"A {floor} version runs here. It trades a different clock, so it has its own backtest."

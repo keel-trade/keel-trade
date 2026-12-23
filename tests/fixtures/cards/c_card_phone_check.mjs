@@ -399,6 +399,50 @@ const PROBE = (pageBg) => {
   return out;
 };
 
+/* Q-11198: wait for the card to finish drawing, not a fixed pause. The card's own timers are a 0 ms re-fit and a
+ * 50 ms size-report fallback (host-adapter.js), so "settled" is: fonts loaded, then the frame's layout (scroll size,
+ * element count, text length) and every host iframe's height read the same on two consecutive samples, each taken
+ * two animation frames apart, at least 60 ms after the wait began. Bounded at `cap` ms: a card still moving then is
+ * measured as it stands, as the fixed pause measured it. */
+async function settle(page, frame, cap = 2000) {
+  const t0 = Date.now();
+  await frame.evaluate(() =>
+    document.fonts ? document.fonts.ready.then(() => 1) : 1,
+  );
+  let last = null;
+  while (Date.now() - t0 < cap) {
+    const inner = await frame.evaluate(
+      () =>
+        new Promise((r) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              const d = document.documentElement;
+              r(
+                [
+                  d.scrollWidth,
+                  d.scrollHeight,
+                  document.getElementsByTagName("*").length,
+                  document.body ? document.body.textContent.length : 0,
+                ].join(","),
+              );
+            }),
+          ),
+        ),
+    );
+    const outer =
+      frame === page.mainFrame()
+        ? ""
+        : await page.evaluate(() =>
+            Array.from(document.querySelectorAll("iframe"))
+              .map((f) => f.style.height)
+              .join(","),
+          );
+    const sig = inner + "|" + outer;
+    if (sig === last && Date.now() - t0 >= 60) return;
+    last = sig;
+  }
+}
+
 const { chromium } = require("playwright");
 const browser = await chromium.launch();
 const out = {};
@@ -441,11 +485,11 @@ try {
         timeout: 5000,
       },
     );
-    await page.waitForTimeout(200);
+    await settle(page, frame);
     // `click`, optional: a selector the person taps first (a chart, a disclosure), so what it opens is measured too.
     if (c.click) {
       await frame.click(c.click);
-      await page.waitForTimeout(200);
+      await settle(page, frame);
     }
     const probe = await frame.evaluate(PROBE, PAGE_BG[host][theme]);
     if (c.shot) {

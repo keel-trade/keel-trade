@@ -12,7 +12,6 @@ registry import raise, so every test here that bootstraps it reds.
 from __future__ import annotations
 
 import pytest
-
 from keel.tools.outcomes import OUTCOMES, _bootstrap
 from keel.tools.outcomes._base import RATE_TIERS, OutcomeResult, OutcomeTool
 
@@ -63,6 +62,7 @@ EXPECTED_WRITE_TIERS: dict[str, str] = {
 EXEMPT_WRITE_TOOLS: frozenset[str] = frozenset(
     {
         # local_only: the user's own machine
+        "keel_accounts_connect",
         "keel_auth_login",
         "keel_auth_logout",
         "keel_strategy_checkout",
@@ -70,6 +70,7 @@ EXEMPT_WRITE_TOOLS: frozenset[str] = frozenset(
         "keel_strategy_pull",
         "keel_strategy_push",
         # cli_only: no MCP registration on any profile
+        "keel_paper_renew",
         "keel_screener_copy",
         "keel_screener_save",
         "keel_screener_describe",

@@ -38,12 +38,16 @@ def _portfolio(real_rows, paper_rows, state):
     }
     client = Recorder({})
     # The answer follows the class the request asked for (the Recorder logs the call before it answers).
-    client.routes[("GET", "/v1/deployments/portfolio/summary")] = lambda: answers[
+    summary = "/v1/deployments/portfolio/summary"
+    client.routes[("GET", summary)] = lambda: answers[
         client.calls[-1][4].get("capital_class", "real")
     ]
+    # Agent-surface-quality (lane K3): with level 1 on, an account with nothing running also gets its newest
+    # strategy read (one list read, `_monitor_next.first_step_call`); it decides nothing about the link.
+    client.routes[("GET", "/v1/strategies")] = {"data": [], "pagination": {}}
     env = _run("keel_live_monitor", {}, client, state)
     # Non-vacuity: both classes were read, so the link below is decided from both lists.
-    classes = sorted(c[4].get("capital_class", "real") for c in client.calls)
+    classes = sorted(c[4].get("capital_class", "real") for c in client.calls if c[1] == summary)
     assert classes == ["practice", "real"], client.calls
     return env
 

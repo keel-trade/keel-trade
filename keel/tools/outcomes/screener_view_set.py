@@ -35,8 +35,19 @@ DESCRIPTION = (
     "shows the screen with the new view."
 )
 PROPERTIES = {
-    "strategy_id": SID,
-    "view": {"type": "string", "description": "The complete view source."},
+    # Agent-surface-quality (spec 01 §3, lane K3): where the id, the source and the revision come from (the tool's
+    # four hosted calls in production all errored, report J).
+    "strategy_id": {
+        **SID,
+        "description": "The saved screen's id (str_…), from keel_screener_list.",
+    },
+    "view": {
+        "type": "string",
+        "description": (
+            "The complete view source: the one keel_screener_view(include_view_source=true) returned, with "
+            "the change."
+        ),
+    },
     "revert_to": {
         "type": "integer",
         "minimum": 1,
@@ -49,7 +60,10 @@ PROPERTIES = {
     },
     "expected_revision": {
         **NONNEGATIVE_INT,
-        "description": "The revision the view was read at; a newer one refuses the save.",
+        "description": (
+            "The revision the view was read at (`view_source.revision` from "
+            "keel_screener_view(include_view_source=true)); a newer one refuses the save."
+        ),
     },
     "dry_run": DRY,
 }
@@ -223,17 +237,16 @@ def _saved_result(args, saved, ctx):
     return result
 
 
-#: Level 1, the hosted connector (QD-85): this tool's reviewed listed copy differs by host, so its new copy
-#: is edits to the copy each host is served (`_base.listed_level1_text`), instructions to the model taken out
-#: and no fact cut; served only to a caller whose block says `hosted_definitions: "new"`.
-_LISTED_LEVEL1_EDITS = (
-    (
-        (
-            "Start from `keel_screener_view(include_view_source=true)` and change only the asked-for "
-            "lines. "
-        ),
-        "The current source is `keel_screener_view(include_view_source=true)`. ",
-    ),
+#: Level 1, the hosted connector (the copy every account is served, QD-115): one text for every host
+#: (agent-surface-quality spec 01 §3, lane K3; ASQ-18). It says the person's question, when the tool applies and
+#: what it is not for, and keeps every name the reviewed copies carry. Each line's source: handoffs/K3.md.
+_LISTED_LEVEL1_SCREENER_VIEW_SET = (
+    "Changes how a saved screen shows its outputs (a filter, sort, title, column labels or top-N) and "
+    "saves the whole view as a new revision; the screen is not run again and no new version is made. Use "
+    "this when the person asks to filter, sort, label or retitle a screen. Not for what the screen "
+    "computes: a new output is a new version through `keel_strategy_compose`. The current view source and "
+    "its revision are `keel_screener_view(include_view_source=true)`; `expected_revision` is that "
+    "revision. `revert_to` restores an earlier revision and `dry_run=true` checks without saving."
 )
 
 
@@ -247,5 +260,6 @@ TOOL = register_command(
     _handler,
     title="Edit Screen View",
     rate_tier="mutation",
-    listed_level1_description=_LISTED_LEVEL1_EDITS,
+    listed_level1_description=_LISTED_LEVEL1_SCREENER_VIEW_SET,
+    level1_description=_LISTED_LEVEL1_SCREENER_VIEW_SET,
 )

@@ -135,4 +135,7 @@ def test_a_section_read_records_the_section() -> None:
 
     with patch.object(help_tool, "record_outcome") as record, research_served_context(True):
         help_tool._handler({"topic": "Research#Study_Types"}, ToolContext())
-    record.assert_called_once_with(doc_ref="research#study-types")
+    # agent-surface-quality M3: the document and its section apart, each Keel's own name (never the typed
+    # "Research#Study_Types"). Until then the one name `research#study-types` was handed over and the outcome's
+    # shape gate dropped it, so a section read recorded nothing.
+    record.assert_called_once_with(doc_ref="research", doc_section="study-types")

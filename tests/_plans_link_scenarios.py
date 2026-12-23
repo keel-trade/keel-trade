@@ -175,7 +175,12 @@ _BALANCES = {
 SCENARIOS: tuple[str, ...] = (*WALLS, *NEARS, "plan_usage", "account_status")
 GOLDEN_PATH = pathlib.Path(__file__).parent / "fixtures" / "plans_link_neutral_golden.json"
 #: What Keel's plans link writes (``keel.plans_link``): none of it may be in the neutral golden.
-_LINK_MARKS = ("utm_campaign=plans_link", "Keel's plans", "usekeel.io/pricing")
+_LINK_MARKS = (
+    "utm_campaign=plans_link",
+    "Keel's plans",
+    "usekeel.io/pricing",
+    "settings?tab=billing",
+)
 
 
 def _wall(name: str, mp: pytest.MonkeyPatch) -> tuple[str, str]:
@@ -267,10 +272,16 @@ def wire(result: Any) -> Any:
 
 
 def render(
-    name: str, client: str | None = None, *, record: Callable[..., None] | None = None
+    name: str,
+    client: str | None = None,
+    *,
+    record: Callable[..., None] | None = None,
+    line: bool = True,
 ) -> tuple[str, Any]:
     """``(envelope_json, result)`` for scenario ``name`` with ``client`` bound as the session's client. ``record``
-    replaces ``keel.hosting.record_outcome`` for the call (the hosted outcome slot), when given."""
+    replaces ``keel.hosting.record_outcome`` for the call (the hosted outcome slot), when given. ``line=False``
+    renders the answer before the plans link was added (the builders of step 1 and step 2 answer ``None``): the
+    golden's content, and what a plans-shown answer is with its one line taken off."""
     from keel.tools.outcomes import _mcp_adapter as adapter
 
     mp = pytest.MonkeyPatch()
@@ -282,6 +293,10 @@ def render(
         mp.setattr("keel.tools.outcomes._handoff._is_anon_session", lambda: False)
         if record is not None:
             mp.setattr("keel.hosting.record_outcome", record)
+        if not line:
+            mp.setattr("keel.plans_link.instruction_for", lambda envelope: None)
+            mp.setattr("keel.plans_link.plan_read_line", lambda tool_name: None)
+            mp.setattr("keel.tools.outcomes.plan_status.plan_read_line", lambda tool_name: None)
         with _bound(client):
             if name in WALLS:
                 tool, envelope_json = _wall(name, mp)
@@ -300,20 +315,25 @@ def render(
 
 
 def golden() -> dict[str, Any]:
-    """Every scenario's wire result with no client bound: the neutral golden's content."""
-    return {name: wire(render(name, None)[1]) for name in SCENARIOS}
+    """Every scenario's wire result with no client bound and no plans link line (``line=False``): the golden's content.
+
+    Since ASQ-9 (2026-12-21) the plans link is shown to every client but ChatGPT and Codex, the unbound local server
+    included, so "neutral" is no longer what any client reads: it is the answer a plans-shown client reads with its one
+    line taken off, which the Claude arms compare against. ChatGPT reads less (no other plan's name either), and
+    ``test_no_plans_url_off_claude`` reads that property without the golden."""
+    return {name: wire(render(name, None, line=False)[1]) for name in SCENARIOS}
 
 
 def write_golden() -> pathlib.Path:
     """The ONE writer of ``fixtures/plans_link_neutral_golden.json`` (Q-9832): :func:`golden` as JSON (sorted keys,
     two-space indent; run ``prettier-pinned.sh --write`` on it after, as the commit hook would). Raises, writing
-    nothing, when the unbound render carries any part of Keel's plans link: that is the defect the golden exists to
-    catch, never a new "today"."""
+    nothing, when the render carries any part of Keel's plans link: the golden is the answer before the line, never
+    one with it."""
     text = json.dumps(golden(), indent=2, sort_keys=True) + "\n"
     leaked = [mark for mark in _LINK_MARKS if mark in text]
     if leaked:
         raise RuntimeError(
-            f"the unbound render carries Keel's plans link ({leaked}); the neutral golden is not rewritten"
+            f"the line-off render carries Keel's plans link ({leaked}); the golden is not rewritten"
         )
     GOLDEN_PATH.write_text(text, encoding="utf-8")
     return GOLDEN_PATH

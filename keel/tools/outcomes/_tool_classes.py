@@ -118,6 +118,7 @@ _CANONICAL_CLASSES: dict[str, ToolClass] = {
     "keel_library_list": "discovery",
     "keel_library_get": "discovery",
     "keel_strategy_search": "discovery",
+    "keel_indicator_screen": "discovery",  # agentic-finance: one indicator across markets (level 1; hosted)
     "keel_markets": "discovery",  # lane D7: the markets, and a rule's coins as of a day (level 1)
     # build: create or change a strategy
     "keel_strategy_compose": "build",
@@ -136,6 +137,7 @@ _CANONICAL_CLASSES: dict[str, ToolClass] = {
     "keel_backtest_run": "run",
     "keel_paper_deploy": "run",
     "keel_paper_control": "run",
+    "keel_paper_renew": "run",  # agentic-finance: `keel paper renew` (CLI only; it buys a month)
     "keel_backtest_cancel": "run",  # lane D4: the run's lifecycle, as keel_research_cancel (level 1)
     # inspect: read results or saved work
     "keel_backtest_summarize": "inspect",
@@ -153,6 +155,7 @@ _CANONICAL_CLASSES: dict[str, ToolClass] = {
     "keel_strategy_workspaces": "inspect",
     "keel_app_link": "inspect",
     "keel_series": "inspect",  # lane D4: a run's daily series (level 1)
+    "keel_work_list": "inspect",  # agentic-finance: `keel work` (CLI only; an agent asks keel_find)
     "keel_find": "inspect",  # lane D7: one question about the account's things (level 1; hosted)
     "keel_get": "inspect",  # lane D7: things by reference (level 1)
     # share
@@ -168,6 +171,7 @@ _CANONICAL_CLASSES: dict[str, ToolClass] = {
     "keel_live_receipt": "live",
     "keel_deployments_list": "live",
     "keel_accounts_safety": "live",
+    "keel_accounts_connect": "live",  # agentic-finance: local only, it signs with the caller's own wallet
 }
 
 #: Class per tool name: every canonical name, plus every deprecated spelling

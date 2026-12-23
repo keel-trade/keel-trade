@@ -319,9 +319,9 @@ def test_a_material_difference_is_a_warning_naming_which_runs_cover_what() -> No
     assert env["comparability_warnings"] == [
         "Windows differ by 5 months at the start — v1 and v2 start Jul 27, 2024; "
         "v3 and v4 start Jan 3, 2025. 79.7% overlap: return, drawdown and fee totals cover "
-        "different periods. Windows default by clock (shorter on fine clocks). To compare "
-        "variants — another clock, parameters or universe — run the first, then pass its "
-        "start_date/end_date to the others (v1: start_date=2024-07-27 end_date=2026-09-22); "
+        "different periods. Windows default by clock (shorter on fine clocks). Variants (another "
+        "clock, parameters or universe) compare over one window when each carries the first run's "
+        "start_date and end_date (v1: start_date=2024-07-27 end_date=2026-09-22); "
         "a finer clock may take longer, and a start before its data is moved and named."
     ]
     assert env["view"]["overlap"]["severity"] == "warning"
@@ -367,7 +367,7 @@ def test_no_comparability_sentence_carries_a_raw_value() -> None:
 # so a three-run compare was 764 px tall against the 680 px phone budget.
 
 #: Words a card line never carries: the run tool's parameter names and the approach's instruction.
-AGENT_WORDS = re.compile(r"start_date|end_date|run the first|pass its|To compare variants")
+AGENT_WORDS = re.compile(r"start_date|end_date|the first run's|compare over one window|Variants \(")
 
 
 def test_the_card_says_which_runs_cover_what_and_the_agent_keeps_the_approach() -> None:
@@ -379,7 +379,9 @@ def test_the_card_says_which_runs_cover_what_and_the_agent_keeps_the_approach() 
     env = material_set()
     (agent,) = env["comparability_warnings"]
     # Non-vacuity (no seed of the card line moves these): the agent's sentence carries the approach and the pair.
-    assert INPUT_PAIR.search(agent) and "pass its start_date/end_date" in agent, agent
+    assert (
+        INPUT_PAIR.search(agent) and "carries the first run's start_date and end_date" in agent
+    ), agent
     assert agent in env["view"]["markdown"], env["view"]["markdown"]
     assert env["view"]["warnings"] == [
         "Windows differ — v1 and v2 start Jul 27, 2024; v3 and v4 start Jan 3, 2025."
@@ -396,7 +398,10 @@ def test_control_a_note_the_person_may_read_is_the_same_line_on_both() -> None:
 
 def test_windows_that_do_not_overlap_are_said_without_the_approach_on_the_card() -> None:
     got = compare_windows(
-        [{"start": "2024-01-01", "end": "2024-06-01"}, {"start": "2025-01-01", "end": "2025-06-01"}],
+        [
+            {"start": "2024-01-01", "end": "2024-06-01"},
+            {"start": "2025-01-01", "end": "2025-06-01"},
+        ],
         ["v1", "v2"],
     )
     assert got is not None and got["sentence"].startswith("Windows do not overlap")

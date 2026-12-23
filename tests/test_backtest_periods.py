@@ -279,7 +279,11 @@ class TestCompare:
         env, calls = self._envelope(
             {"periods": "monthly"}, {"bt_1": MONTHLY, "bt_2": _block_without(second, "2026-07")}
         )
-        asked = [(path, kw) for path, kw in calls if path.endswith("/periods")]
+        # A compare starts its reads together (lane S2), so the order they are recorded in is the threads'; the
+        # table's own alignment is asserted below.
+        asked = sorted(
+            ((path, kw) for path, kw in calls if path.endswith("/periods")), key=lambda c: c[0]
+        )
         assert asked == [
             ("/v1/backtests/bt_1/periods", {"periods": "monthly"}),
             ("/v1/backtests/bt_2/periods", {"periods": "monthly"}),

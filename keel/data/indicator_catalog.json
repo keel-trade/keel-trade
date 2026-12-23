@@ -1,0 +1,1482 @@
+{
+  "timeframes": [
+    "15m",
+    "30m",
+    "1h",
+    "2h",
+    "3h",
+    "4h",
+    "6h",
+    "8h",
+    "12h",
+    "1d"
+  ],
+  "max_coins": 200,
+  "indicators": [
+    {
+      "slug": "ad",
+      "name": "AD",
+      "title": "AD",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "volume_level",
+      "cross_section_by_arg": {},
+      "args": []
+    },
+    {
+      "slug": "adosc",
+      "name": "ADOSC",
+      "title": "ADOSC",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "volume_level",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "fast_period",
+          "type": "int",
+          "default": 3,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "slow_period",
+          "type": "int",
+          "default": 10,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "adx",
+      "name": "ADX",
+      "title": "ADX (average directional index)",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "adxr",
+      "name": "ADXR",
+      "title": "ADXR (average directional movement index rating)",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "atr",
+      "name": "ATR",
+      "title": "ATR",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "price_level",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "aroon",
+      "name": "Aroon",
+      "title": "Aroon",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "bollinger-bands",
+      "name": "BollingerBands",
+      "title": "Bollinger Bands",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 20,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "num_std",
+          "type": "float",
+          "default": 2.0,
+          "min": 0.5,
+          "max": 5.0
+        }
+      ]
+    },
+    {
+      "slug": "break-of-structure",
+      "name": "BreakOfStructure",
+      "title": "Break Of Structure",
+      "unit": null,
+      "null_when": "no structure is present at that bar",
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "detector",
+          "type": "enum",
+          "default": "fractal",
+          "options": [
+            "fractal",
+            "leg_flip"
+          ]
+        },
+        {
+          "name": "width",
+          "type": "int",
+          "default": 5,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "trigger",
+          "type": "enum",
+          "default": "close",
+          "options": [
+            "close",
+            "wick"
+          ]
+        },
+        {
+          "name": "expiry_bars",
+          "type": "int",
+          "default": 200,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "breaker-block",
+      "name": "BreakerBlock",
+      "title": "Breaker Block",
+      "unit": null,
+      "null_when": "no structure is present at that bar",
+      "cross_section": "comparable",
+      "cross_section_by_arg": {
+        "output": {
+          "edge": "price_level"
+        }
+      },
+      "args": [
+        {
+          "name": "mode",
+          "type": "enum",
+          "default": "breaker",
+          "options": [
+            "breaker",
+            "mitigation"
+          ]
+        },
+        {
+          "name": "direction",
+          "type": "enum",
+          "default": "both",
+          "options": [
+            "bullish",
+            "bearish",
+            "both"
+          ]
+        },
+        {
+          "name": "candle_select",
+          "type": "enum",
+          "default": "extreme_in_leg",
+          "options": [
+            "last_opposite",
+            "extreme_in_leg"
+          ]
+        },
+        {
+          "name": "zone",
+          "type": "enum",
+          "default": "full_range",
+          "options": [
+            "body",
+            "full_range"
+          ]
+        },
+        {
+          "name": "mitigation",
+          "type": "enum",
+          "default": "touch",
+          "options": [
+            "touch",
+            "midpoint",
+            "close_through"
+          ]
+        },
+        {
+          "name": "max_range_atr",
+          "type": "float",
+          "default": 0.0,
+          "min": 0.0,
+          "max": 20.0
+        },
+        {
+          "name": "expiry_bars",
+          "type": "int",
+          "default": 200,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "output",
+          "type": "enum",
+          "default": "distance",
+          "options": [
+            "distance",
+            "edge",
+            "position"
+          ]
+        },
+        {
+          "name": "detector",
+          "type": "enum",
+          "default": "fractal",
+          "options": [
+            "fractal",
+            "leg_flip"
+          ]
+        },
+        {
+          "name": "width",
+          "type": "int",
+          "default": 5,
+          "min": 2,
+          "max": 100
+        },
+        {
+          "name": "atr_period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "cci",
+      "name": "CCI",
+      "title": "CCI (commodity channel index)",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "cmo",
+      "name": "CMO",
+      "title": "CMO (chande momentum oscillator)",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "change-of-character",
+      "name": "ChangeOfCharacter",
+      "title": "Change Of Character",
+      "unit": null,
+      "null_when": "no structure is present at that bar",
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "which_pivot",
+          "type": "enum",
+          "default": "last_swing",
+          "options": [
+            "last_swing",
+            "bos_origin"
+          ]
+        },
+        {
+          "name": "detector",
+          "type": "enum",
+          "default": "fractal",
+          "options": [
+            "fractal",
+            "leg_flip"
+          ]
+        },
+        {
+          "name": "width",
+          "type": "int",
+          "default": 5,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "trigger",
+          "type": "enum",
+          "default": "close",
+          "options": [
+            "close",
+            "wick"
+          ]
+        },
+        {
+          "name": "expiry_bars",
+          "type": "int",
+          "default": 200,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "dema",
+      "name": "DEMA",
+      "title": "DEMA (double exponential moving average)",
+      "unit": "price",
+      "null_when": null,
+      "cross_section": "price_level",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 30,
+          "min": 5,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "displacement",
+      "name": "Displacement",
+      "title": "Displacement",
+      "unit": null,
+      "null_when": "no structure is present at that bar",
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "body_atr_mult",
+          "type": "float",
+          "default": 1.5,
+          "min": 0.25,
+          "max": 10.0
+        },
+        {
+          "name": "require_fvg",
+          "type": "bool",
+          "default": false
+        },
+        {
+          "name": "atr_period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "donchian-channel",
+      "name": "DonchianChannel",
+      "title": "Donchian Channel",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 20,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "ewma",
+      "name": "EWMA",
+      "title": "EWMA",
+      "unit": "price",
+      "null_when": null,
+      "cross_section": "price_level",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "window",
+          "type": "int",
+          "default": 32,
+          "min": 5,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "fair-value-gap",
+      "name": "FairValueGap",
+      "title": "Fair Value Gap",
+      "unit": null,
+      "null_when": "no structure is present at that bar",
+      "cross_section": "comparable",
+      "cross_section_by_arg": {
+        "output": {
+          "edge": "price_level"
+        }
+      },
+      "args": [
+        {
+          "name": "direction",
+          "type": "enum",
+          "default": "both",
+          "options": [
+            "bullish",
+            "bearish",
+            "both"
+          ]
+        },
+        {
+          "name": "min_size_atr",
+          "type": "float",
+          "default": 0.0,
+          "min": 0.0,
+          "max": 3.0
+        },
+        {
+          "name": "middle_candle",
+          "type": "enum",
+          "default": "none",
+          "options": [
+            "none",
+            "direction",
+            "close_beyond"
+          ]
+        },
+        {
+          "name": "fill",
+          "type": "enum",
+          "default": "touch",
+          "options": [
+            "touch",
+            "midpoint",
+            "full"
+          ]
+        },
+        {
+          "name": "expiry_bars",
+          "type": "int",
+          "default": 200,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "require_displacement",
+          "type": "bool",
+          "default": false
+        },
+        {
+          "name": "output",
+          "type": "enum",
+          "default": "distance",
+          "options": [
+            "distance",
+            "edge",
+            "position"
+          ]
+        },
+        {
+          "name": "atr_period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "garman-klass-volatility",
+      "name": "GarmanKlassVolatility",
+      "title": "Garman Klass Volatility",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "window",
+          "type": "int",
+          "default": 20,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "annualization_factor",
+          "type": "float",
+          "default": 365.25,
+          "min": 1.0,
+          "max": 40000.0
+        }
+      ]
+    },
+    {
+      "slug": "historical-volatility",
+      "name": "HistoricalVolatility",
+      "title": "Historical Volatility",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "window",
+          "type": "int",
+          "default": 20,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "annualization_factor",
+          "type": "float",
+          "default": 365.25,
+          "min": 1.0,
+          "max": 40000.0
+        }
+      ]
+    },
+    {
+      "slug": "ichimoku-cloud",
+      "name": "IchimokuCloud",
+      "title": "Ichimoku Cloud",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "tenkan_period",
+          "type": "int",
+          "default": 9,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "kijun_period",
+          "type": "int",
+          "default": 26,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "senkou_b_period",
+          "type": "int",
+          "default": 52,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "keltner-channel",
+      "name": "KeltnerChannel",
+      "title": "Keltner Channel",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 20,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "multiplier",
+          "type": "float",
+          "default": 2.0,
+          "min": 0.5,
+          "max": 10.0
+        }
+      ]
+    },
+    {
+      "slug": "linear-regression-r2",
+      "name": "LinearRegressionR2",
+      "title": "Linear Regression R2",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "window",
+          "type": "int",
+          "default": 20,
+          "min": 3,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "liquidity-sweep",
+      "name": "LiquiditySweep",
+      "title": "Liquidity Sweep",
+      "unit": null,
+      "null_when": "no structure is present at that bar",
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "target",
+          "type": "enum",
+          "default": "swing",
+          "options": [
+            "swing",
+            "equal_cluster",
+            "period_extreme"
+          ]
+        },
+        {
+          "name": "reclaim_bars",
+          "type": "int",
+          "default": 3,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "min_penetration_atr",
+          "type": "float",
+          "default": 0.0,
+          "min": 0.0,
+          "max": 10.0
+        },
+        {
+          "name": "detector",
+          "type": "enum",
+          "default": "fractal",
+          "options": [
+            "fractal",
+            "leg_flip"
+          ]
+        },
+        {
+          "name": "width",
+          "type": "int",
+          "default": 5,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "cluster_tolerance_atr",
+          "type": "float",
+          "default": 0.25,
+          "min": 0.0,
+          "max": 5.0
+        },
+        {
+          "name": "period",
+          "type": "enum",
+          "default": "day",
+          "options": [
+            "day",
+            "week"
+          ]
+        },
+        {
+          "name": "expiry_bars",
+          "type": "int",
+          "default": 200,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "atr_period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "macd",
+      "name": "MACD",
+      "title": "MACD",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "price_level",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "fast_period",
+          "type": "int",
+          "default": 12,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "slow_period",
+          "type": "int",
+          "default": 26,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "signal_period",
+          "type": "int",
+          "default": 9,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "mfi",
+      "name": "MFI",
+      "title": "MFI",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "mom",
+      "name": "MOM",
+      "title": "MOM",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "price_level",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 10,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "mean-reversion-distance",
+      "name": "MeanReversionDistance",
+      "title": "Mean Reversion Distance",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "sma_period",
+          "type": "int",
+          "default": 20,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "atr_period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "natr",
+      "name": "NATR",
+      "title": "NATR",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "obv",
+      "name": "OBV",
+      "title": "OBV",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "volume_level",
+      "cross_section_by_arg": {},
+      "args": []
+    },
+    {
+      "slug": "order-block",
+      "name": "OrderBlock",
+      "title": "Order Block",
+      "unit": null,
+      "null_when": "no structure is present at that bar",
+      "cross_section": "comparable",
+      "cross_section_by_arg": {
+        "output": {
+          "edge": "price_level"
+        }
+      },
+      "args": [
+        {
+          "name": "direction",
+          "type": "enum",
+          "default": "both",
+          "options": [
+            "bullish",
+            "bearish",
+            "both"
+          ]
+        },
+        {
+          "name": "candle_select",
+          "type": "enum",
+          "default": "extreme_in_leg",
+          "options": [
+            "last_opposite",
+            "extreme_in_leg"
+          ]
+        },
+        {
+          "name": "confirm",
+          "type": "enum",
+          "default": "structure_break",
+          "options": [
+            "structure_break",
+            "displacement",
+            "either"
+          ]
+        },
+        {
+          "name": "zone",
+          "type": "enum",
+          "default": "full_range",
+          "options": [
+            "body",
+            "full_range"
+          ]
+        },
+        {
+          "name": "mitigation",
+          "type": "enum",
+          "default": "touch",
+          "options": [
+            "touch",
+            "midpoint",
+            "close_through"
+          ]
+        },
+        {
+          "name": "require_fvg",
+          "type": "bool",
+          "default": false
+        },
+        {
+          "name": "max_range_atr",
+          "type": "float",
+          "default": 0.0,
+          "min": 0.0,
+          "max": 20.0
+        },
+        {
+          "name": "expiry_bars",
+          "type": "int",
+          "default": 200,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "output",
+          "type": "enum",
+          "default": "distance",
+          "options": [
+            "distance",
+            "edge",
+            "position"
+          ]
+        },
+        {
+          "name": "detector",
+          "type": "enum",
+          "default": "fractal",
+          "options": [
+            "fractal",
+            "leg_flip"
+          ]
+        },
+        {
+          "name": "width",
+          "type": "int",
+          "default": 5,
+          "min": 2,
+          "max": 100
+        },
+        {
+          "name": "atr_period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "parabolic-sar",
+      "name": "ParabolicSAR",
+      "title": "Parabolic SAR",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "price_level",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "acceleration",
+          "type": "float",
+          "default": 0.02,
+          "min": 0.001,
+          "max": 0.5
+        },
+        {
+          "name": "maximum",
+          "type": "float",
+          "default": 0.2,
+          "min": 0.01,
+          "max": 1.0
+        }
+      ]
+    },
+    {
+      "slug": "premium-discount",
+      "name": "PremiumDiscount",
+      "title": "Premium Discount",
+      "unit": null,
+      "null_when": "no structure is present at that bar",
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "range_anchor",
+          "type": "enum",
+          "default": "swing_pair",
+          "options": [
+            "swing_pair",
+            "trailing_extremes"
+          ]
+        },
+        {
+          "name": "detector",
+          "type": "enum",
+          "default": "fractal",
+          "options": [
+            "fractal",
+            "leg_flip"
+          ]
+        },
+        {
+          "name": "width",
+          "type": "int",
+          "default": 5,
+          "min": 2,
+          "max": 100
+        },
+        {
+          "name": "expiry_bars",
+          "type": "int",
+          "default": 200,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "roc",
+      "name": "ROC",
+      "title": "ROC",
+      "unit": "percent",
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "rsi",
+      "name": "RSI",
+      "title": "RSI (relative strength index)",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "relative-volume",
+      "name": "RelativeVolume",
+      "title": "Relative Volume",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "lookback",
+          "type": "int",
+          "default": 20,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "return-volatility",
+      "name": "ReturnVolatility",
+      "title": "Return Volatility",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "returns",
+          "type": "enum",
+          "default": "pct",
+          "options": [
+            "pct",
+            "log"
+          ]
+        },
+        {
+          "name": "burn_in",
+          "type": "float",
+          "default": 1.0,
+          "min": 0.0,
+          "max": 10.0
+        }
+      ]
+    },
+    {
+      "slug": "sma",
+      "name": "SMA",
+      "title": "SMA",
+      "unit": "price",
+      "null_when": null,
+      "cross_section": "price_level",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 20,
+          "min": 5,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "stochastic",
+      "name": "Stochastic",
+      "title": "Stochastic Oscillator",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "k_period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "d_period",
+          "type": "int",
+          "default": 3,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "slowk_period",
+          "type": "int",
+          "default": 3,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "supertrend",
+      "name": "SuperTrend",
+      "title": "Supertrend",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 10,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "multiplier",
+          "type": "float",
+          "default": 3.0,
+          "min": 0.5,
+          "max": 10.0
+        }
+      ]
+    },
+    {
+      "slug": "sweep-level",
+      "name": "SweepLevel",
+      "title": "Sweep Level",
+      "unit": null,
+      "null_when": "no structure is present at that bar",
+      "cross_section": "price_level",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "direction",
+          "type": "enum",
+          "default": "both",
+          "options": [
+            "bullish",
+            "bearish",
+            "both"
+          ]
+        },
+        {
+          "name": "target",
+          "type": "enum",
+          "default": "swing",
+          "options": [
+            "swing",
+            "equal_cluster",
+            "period_extreme"
+          ]
+        },
+        {
+          "name": "reclaim_bars",
+          "type": "int",
+          "default": 3,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "min_penetration_atr",
+          "type": "float",
+          "default": 0.0,
+          "min": 0.0,
+          "max": 3.0
+        },
+        {
+          "name": "detector",
+          "type": "enum",
+          "default": "fractal",
+          "options": [
+            "fractal",
+            "leg_flip"
+          ]
+        },
+        {
+          "name": "width",
+          "type": "int",
+          "default": 5,
+          "min": 2,
+          "max": 100
+        },
+        {
+          "name": "cluster_tolerance_atr",
+          "type": "float",
+          "default": 0.25,
+          "min": 0.0,
+          "max": 5.0
+        },
+        {
+          "name": "period",
+          "type": "enum",
+          "default": "day",
+          "options": [
+            "day",
+            "week"
+          ]
+        },
+        {
+          "name": "expiry_bars",
+          "type": "int",
+          "default": 200,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "atr_period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "swing-pivot",
+      "name": "SwingPivot",
+      "title": "Swing Pivot",
+      "unit": null,
+      "null_when": "no structure is present at that bar",
+      "cross_section": "price_level",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "side",
+          "type": "enum",
+          "default": "high",
+          "options": [
+            "high",
+            "low"
+          ]
+        },
+        {
+          "name": "detector",
+          "type": "enum",
+          "default": "fractal",
+          "options": [
+            "fractal",
+            "leg_flip"
+          ]
+        },
+        {
+          "name": "width",
+          "type": "int",
+          "default": 5,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "expiry_bars",
+          "type": "int",
+          "default": 200,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "tema",
+      "name": "TEMA",
+      "title": "TEMA (triple exponential moving average)",
+      "unit": "price",
+      "null_when": null,
+      "cross_section": "price_level",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 30,
+          "min": 5,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "time-series-mean-reversion-forecast",
+      "name": "TimeSeriesMeanReversionForecast",
+      "title": "Time Series Mean Reversion Forecast",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "k",
+          "type": "int",
+          "default": 4,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "vol_window",
+          "type": "int",
+          "default": 20,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "ultimate-oscillator",
+      "name": "UltimateOscillator",
+      "title": "Ultimate Oscillator",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "fast",
+          "type": "int",
+          "default": 7,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "medium",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "slow",
+          "type": "int",
+          "default": 28,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "vwap",
+      "name": "VWAP",
+      "title": "VWAP",
+      "unit": "price",
+      "null_when": null,
+      "cross_section": "price_level",
+      "cross_section_by_arg": {},
+      "args": []
+    },
+    {
+      "slug": "volatility-squeeze",
+      "name": "VolatilitySqueeze",
+      "title": "Volatility Squeeze (ATR ratio)",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "short_period",
+          "type": "int",
+          "default": 7,
+          "min": 2,
+          "max": 1000
+        },
+        {
+          "name": "long_period",
+          "type": "int",
+          "default": 21,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "slug": "williams-r",
+      "name": "WilliamsR",
+      "title": "Williams %R",
+      "unit": null,
+      "null_when": null,
+      "cross_section": "comparable",
+      "cross_section_by_arg": {},
+      "args": [
+        {
+          "name": "period",
+          "type": "int",
+          "default": 14,
+          "min": 2,
+          "max": 1000
+        }
+      ]
+    }
+  ]
+}

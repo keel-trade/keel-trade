@@ -80,3 +80,23 @@ VOCABULARY: dict[str, str] = {
     # study-shaped word with no study section; Keel's text says returns "1 to 30 days ahead" (the signal recipe)
     "forward": "ahead days",
 }
+
+
+#: Abbreviations a person types for a component's name (report N, agent-usage-review 2026-12-21: a new wave of
+#: searches, appendix A; "ema" ranked MarketTrendRegimeFilter, TEMA and KeltnerChannel and never EWMA). A query word
+#: (or the whole query, its words joined) that is a key here names its components: they are pinned in a ranked search
+#: and kept first by a ``keyword``. The curated unknown-name hints (``pipeline_engine.dsl.component_names.
+#: COMPONENT_NAME_HINTS``: ``RateOfChange`` is ``ROC``, ``EMA`` is ``EWMA``) are read the same way, so the two never
+#: disagree; this map holds only what that table does not. Every target is asserted to be a registered component
+#: (``tests/test_search_aliases.py``).
+ABBREVIATIONS: dict[str, tuple[str, ...]] = {
+    "ema": ("EWMA",),
+    "bb": ("BollingerBands",),
+    "bbands": ("BollingerBands",),
+    "fvg": ("FairValueGap",),
+    "ob": ("OrderBlock",),
+    "bos": ("BreakOfStructure",),
+    "choch": ("ChangeOfCharacter",),
+    "psar": ("ParabolicSAR",),
+    "stoch": ("Stochastic",),
+}

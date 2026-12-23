@@ -11,8 +11,8 @@ Per spec §4 row 11 + §4 auxiliary table:
   so the user can click straight into the wallet management page.
 - `share_url` is always `None` — sharing accounts is intentionally
   unsupported (privacy / security).
-- Do NOT use to authorize a new account — that's a web-only flow that
-  requires the user to sign an EIP-712 challenge with their wallet.
+- Do NOT use to connect a new account — `keel_accounts_connect` does that with
+  the account's own wallet, and a person can do it in the web app.
 """
 
 from __future__ import annotations
@@ -143,9 +143,8 @@ _LEVEL1_DESCRIPTION = (
     "When present, pm reports independent reporting NAV, eligible capital, "
     "and order-specific capacity availability. Preserve null as unknown "
     "and decimal strings exactly; these values do not authorize trading. "
-    "Do NOT use to authorize a new account — that's a web-only "
-    "flow where the user signs an EIP-712 challenge with their "
-    "wallet. "
+    "It does not connect a new account: a person does that in the Keel web app, and the opt-in live "
+    "tools do it with the account's own wallet. "
     "It does not deploy to a live account: live deployments are started and changed in the Keel web app or by the opt-in live tools."
 )
 
@@ -157,8 +156,8 @@ ACCOUNTS_LIST = register(
         cli_path=("accounts", "list"),
         toolset="read-only",
         # grounded-in: accounts.py module docstring (spec §4 row 11 —
-        # read-only enumeration; authorizing a new account is a web-only
-        # EIP-712 signing flow) + _handler (list vs single-account detail on
+        # read-only enumeration; connecting an account is `keel_accounts_connect`
+        # or the web app) + _handler (list vs single-account detail on
         # `account_id`).
         description=(
             "List your Hyperliquid accounts (id, label, wallet_address, "
@@ -169,9 +168,8 @@ ACCOUNTS_LIST = register(
             "When present, pm reports independent reporting NAV, eligible capital, "
             "and order-specific capacity availability. Preserve null as unknown "
             "and decimal strings exactly; these values do not authorize trading. "
-            "Do NOT use to authorize a new account — that's a web-only "
-            "flow where the user signs an EIP-712 challenge with their "
-            "wallet. "
+            "Do NOT use to connect a new account — `keel_accounts_connect` does that with the "
+            "account's own wallet, or a person does it in the Keel web app. "
             "Do NOT use to deploy to a live account — call "
             "`keel_live_deploy` with the chosen account_id."
         ),

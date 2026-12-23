@@ -614,9 +614,11 @@ def served(tool_name, args, client, monkeypatch):
 
 
 def card_shown(markdown):
-    """A card answer's text: its markdown. The per-answer ``card:`` preface is retired by default (R10A item 3; the
-    instructions head says it once)."""
-    return markdown
+    """A card answer's text: the ``card:`` line, then its markdown (restored by agent-surface-quality, 2026-12-21:
+    claude.ai drops the instructions head that says the line's fact)."""
+    from keel.tools.outcomes._mcp_adapter import CARD_SHOWN_LINE
+
+    return CARD_SHOWN_LINE + "\n\n" + markdown
 
 
 @pytest.mark.parametrize("text_only", ["1", "0"])
@@ -693,8 +695,8 @@ def test_a_dry_run_checks_and_previews_without_a_revision(monkeypatch):
     result, envelope = served(
         "keel_screener_view_set", {**SAVE, "dry_run": True}, client, monkeypatch
     )
-    # R10A item 3: no `card:` preface before the receipt (retired by default)
-    lines = result.content[0].text.splitlines()
+    # the `card:` line opens the answer; the receipt follows it
+    lines = result.content[0].text.split("\n\n", 1)[1].splitlines()
     assert lines[:2] == [
         "Checked, not saved: the view is valid.",
         "units: funding_now is a rate per year",

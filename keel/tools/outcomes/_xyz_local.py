@@ -1,10 +1,10 @@
-"""Whether xyz is active for a LOCAL surface's caller (the CLI, a full-profile ``keel mcp serve``, the MCPB bundle).
+"""Whether xyz is on, as a LOCAL surface's caller reads it (the CLI, a full-profile ``keel mcp serve``, the MCPB bundle).
 
 hip3-markets S00 §3.8 gives every phase-dependent sentence two texts, ``crypto_only`` and ``live``. The hosted server
 binds the caller's state per request from its ``/v1/me`` (``services/mcp-server`` ``auth.xyz_active_from_me``). A
 local process has one caller, the credential it acts as, so it reads that caller's ``/v1/me`` the same way: xyz is
-active exactly when the body carries ``xyz_active: true``, which keel-api serves only while ``xyz.rollout`` makes xyz
-active for the caller's org. Until 2026-12-12 an unbound local surface always read false, so a logged-in user of the
+on exactly when the body carries ``xyz_active: true``, which keel-api serves only while ``xyz.rollout`` (ONE global
+switch, never per org, Q-11195) is ``all``. Until 2026-12-12 an unbound local surface always read false, so a logged-in user of the
 published wheel was told "HIP-3 markets (e.g. `xyz:AAPL`) are not supported yet, coming soon" after xyz went live
 for every org (Q-9551). This module is the mirror of ``_research_local`` for that one key.
 
@@ -14,7 +14,7 @@ The read is cached twice, so the CLI's start pays for it at most once per :data:
 - on disk at ``<KEEL_CONFIG_DIR>/xyz-active.json``, keyed by the API URL and a hash of the credential (never the
   credential itself), so a different login or API never reads another's answer.
 
-"Could not tell" is never live: no credential (the read would mint an anonymous org, so it is never made, which also
+"Could not tell" is never live: no credential (the read would only be refused, so it is never made, which also
 keeps every generator that renders the unbound surface deterministic), a non-2xx, a network failure or a body that
 is not an object reads the last good answer on disk when there is one, and false when there is none. One request,
 :data:`TIMEOUT_S`, no retries. Only ``_toolsets.xyz_active()`` calls this, and only for an unbound read on a local,
@@ -40,7 +40,7 @@ _PROCESS: dict[str, bool] = {}
 
 
 def active_from_me(me: object) -> bool:
-    """Whether a ``/v1/me`` body says xyz is active for the caller's org: its ``xyz_active`` is exactly ``true``.
+    """Whether a ``/v1/me`` body says xyz is on: its ``xyz_active`` is exactly ``true``.
     The hosted server's rule (``mcp-server/src/auth.py`` ``xyz_active_from_me``), so both surfaces decide alike."""
     return isinstance(me, dict) and me.get("xyz_active") is True
 

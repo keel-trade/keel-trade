@@ -338,7 +338,11 @@ def test_plan_usage_paper_block_follows_the_host(paper_sdk_released, host):
             "used": 1,
             "remaining": 0,
         }
-        assert got["talking_points"][-1] == "Paper strategies: 1 of 1 running on Free."
+        # ASQ-9: an unbound caller also reads Keel's plans page as the last point; the paper line is the last of the rest.
+        from keel.plans_link import PLANS_URL_RE
+
+        points = [p for p in got["talking_points"] if not PLANS_URL_RE.search(p)]
+        assert points[-1] == "Paper strategies: 1 of 1 running on Free."
     else:
         assert got == head  # ChatGPT and unknown clients: HEAD's bytes
 
@@ -371,8 +375,11 @@ def test_plan_usage_paper_block_on_the_full_profile_once_released(paper_sdk_rele
 #: monitor, share, status and plan usage) measures above it; its ceiling is a
 #: founder decision (lane RCL, S10). Until then this arm pins the measured
 #: surface so it cannot grow unnoticed (14,839 after the S10 review's monitor
-#: fix and backticked tool names; 14,671 before).
-CLAUDE_ON_LISTED_TOTAL_PIN = 14_850
+#: fix and backticked tool names; 14,671 before). agent-surface-quality (2026-12-21, R item 4, ASQ-10) set the
+#: decision: a list with paper is held to the hosted budget with paper (``SCREENS_PAPER_ON_CEILING``).
+from tests.test_listed_screens import (  # noqa: E402
+    SCREENS_PAPER_ON_CEILING as CLAUDE_ON_LISTED_TOTAL_PIN,
+)
 
 
 @contextmanager

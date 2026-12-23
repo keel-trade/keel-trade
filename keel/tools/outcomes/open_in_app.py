@@ -24,7 +24,7 @@ import re
 from keel.errors import KeelError
 
 from . import register
-from ._base import OutcomeResult, OutcomeTool, ToolContext
+from ._base import OutcomeResult, OutcomeTool, ToolContext, with_edits
 
 
 # ── Canonical app-URL routing — ONE source of truth (spec 06 R4) ─────
@@ -413,6 +413,25 @@ RESEARCH_DESCRIPTION = (
     "the project, and a shared study's 23-character id to its snapshot. It returns the link as `url`; nothing is opened."
 )
 
+#: agent-surface-quality (spec 01 §3, lane K1): when the link applies, after the lead sentence of each copy.
+WHEN_EDIT = (
+    "Returns a link to view and manage this strategy in the Keel web app.",
+    "Returns a link to view and manage this strategy in the Keel web app. Use this when the person asks "
+    "to open something in Keel, or for a step that is done in the web app and not here.",
+)
+
+
+#: Q-11050: each id written as its prefix (the hosted copy without Research, and the local one).
+IDS_EDIT = (
+    "A strategy id (`str_...`) links to the strategy editor, a backtest run id (`btr_...`) to the "
+    "tearsheet and charts, a running strategy's id (`dep_...`) to its page, and a share id (the token in "
+    "a `usekeel.io/share/<id>` URL) to the public share page. It returns the link as `url`; nothing is "
+    "opened.",
+    "`str_...` links to the strategy editor, `btr_...` to the tearsheet and charts, `dep_...` to the "
+    "running strategy's page, and a share id (the token in a `usekeel.io/share/<id>` URL) to the public "
+    "share page; the link is `url`, nothing is opened.",
+)
+
 
 OPEN_IN_APP = register(
     OutcomeTool(
@@ -428,17 +447,13 @@ OPEN_IN_APP = register(
         # app; navigation not action, readOnlyHint:true) + app_url_for kinds
         # (strategy overview / backtest tearsheet / share page).
         description=DESCRIPTION,
+        # The CLI and the local server, level 1 on: the same sentence in their copy (ASQ-18). With Research bound the
+        # full profile serves RESEARCH_DESCRIPTION (D-358), which does not carry it.
+        level1_description=with_edits(DESCRIPTION, (WHEN_EDIT, IDS_EDIT)),
         # Q-11050: the new definitions write each id as its prefix; every link and the lead sentence stay.
         listed_level1_description=(
-            (
-                "A strategy id (`str_...`) links to the strategy editor, a backtest run id (`btr_...`) to the "
-                "tearsheet and charts, a running strategy's id (`dep_...`) to its page, and a share id (the token in "
-                "a `usekeel.io/share/<id>` URL) to the public share page. It returns the link as `url`; nothing is "
-                "opened.",
-                "`str_...` links to the strategy editor, `btr_...` to the tearsheet and charts, `dep_...` to the "
-                "running strategy's page, and a share id (the token in a `usekeel.io/share/<id>` URL) to the public "
-                "share page; the link is `url`, nothing is opened.",
-            ),
+            WHEN_EDIT,
+            IDS_EDIT,
             (
                 "A strategy id (`str_...`) links to the strategy editor, a backtest run id (`btr_...`) to the "
                 "tearsheet, a running strategy's id (`dep_...`) to its page, a study id (`stu_...`) to the study, a "
@@ -461,7 +476,8 @@ OPEN_IN_APP = register(
                     "x-cli-positional": True,
                     "description": (
                         "Strategy id (`str_...`), backtest run id (`btr_...`), running "
-                        "strategy id (`dep_...`), or share id (the token in a `usekeel.io/share/<id>` URL)."
+                        "strategy id (`dep_...`), study id (`stu_...`), project id (`prj_...`), or share id (the "
+                        "token in a `usekeel.io/share/<id>` URL, or a shared study's 23 characters)."
                     ),
                 },
             },

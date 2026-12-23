@@ -53,15 +53,16 @@ _bootstrap()
 # directory-policy gate that scans server.instructions (which embed this
 # core). Re-declared so a corpus edit fails HERE, at the core, not three
 # layers up in the policy scan.
+# ASQ-8 (2026-12-21): "funding", "trading" and "leverage" are native words, allowed in hosted copy.
 FORBIDDEN_TEXT_RE = re.compile(
     r"\b("
     r"deploy(?:s|ed|ing|ment|ments)?"
-    r"|fund(?:s|ed|ing)?"
-    r"|trade[sd]?|trading"
+    r"|fund(?:s|ed)?"
+    r"|funding (?:your |an |a |the )?accounts?"
+    r"|trade[sd]?"
     r"|buy(?:s|ing)?|bought"
     r"|sell(?:s|ing)?|sold"
     r"|wallets?"
-    r"|leverage[sd]?"
     r"|amounts?"
     r"|upgrade[sd]?"
     r"|go live|going live|start trading"
@@ -69,10 +70,10 @@ FORBIDDEN_TEXT_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Money-semantics tokens (FORBIDDEN_PARAM_TOKENS in test_policy_scan) — the
+# Money-semantics tokens (FORBIDDEN_PARAM_DESC_TOKENS in test_policy_scan) — the
 # core carries no financial numbers (defaults live in tool descriptions).
 FORBIDDEN_MONEY_RE = re.compile(
-    r"\b(amount|wallet|leverage|notional|margin|collateral|qty|quantity|usd)\b",
+    r"\b(amount|wallet|notional|margin|collateral|qty|quantity|usd)\b",
     re.IGNORECASE,
 )
 

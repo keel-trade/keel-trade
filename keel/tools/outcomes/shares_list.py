@@ -133,18 +133,19 @@ INPUT_SCHEMA: dict[str, Any] = {
     },
 }
 
-DESCRIPTION = (
-    "List the share links this workspace made, of every kind (strategy, backtest, live run, paper run, study, "
-    "screen), newest first: what each points at, when it was made, its expiry, whether it is ended, and the call "
-    "that ends it. A read: it publishes and ends nothing. 25 a page; pass `cursor` for the next."
-)
-
 #: The hosted copy (Q-11050): the same facts in fewer words, for the hosted description budget. No end call: on hosted
 #: a link is ended on the shares page (the answer says so), since keel_shares_end is local only.
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
 LISTED_DESCRIPTION = (
-    "This workspace's share links of every kind (strategy, backtest, live run, paper run, study, screen), newest "
-    "first, 25 a page: what each points at, its dates and whether it is ended. A read."
+    "This workspace's share links of every kind (strategy, backtest, live run, paper run, study, screen), "
+    "newest first, 25 a page: what each points at, its dates and whether it is ended. Use this when the "
+    "person asks what they have shared or looks for a link to end. Not for making a link "
+    "(`keel_share_create`). A read."
 )
+
+#: The CLI and the local server read the same text (ASQ-18), then the fact that is theirs: each link's end call
+#: (`keel_shares_end` is not on the hosted connector).
+DESCRIPTION = LISTED_DESCRIPTION + " Each has the call that ends it; `cursor` reads the next page."
 
 #: The answer's last line where ``keel_shares_end`` is not served (the hosted connector): the shares page ends a link.
 HOSTED_END_LINE = (

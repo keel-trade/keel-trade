@@ -45,6 +45,11 @@ from keel.tools.outcomes.strategy_compose import (
 )
 
 from tests._listed_head_fixtures import listed_surface_snapshot
+from tests.test_listed_screens import (
+    LISTED_BASE_CEILING,
+    SCREENS_ON_CEILING,
+    SCREENS_PAPER_ON_CEILING,
+)
 from tests.test_policy_scan import FORBIDDEN_PARAM_DESC_RE, FORBIDDEN_TEXT_RE
 
 
@@ -193,9 +198,18 @@ def test_the_live_functions_refuse_a_moved_sentence_and_a_missing_source() -> No
     assert out["properties"]["source"]["description"].startswith("S. W. Name a single market")
 
 
+#: The listed ceilings (agent-surface-quality R item 4 raised them from 13,000 / 15,000 / 17,000; one home each).
+_BASE_CEILING = LISTED_BASE_CEILING
+
+
 @pytest.mark.parametrize(
     "env, ceiling",
-    [({}, 13_000), (_SCREENS, 15_000), (_PAPER, 17_000), ({**_SCREENS, **_PAPER}, 17_000)],
+    [
+        ({}, _BASE_CEILING),
+        (_SCREENS, SCREENS_ON_CEILING),
+        (_PAPER, SCREENS_PAPER_ON_CEILING),
+        ({**_SCREENS, **_PAPER}, SCREENS_PAPER_ON_CEILING),
+    ],
     ids=["off", "screens", "paper", "screens+paper"],
 )
 def test_every_listed_total_stays_inside_its_ceiling_live(live_doc, env, ceiling) -> None:
@@ -206,7 +220,7 @@ def test_every_listed_total_stays_inside_its_ceiling_live(live_doc, env, ceiling
         head_total = sum(len(t.get("description", "")) for t in head["tools"])
         live_total = sum(len(t.get("description", "")) for t in live["tools"])
         assert live_total == head_total + LIVE_DELTA, (env, research)
-        assert live_total <= max(ceiling, 15_000 if research else ceiling)
+        assert live_total <= max(ceiling, SCREENS_ON_CEILING if research else ceiling)
         assert [t["name"] for t in live["tools"]] == [t["name"] for t in head["tools"]]
 
 

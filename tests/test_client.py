@@ -1,9 +1,10 @@
 """Tests for keel.client — API client with retries and error translation."""
 
-import pytest
-import httpx
-import respx
+from datetime import datetime, timedelta, timezone
 
+import httpx
+import pytest
+import respx
 from keel.client import KeelClient
 from keel.config import KeelConfig
 from keel.errors import AuthError, KeelError, NotFoundError
@@ -24,29 +25,13 @@ def client(config):
 class TestAuth:
     """The client-level auth precheck (``KeelClient._require_auth``).
 
-    The ANONYMOUS instant-start contract is owned end-to-end by
-    ``tests/test_anon.py::TestInstantStart``: that a CLI-surface caller with no
-    credentials auto-mints a workspace, proceeds, swaps in the granted token and
-    prints the notice; plus the ``KEEL_ANON_AUTO=0`` opt-out, the non-CLI
-    surface, the credentials-already-exist, and the grant-failure branches. This
-    class is scoped to what remains unique to the client — WHICH methods run the
-    precheck, and that the precheck is a purely local guard.
-
-    Note the assertions match ``keel_auth_login``, not ``Not authenticated``.
-    Both AuthError messages in ``_require_auth`` begin "Not authenticated", so
-    the looser pattern could not tell the plain refusal apart from the
-    "anonymous start was unavailable" one — which is exactly how the previous
-    version of this test stayed green locally (prod rate-limited the grant with
-    a 429) while failing on CI (fresh runner IP, grant succeeded, nothing
-    raised).
+    A call with no credential is refused here and sends nothing. What the refusal says on each surface, and that no
+    command starts an anonymous workspace, is ``tests/test_anon.py``.
     """
 
     @pytest.fixture(autouse=True)
     def _sdk_surface(self, monkeypatch):
-        """Pin the bare-SDK surface — the one where anonymous instant start does
-        NOT apply, so the precheck must refuse. Declared explicitly rather than
-        inherited from the conftest default so cross-file surface leakage can
-        never silently re-target this class at the anonymous branch."""
+        """Pin the bare-SDK surface, whose refusal names the MCP tool."""
         import keel.surface
 
         monkeypatch.setattr(keel.surface, "_SURFACE", "sdk")
@@ -207,9 +192,6 @@ class TestContextManager:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-from datetime import datetime, timedelta, timezone
-
-
 class TestRefreshProactive:
     """Token within the refresh threshold of expiry → refresh fires first."""
 
@@ -223,13 +205,16 @@ class TestRefreshProactive:
             token_expires_at=datetime.now(timezone.utc) + timedelta(seconds=10),
         )
         refresh = respx.post("https://api.test.io/v1/auth/oauth/refresh").mock(
-            return_value=httpx.Response(200, json={
-                "access_token": "jwt.new",
-                "refresh_token": "krt_new",
-                "token_type": "Bearer",
-                "expires_in": 3600,
-                "scope": "strategy.read",
-            })
+            return_value=httpx.Response(
+                200,
+                json={
+                    "access_token": "jwt.new",
+                    "refresh_token": "krt_new",
+                    "token_type": "Bearer",
+                    "expires_in": 3600,
+                    "scope": "strategy.read",
+                },
+            )
         )
         me = respx.get("https://api.test.io/v1/me").mock(
             return_value=httpx.Response(200, json={"principal_id": "p_X"})
@@ -252,10 +237,16 @@ class TestRefreshProactive:
             token_expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
         )
         refresh = respx.post("https://api.test.io/v1/auth/oauth/refresh").mock(
-            return_value=httpx.Response(200, json={
-                "access_token": "jwt.shouldnt", "refresh_token": "krt_x",
-                "token_type": "Bearer", "expires_in": 3600, "scope": "",
-            })
+            return_value=httpx.Response(
+                200,
+                json={
+                    "access_token": "jwt.shouldnt",
+                    "refresh_token": "krt_x",
+                    "token_type": "Bearer",
+                    "expires_in": 3600,
+                    "scope": "",
+                },
+            )
         )
         respx.get("https://api.test.io/v1/me").mock(
             return_value=httpx.Response(200, json={"principal_id": "p_X"})
@@ -309,13 +300,16 @@ class TestRefreshReactive:
         ]
         me_route = respx.get("https://api.test.io/v1/me").mock(side_effect=responses)
         respx.post("https://api.test.io/v1/auth/oauth/refresh").mock(
-            return_value=httpx.Response(200, json={
-                "access_token": "jwt.fresh",
-                "refresh_token": "krt_new",
-                "token_type": "Bearer",
-                "expires_in": 3600,
-                "scope": "",
-            })
+            return_value=httpx.Response(
+                200,
+                json={
+                    "access_token": "jwt.fresh",
+                    "refresh_token": "krt_new",
+                    "token_type": "Bearer",
+                    "expires_in": 3600,
+                    "scope": "",
+                },
+            )
         )
         client = KeelClient(config=config)
         try:
@@ -386,16 +380,17 @@ class TestRefreshReactive:
                 httpx.Response(401, text="Still unauthorized"),
             ]
         )
-        refresh_route = respx.post(
-            "https://api.test.io/v1/auth/oauth/refresh"
-        ).mock(
-            return_value=httpx.Response(200, json={
-                "access_token": "jwt.fresh",
-                "refresh_token": "krt_new",
-                "token_type": "Bearer",
-                "expires_in": 3600,
-                "scope": "",
-            })
+        refresh_route = respx.post("https://api.test.io/v1/auth/oauth/refresh").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "access_token": "jwt.fresh",
+                    "refresh_token": "krt_new",
+                    "token_type": "Bearer",
+                    "expires_in": 3600,
+                    "scope": "",
+                },
+            )
         )
         client = KeelClient(config=config)
         try:

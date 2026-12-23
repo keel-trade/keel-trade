@@ -1828,7 +1828,11 @@ RULE_OWNERS: tuple[RuleOwner, ...] = (
     ),
     RuleOwner("R-WATCH-NO-POLL", "tool:keel_backtest_watch", "polls to a terminal status"),
     RuleOwner("R-MONITOR-BARE", "tool:keel_live_monitor", "With no arguments"),
-    RuleOwner("R-DEPLOY-CEREMONY", "param:keel_live_deploy.direct", "KEEL_ALLOW_DIRECT_DEPLOY"),
+    RuleOwner(
+        "R-DEPLOY-CEREMONY",
+        "param:keel_live_deploy.direct",
+        "starts the strategy from here instead of the web app, and is required with `preview=false`",
+    ),
 )
 
 #: The prefix of a finding the caller did not supply the evidence to

@@ -19,6 +19,8 @@ from keel.client import KeelClient
 from keel.config import KeelConfig
 from keel.errors import KeelError
 
+from ._live_server import DEPLOY, live_server
+
 
 API = "https://api.test.io"
 RUN = {"request_id": "evc_01", "status": "requested"}
@@ -153,9 +155,8 @@ def test_paper_restart_lifts_the_new_runs_block(paper_sdk_released, real_client)
 
 
 def _direct_deploy(tmp_path, monkeypatch, deployed: dict):
-    """The in-terminal deploy (D28 escape hatch): preview, then the POST."""
+    """The deploy from here: preview, then the POST."""
     from pathlib import Path
-    from unittest.mock import MagicMock
 
     from keel.permissions import write_arm
     from keel.tools.outcomes import get
@@ -163,12 +164,7 @@ def _direct_deploy(tmp_path, monkeypatch, deployed: dict):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)
     write_arm(account_id="acct_1")
-    client = MagicMock()
-    client.post.side_effect = [
-        {"strategy_name": "S", "derived_schedule": "0 0 * * *", "weights": []},
-        {"handoff_url": "https://app.usekeel.io/deploy?intent=t", "intent_token": "t"},
-        deployed,
-    ]
+    client = live_server({DEPLOY: deployed})
     tool = get("keel_live_deploy")
     args = {"strategy_id": "strat_abc", "account_id": "acct_1", "direct": True}
     token = tool.handler({**args, "preview": True}, _ctx(client)).to_envelope()[

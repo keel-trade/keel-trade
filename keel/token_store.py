@@ -123,6 +123,28 @@ def clear_oauth_tokens() -> None:
     save_config(config)
 
 
+def store_wallet_session(session: dict) -> KeelConfig:
+    """Persist a wallet session in its own slot; the stored login is untouched.
+
+    Same file and permissions as the login. Taken under the login lock, so a
+    concurrent refresh of the login and this write never lose each other."""
+    with stored_login_lock(_LOCK_WAIT_MARGIN_SECONDS):
+        config = load_file_config()  # Q-2579: the file, never the env view
+        config.wallet_session = dict(session)
+        save_config(config)
+    return config
+
+
+def clear_wallet_session() -> None:
+    """Remove the stored wallet session. Idempotent; the stored login is untouched."""
+    with stored_login_lock(_LOCK_WAIT_MARGIN_SECONDS):
+        config = load_file_config()
+        if config.wallet_session is None:
+            return
+        config.wallet_session = None
+        save_config(config)
+
+
 def needs_refresh(
     config: KeelConfig,
     *,
@@ -317,8 +339,10 @@ __all__ = [
     "DEFAULT_REFRESH_THRESHOLD_SECONDS",
     "attempt_refresh",
     "clear_oauth_tokens",
+    "clear_wallet_session",
     "needs_refresh",
     "store_oauth_tokens",
+    "store_wallet_session",
     "stored_login_lock",
 ]
 

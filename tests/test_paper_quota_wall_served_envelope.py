@@ -111,7 +111,6 @@ def signed_in(monkeypatch, tmp_path):
 
     for key in ("KEEL_SERVER_PROFILE", "KEEL_EXECUTION_MODE", "KEEL_API_KEY", "KEEL_API_URL"):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("KEEL_ANON_AUTO", "0")
     monkeypatch.setattr("keel.config.CONFIG_FILE", tmp_path / "config.yaml")
     monkeypatch.setattr("keel.config.CONFIG_DIR", tmp_path)
     save_config(KeelConfig(api_key="real_access", api_url=AUTH_API))

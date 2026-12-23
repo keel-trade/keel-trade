@@ -12,7 +12,7 @@ The read is cached twice, so the CLI's start pays for it at most once per :data:
 - on disk at ``<KEEL_CONFIG_DIR>/research-served.json``, keyed by the API URL and a hash of the credential (never
   the credential itself), so a different login or API never reads another's answer.
 
-"Could not tell" is never on: no credential (the read would mint an anonymous org, so it is never made), a
+"Could not tell" is never on: no credential (the read would only be refused, so it is never made), a
 non-2xx, a network failure or a body that is not an object reads the last good answer on disk when there is one,
 and false when there is none. One request, :data:`TIMEOUT_S`, no retries.
 """

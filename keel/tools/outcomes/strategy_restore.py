@@ -199,17 +199,24 @@ def restore_next(ref: str, new_sequence: object, result: object = None) -> str:
 
 #: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
 #: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
 _LISTED_LEVEL1_STRATEGY_RESTORE = (
-    "Adds a new version of a strategy equal to an earlier one (the history is "
-    "`keel_strategy_history`, the current strategy `keel_strategy_get`). The source of `ref` (a "
-    'sequence number, tag or commit id) becomes the next, latest version, labelled "Restored from vN"'
-    " unless `message` names it. The history is kept and nothing is deleted."
+    "Adds a new version of a strategy equal to an earlier one (the history is `keel_strategy_history`, the "
+    "current strategy `keel_strategy_get`). Use this when the person wants an earlier version back, or the "
+    "version a comparison favoured made the current one. The source of `ref` (a sequence number, tag or "
+    'commit id) becomes the next, latest version, labelled "Restored from vN" unless `message` names it. The '
+    "history is kept and nothing is deleted."
 )
 
 STRATEGY_RESTORE = register(
     OutcomeTool(
         name="keel_strategy_restore",
         listed_level1_description=_LISTED_LEVEL1_STRATEGY_RESTORE,
+        # The CLI and the local server, level 1 on: the same text (ASQ-18), then the local checkout a restore leaves behind.
+        level1_description=(
+            _LISTED_LEVEL1_STRATEGY_RESTORE
+            + " After a restore, a checked-out local workspace is behind server HEAD; `keel_strategy_pull` catches it up."
+        ),
         required_action="strategy.update",
         rate_tier="mutation",
         cli_path=("strategy", "restore"),

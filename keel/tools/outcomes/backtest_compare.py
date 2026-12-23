@@ -1198,11 +1198,81 @@ def _head_drift_next(client, strategy_id: Any, details: list[dict]) -> str | Non
     )
 
 
+def _curve_inputs(
+    details: list[dict], ids: list[str], holds: tuple[str, ...]
+) -> tuple[bool, int, list[str], Any]:
+    """``(compact, curve_points, run_ids, common)`` of a comparison's curve reads, from the runs' rows alone."""
+    from ._backtest_view import common_reference_span
+
+    compact = _compact_set(len(details))
+    curve_points = compare_curve_points(
+        len(details) + len(holds) + (1 if holds else 0),
+        **({"total": COMPARE_SET_CURVE_TOTAL_POINTS} if compact else {}),
+    )
+    run_ids = [str(detail.get("id") or ids[index]) for index, detail in enumerate(details)]
+    # Hold lines only when `holds` asks (Q-1886: no price read by default),
+    # each over the span every run's chart covers — asked of run 1's read.
+    common = common_reference_span(details) if holds else None
+    return compact, curve_points, run_ids, common
+
+
+def _prefetch_sources(reads: Any, client: Any, details: list[dict]) -> Any:
+    """The prefetching client of a comparison (S2), each run's version source started on it."""
+    from ._backtest_view import PrefetchClient
+
+    memo = PrefetchClient(client, reads)
+    for detail in details:
+        strategy_id, commit_id = detail.get("strategy_id"), detail.get("commit_id")
+        if strategy_id and commit_id:
+            memo.prefetch_get(f"/v1/strategies/{seg(strategy_id)}/versions/{seg(commit_id)}/source")
+    return memo
+
+
+def _prefetch_compare(memo: Any, ids: list[str], details: list[dict], args: dict) -> Any:
+    """S2 (report M: 11 requests for two runs, in five rounds one after another): once the runs' rows are read,
+    start the reads the comparison makes later that need nothing else (each run's version source is started first,
+    `_prefetch_sources`): the comparable verdict, each run's totals and what was tried. The comparison then makes them through the returned client, which
+    answers exactly those requests from what was started and sends any other as before."""
+    from ._backtest_view import (
+        COMPARABLE_CAPABILITY,
+        FIND_CAPABILITY,
+        SERIES_CAPABILITY,
+        level1_on_for,
+    )
+
+    run_ids = [str(detail.get("id") or ids[index]) for index, detail in enumerate(details)]
+    if level1_on_for(COMPARABLE_CAPABILITY):
+        asked = {
+            k: args[k] for k in ("under_test", "measure", "floor_days") if args.get(k) is not None
+        }
+        memo.prefetch_get("/v1/compare", ref=list(run_ids), baseline=run_ids[0], **asked)
+    if level1_on_for(SERIES_CAPABILITY):
+        for run_id in run_ids:
+            memo.prefetch_get(f"/v1/backtests/{seg(run_id)}/totals")
+    if level1_on_for(FIND_CAPABILITY):
+        for strategy_id in dict.fromkeys(
+            str(d.get("strategy_id")) for d in details if d.get("strategy_id")
+        ):
+            memo.prefetch_post("/v1/find", {"question": "tried", "ref": strategy_id})
+    from ._toolsets import level1_on, research_served
+
+    # 3C-24's plan read, when two or more versions are compared (one version varied is known only later: read then).
+    if level1_on() and research_served() and len(_study_subjects(details)) >= 2:
+        memo.prefetch_get("/v1/me")
+    return memo
+
+
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
+    from ._backtest_view import ReadPool
+
+    with ReadPool() as reads:
+        return _compare(args, ctx, reads)
+
+
+def _compare(args: dict, ctx: ToolContext, reads: Any) -> OutcomeResult:
     from ._backtest_view import (
         COST_MODEL_KEYS,
         build_comparison_view,
-        common_reference_span,
         cost_model_block,
         fee_share_block,
         normalized_status,
@@ -1248,6 +1318,22 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     grain = args.get("periods") or None
     client = ctx.get_client()
     details = parallel_map(lambda run_id: _fetch_detail(client, run_id), ids)
+    # S2: the runs' sources start now (the spec diff takes them first), then every run's `/curve` read, then the
+    # reads the comparison makes later; each is taken where it was always made.
+    memo = _prefetch_sources(reads, client, details)
+    compact, curve_points, run_ids, common = _curve_inputs(details, ids, holds)
+    curve_reads = [
+        reads.start(
+            _run_curve_and_reference,
+            client,
+            run_ids[index],
+            curve_points,
+            common if index == 0 else None,
+            holds if index == 0 else (),
+        )
+        for index in range(len(run_ids))
+    ]
+    client = _prefetch_compare(memo, ids, details, args)
     metrics_raw = [d.get("metrics") or {} for d in details]
     baseline = details[0]
 
@@ -1332,28 +1418,11 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # 5, Q-2441): N run curves, one series per asked hold (keel-api
     # downsamples each to run 1's bucket count), and `reference.series`, the
     # legacy one-line duplicate of the first hold. No holds, no hold lines.
-    compact = _compact_set(len(details))
-    curve_points = compare_curve_points(
-        len(details) + len(holds) + (1 if holds else 0),
-        **({"total": COMPARE_SET_CURVE_TOTAL_POINTS} if compact else {}),
-    )
+    # (`compact`, `curve_points`, `run_ids` and `common` are `_curve_inputs`', above.)
     references: list[dict] = []
-    run_ids = [str(detail.get("id") or ids[index]) for index, detail in enumerate(details)]
-    # Hold lines only when `holds` asks (Q-1886: no price read by default),
-    # each over the span every run's chart covers — asked of run 1's read.
-    common = common_reference_span(details) if holds else None
     # Every run's `/curve` read at once — each is independent, and in
-    # sequence they were most of a compare's wall clock (Q-1886).
-    curves = parallel_map(
-        lambda index: _run_curve_and_reference(
-            client,
-            run_ids[index],
-            curve_points,
-            common if index == 0 else None,
-            holds if index == 0 else (),
-        ),
-        range(len(run_ids)),
-    )
+    # sequence they were most of a compare's wall clock (Q-1886); started with the runs' rows (S2).
+    curves = [reads.take(read) for read in curve_reads]
     for index, detail in enumerate(details):
         run_id = run_ids[index]
         run: dict[str, Any] = {
@@ -1501,7 +1570,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # 3C-24 (level 1): the measured comparison of these versions, Keel's compare study, and whether this plan has it.
     attach_study_compare(extra, client, details)
     # Q-9758 (level 1): where a decision about the strategy these runs share is kept in Keel.
-    attach_decision_home(extra, shared_strategy)
+    attach_decision_home(extra, shared_strategy, run_ids)
     # L2-57 (level 1): runs of two or more strategies are a set; the read of them together is one call away.
     attach_set_read(extra, details, run_ids)
     # One cost model for the set when every run shares it (Q-2270); when they
@@ -1555,13 +1624,16 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
 
     extra["render"] = card_render_block("backtest", fallback_url=hero_url, ctx=ctx)
 
+    # agent-surface-quality (lane K2): level 1 on, `next` and the decision line lead the answer's own keys.
+    from . import _backtest_steps
+
     return OutcomeResult(
         run_id=None,
         hero_url=hero_url,
         share_url=None,
         summary_metrics=None,
         resource_uri=None,
-        extra=extra,
+        extra=_backtest_steps.answered(extra),
     )
 
 
@@ -2110,30 +2182,25 @@ def _study_subjects(details: list[dict]) -> list[str]:
     return refs[:_STUDY_SUBJECTS_MAX]
 
 
-#: Q-9758 (FR3 item 4): where a decision about a compared strategy lives in Keel, as a fact.
-DECISION_HOME = (
-    "A decision about {strategy} (keep, change, set aside, retire) is kept in Keel as a record: {record} of kind "
-    "decision, about {strategy}, with its choice."
-)
-#: Said after :data:`DECISION_HOME` where this surface lists ``keel_find`` too.
-DECISION_FOUND = " {find} returns it in a later session."
+def attach_decision_home(
+    extra: dict[str, Any], strategy_id: str | None, run_ids: list[str] | None = None
+) -> None:
+    """Q-9758, level 1 on only: ``decision_home``, where a compare's conclusion is kept in Keel, with the call that
+    keeps it (``_backtest_steps.record_line``; the opening Q-9758 proved is kept word for word).
 
-
-def attach_decision_home(extra: dict[str, Any], strategy_id: str | None) -> None:
-    """Q-9758, level 1 on only: ``decision_home`` on a compare of runs of one strategy, the end of a with-and-without
-    (J09 and W17 Sonnet, fix round 1 re-runs, decided and recorded nothing; a later session re-runs it). Said only
-    where this surface lists ``keel_record`` for the caller (level 1 and the service's ``records``), as a fact about
-    where the decision is kept, never a request to write one. Nothing is read."""
-    from keel.errors import tool_on_surface
-
+    agent-surface-quality (lane K2, spec 01 §4 K; report I §2.3): the line was said only for runs of ONE strategy and
+    named no call, in 20 of 47 compares, as the answer's last line; no record exists in prod. Runs of one strategy
+    get the decision about it; runs of several get a finding about the baseline run; both rest on the compared runs.
+    Said only where this surface lists ``keel_record`` for the caller, as a fact about where a conclusion is kept,
+    never a request to write one. Nothing is read."""
+    from ._backtest_steps import record_line
     from ._toolsets import level1_on
 
-    if not strategy_id or not level1_on() or not tool_on_surface("keel_record"):
+    if not level1_on():
         return
-    line = DECISION_HOME.format(strategy=strategy_id, record=tool_ref("keel_record"))
-    if tool_on_surface("keel_find"):
-        line += DECISION_FOUND.format(find=tool_ref("keel_find"))
-    extra["decision_home"] = line
+    line = record_line(strategy_id, run_ids)
+    if line:
+        extra["decision_home"] = line
 
 
 def attach_study_compare(extra: dict[str, Any], client: Any, details: list[dict]) -> None:
@@ -2618,8 +2685,8 @@ def _summarize_set(runs: list[dict]) -> str:
 #: `backtest_ids`' line while `members` is served (round 3b item 11, RW-28): the parameter's own line, never the
 #: hosted description (QD-85).
 LEVEL1_BACKTEST_IDS_TEXT = (
-    "Two to eight backtest_ids, the baseline first. Deltas are each run minus the first. With `members`, any of "
-    "them join the set, and none are needed."
+    "Two to eight run ids (`btr_...`, the `run_id` that `keel_backtest_run` returns), the baseline first. Deltas are "
+    "each run minus the first. With `members`, any of them join the set, and none are needed."
 )
 
 
@@ -2644,15 +2711,23 @@ def level1_compare_schema(schema: dict) -> dict:
     return out
 
 
-#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
-#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+#: Level 1, every host (agent-surface-quality spec 01 §3, lane K2; ASQ-7, ASQ-10, ASQ-18): what the tool does, in
+#: the person's words, with the tools it is not for in the first line (Q-1798: a host shows one line a tool), then
+#: when to use it, then the facts earlier rounds proved, every name the reviewed copy named kept. One text for the
+#: hosted connector's new definitions and for the CLI and local server with level 1 on.
+#: Sources: report P's opening for this tool, the strategy-fork-and-iterate skill ("versions are read side by side
+#: with one `keel_backtest_compare`"), the backtest-and-analyze skill ("results over different windows do not
+#: compare") and report I §2.3 (runs of separate strategies were never pointed at a compare).
 _LISTED_LEVEL1_BACKTEST_COMPARE = (
-    "Compares 2–8 completed backtests in one table; one run alone is `keel_backtest_summarize`. "
-    "Deltas against the first id and each run's cost "
-    "profile (resizes, turnover, fees), overlaid equity curves, notes when windows, engines, carry or "
-    "strategies differ, and, when the sources resolve, a declaration and step diff, in one call. "
-    "Saved versions of one strategy compare the same "
-    "way; `keel_strategy_restore` makes a chosen version the latest."
+    "Sets two to eight finished backtests side by side, which did better and why; not for one run alone "
+    "(`keel_backtest_summarize`). Use this when the person asks which version, setting or strategy is better, "
+    "after a change was tested against its base, or when several strategies were backtested over one window. "
+    "One table with deltas against the baseline (the first id, or `baseline`), each run's cost profile "
+    "(resizes, turnover, fees), overlaid equity curves and, when the sources resolve, a declaration and step "
+    "diff. Takes every id in one call, across versions of one strategy or across strategies; each run gets "
+    "Keel's verdict against the baseline, and notes say when windows, engines, carry or strategies differ. "
+    "`keel_strategy_restore` makes a chosen version the latest. `members` reads books and backtests together "
+    "as one set instead."
 )
 
 BACKTEST_COMPARE = register(
@@ -2678,21 +2753,7 @@ BACKTEST_COMPARE = register(
             "takes every id in one call; saved versions of one strategy compare the same "
             "way, and `keel_strategy_restore` makes a chosen version the latest."
         ),
-        level1_description=(
-            "Compare 2–8 completed backtests side by side — one run alone is "
-            "`keel_backtest_summarize`. One table with deltas against the baseline (the first id, or "
-            "`baseline`) and each run's cost profile (resizes, turnover, fees), "
-            "overlaid equity curves, notes when windows, engines, carry or strategies "
-            "differ, and — when the sources resolve — a declaration and step diff. Each run gets Keel's verdict "
-            "against the baseline (comparable, side by side, or not comparable, with every difference and the "
-            "run that would fix it, filled in); a pair comparable after lining up is lined up over the days both "
-            "held positions; each run's carry is apart from price; and what was tried is one sentence. "
-            "`keel_strategy_restore` makes a chosen version the latest. With `members`, books and backtests are "
-            "read together instead: the set's return, volatility, Sharpe and drawdown on the days every member "
-            "has, each pair's return correlation and holdings in common with Keel's verdict, each member's share "
-            "of the set's return and risk, the set without each member, and with `weights` a what-if. Nothing is "
-            "combined into one account."
-        ),
+        level1_description=_LISTED_LEVEL1_BACKTEST_COMPARE,
         input_schema={
             "type": "object",
             "required": ["backtest_ids"],

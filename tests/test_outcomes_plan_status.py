@@ -42,6 +42,23 @@ from keel.tools.outcomes._toolsets import (
 from . import _plan_catalog as cat
 
 
+@pytest.fixture(autouse=True)
+def _no_plans_link_line(monkeypatch):
+    """Since ASQ-9 (2026-12-21) an unbound plan read (the CLI, a local server) also carries Keel's plans page line
+    (``keel.plans_link.plan_read_line``). These tests read the plan's own state; the line's every arm is in
+    ``test_plans_link_claude``, so it is held off here."""
+    from keel import plans_link
+
+    real = plans_link.plan_read_line
+
+    def bound_only(tool_name):
+        # A test that binds a client (claude.ai's arms) reads the real line; an unbound read holds it off.
+        return real(tool_name) if plans_link._SESSION_CLIENT.get() is not None else None
+
+    monkeypatch.setattr("keel.tools.outcomes.plan_status.plan_read_line", bound_only)
+    monkeypatch.setattr("keel.plans_link.plan_read_line", bound_only)
+
+
 _bootstrap()
 
 TOOL = OUTCOMES["keel_plan_usage"]
@@ -411,7 +428,9 @@ def test_a_paid_plan_reads_the_same_way(_api_env):
             _opening(plan),
             f"Backtests: 4 of 1,000 used on {cat.display_name(plan)}; resets Sep 29.",
         ], plan
-    assert _opening("pro") == "Plan: Pro, the top plan; no plan includes more.", "non-vacuity: the top plan"
+    assert _opening("pro") == "Plan: Pro, the top plan; no plan includes more.", (
+        "non-vacuity: the top plan"
+    )
 
 
 @respx.mock
@@ -435,10 +454,12 @@ def test_the_top_plan_says_so_and_claude_reads_no_plans_link_there(_api_env):
 
     pro = points("pro")
     assert pro[0] == "Plan: Pro, the top plan; no plan includes more."
-    assert not any("usekeel.io/pricing" in p for p in pro), pro
+    assert not any("settings?tab=billing" in p or "usekeel.io/pricing" in p for p in pro), pro
     trader = points("trader")
     assert trader[0].startswith("Plan: Trader. ") and "include" in trader[0]
-    assert trader[-1].startswith("Keel's plans page: https://usekeel.io/pricing?"), trader
+    from keel.plans_link import plans_page
+
+    assert trader[-1].startswith(f"Keel's plans page: {plans_page()}&"), trader
     older = points("pro", served_higher=False)
     assert older[0] == "Plan: Pro.", older  # nothing served about other plans: no claim either way
     assert older[-1].startswith("Keel's plans page: "), older

@@ -14,7 +14,7 @@ The read is cached twice, so the CLI's start pays for it at most once per :data:
 - on disk at ``<KEEL_CONFIG_DIR>/level1.json``, keyed by the API URL and a hash of the credential (never the
   credential itself), so a different login or API never reads another's answer.
 
-No credential is signed out, not "could not tell": the read is never made (it would mint an anonymous org) and the
+No credential is signed out, not "could not tell": the read is never made (it would only be refused) and the
 state is :data:`SIGNED_OUT`, level 1 on with every capability keel-api serves when on (QD-115 and QD-117: level 1 is
 on for everyone, so a signed-out CLI lists the commands a sign-in will serve; RW-55, ``keel find`` and ``keel get``
 were "No such command" until signed in). "Could not tell" is never on: a non-2xx,

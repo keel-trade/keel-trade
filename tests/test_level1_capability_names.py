@@ -41,8 +41,10 @@ def _constants(path: Path) -> dict[str, str]:
 
 
 def _imported(path: Path, tree: ast.Module) -> dict[str, str]:
+    """Module constants a file imports relatively, at module level or inside a function (lane F3's paper start
+    imports ``paper_deploy.BOOKS_CAPABILITY`` in the function, where a module-level import would cycle)."""
     out: dict[str, str] = {}
-    for node in tree.body:
+    for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.level and node.module:
             base = path.parent
             for _ in range(node.level - 1):

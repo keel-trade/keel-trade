@@ -1410,8 +1410,10 @@ def test_the_next_line_reaches_the_model_through_the_text_block():
         runs={"data": [{"id": "btr_older", "status": "COMPLETED", "completed_at": recent}]},
     )
     text = view_tool_result(json.dumps(env), "keel_backtest_run").content[0].text
-    # R10A item 3: a card-backed answer carries no `card:` preface by default; the markdown leads
-    assert text.startswith("Backtest **Basic Template (ROC 20)** v3")
+    # A card-backed answer opens with the `card:` line (restored by agent-surface-quality); the markdown follows.
+    from keel.tools.outcomes._mcp_adapter import CARD_SHOWN_LINE
+
+    assert text.startswith(CARD_SHOWN_LINE + "\n\nBacktest **Basic Template (ROC 20)** v3")
     assert "\nnext: 2 completed runs on this strategy in the last hour" in text
 
 
@@ -1420,18 +1422,18 @@ def test_a_card_backed_text_block_says_the_card_already_shows_it(monkeypatch):
     pasted the tearsheet URLs the card already carried (claude.ai injects
     its own "the user can already see the result" note; ChatGPT does not).
 
-    R10A item 3 (guidelines audit P3, the 2026-12-16 claude.ai walk): the
-    fact is served ONCE, in the instructions head ("the card the host draws
-    already shows names, ids and links — explain it rather than repeat it"),
-    not as a ~40-token preface on every card answer. So by default a
-    card-backed result's text block is its markdown; the probe's other arm
-    (``KEEL_CARD_LINE_RETIRED=0``) opens it with CARD_SHOWN_LINE again; a
-    view tool with no card never carries it; and the line DESCRIBES what the
-    user sees — it never addresses the host or its classifier (the Q-1748
-    class).
+    R10A item 3 (2026-12-16) retired the line by default because the
+    instructions head says the fact once. Agent-surface-quality (2026-12-21,
+    spec 01 §4 K; usage review report H) restored it: claude.ai drops the
+    server instructions, so there the fact reached nothing the model reads.
+    So by default a card-backed result's text block opens with
+    CARD_SHOWN_LINE; the probe's other arm (``KEEL_CARD_LINE_RETIRED=1``)
+    serves the markdown alone; a view tool with no card never carries it; and
+    the line DESCRIBES what the person sees — it never addresses the host or
+    its classifier (the Q-1748 class) and says nothing about the reply.
 
-    # SEED (run 2026-12-16): make ``_channels.card_line_retired`` return
-    # False by default — the default arm reds; the other arm and the no-card
+    # SEED (run 2026-12-21): make ``_channels.card_line_retired`` return
+    # True by default — the default arm reds; the retired arm and the no-card
     # control stay green. Reverted by reversing the edit.
     """
     import json
@@ -1439,9 +1441,8 @@ def test_a_card_backed_text_block_says_the_card_already_shows_it(monkeypatch):
     from keel.tools.outcomes._mcp_adapter import CARD_SHOWN_LINE, view_tool_result
     from keel.widgets import CARD_TOOLS
 
-    from tests.test_policy_scan import HOST_ADDRESSED_RE
-
     from pipeline_engine.reference.system import assemble
+    from tests.test_policy_scan import HOST_ADDRESSED_RE
 
     # The retired line's fact is served once, where every host that draws cards and reads instructions reads it.
     assert "the card the host draws already shows names, ids and links" in assemble.head()
@@ -1449,11 +1450,11 @@ def test_a_card_backed_text_block_says_the_card_already_shows_it(monkeypatch):
     md = "Strategy **X** v2\nView in Keel: https://x"
     env = json.dumps({"view": {"markdown": md}})
     carded = view_tool_result(env, "keel_strategy_compose").content[0].text
-    assert carded == md  # default: no per-answer preface
-    monkeypatch.setenv("KEEL_CARD_LINE_RETIRED", "0")
-    carded = view_tool_result(env, "keel_strategy_compose").content[0].text
-    assert carded.startswith(CARD_SHOWN_LINE + "\n\n")
+    assert carded == CARD_SHOWN_LINE + "\n\n" + md  # default: the line opens the answer
     assert carded.rstrip().endswith("View in Keel: https://x")  # link line stays last
+    monkeypatch.setenv("KEEL_CARD_LINE_RETIRED", "1")
+    assert view_tool_result(env, "keel_strategy_compose").content[0].text == md  # the retired arm
+    monkeypatch.delenv("KEEL_CARD_LINE_RETIRED")
     # Control arm: a view tool with no card keeps its markdown verbatim.
     assert "keel_library_get" not in CARD_TOOLS
     plain = view_tool_result(env, "keel_library_get").content[0].text
@@ -1467,17 +1468,20 @@ def test_the_card_line_names_what_the_card_carries():
     links, and says what the ids and links in the text are for."""
     from keel.tools.outcomes._mcp_adapter import CARD_SHOWN_LINE
 
-    for fact in ("name, links and ids", "call it by name", "hosts without cards"):
+    for fact in ("its name, ids and links", "for tool calls", "hosts without cards"):
         assert fact in CARD_SHOWN_LINE, fact
+    # A fact about the card, nothing about the reply (agent-surface-quality spec 01 §3: no reply-handling).
+    for word in ("reply", "repeat", "restate", "explain", "summar"):
+        assert word not in CARD_SHOWN_LINE.lower(), word
 
 
 def test_a_dry_run_is_prefaced_as_a_draft_check_not_as_what_the_user_sees(monkeypatch):
     """Q-1896, the Q-1848 follow-up: a dry run's card is one quiet row, so the
     preface that says "what follows is shown to the user" was false for it and
     invited relaying parser internals. A dry run (either named signal) opens
-    with DRAFT_CHECK_LINE, which stays when CARD_SHOWN_LINE is retired (R10A
-    item 3): it says what THIS answer's card leaves out, which no instruction
-    can. A save opens with its markdown.
+    with DRAFT_CHECK_LINE, never CARD_SHOWN_LINE: it says what THIS answer's
+    card leaves out. A save opens with CARD_SHOWN_LINE (restored by
+    agent-surface-quality, 2026-12-21).
 
     # SEED (run 2026-09-23): make `_mcp_adapter._is_dry_run` return False —
     # both dry-run arms red while the save control arm stays green. Revert by
@@ -1502,9 +1506,9 @@ def test_a_dry_run_is_prefaced_as_a_draft_check_not_as_what_the_user_sees(monkey
         assert text.startswith(DRAFT_CHECK_LINE + "\n\n"), text[:80]
         assert CARD_SHOWN_LINE not in text
         assert text.endswith(md)  # the detail still reaches the model
-    # Control arm: a save carries no preface (CARD_SHOWN_LINE is retired by default).
+    # Control arm: a save opens with the card line, not the draft-check one.
     text = view_tool_result(saved, "keel_strategy_compose").content[0].text
-    assert text == "Strategy **X** v2"
+    assert text == CARD_SHOWN_LINE + "\n\n" + "Strategy **X** v2"
     assert DRAFT_CHECK_LINE != CARD_SHOWN_LINE
 
 

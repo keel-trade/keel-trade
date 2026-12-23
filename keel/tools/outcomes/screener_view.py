@@ -29,6 +29,20 @@ DESCRIPTION = (
     "`keel_screener_view_set`."
 )
 
+#: Level 1, the hosted connector (the copy every account is served, QD-115): one text for every host
+#: (agent-surface-quality spec 01 §3, lane K3; ASQ-18). It says the person's question, when the tool applies and
+#: what it is not for, and keeps every name the reviewed copies carry. Each line's source: handoffs/K3.md.
+_LISTED_LEVEL1_SCREENER_VIEW = (
+    "Shows a screen's latest results without running it: its outputs ranked at the last closed bar, from "
+    "its newest completed run or one still in flight. Use this when the person asks to see a screen "
+    "again, to rank it by another output or the other way round (`ranked_by`, `order`), or for the next "
+    "page of rows; none of these starts a run or uses the allowance. `strategy_id`, `run_id` or a "
+    "published `share_id` names the screen; with none, the account's newest run. `view` previews control "
+    "values without saving. Not for a fresh ranking (`keel_screener_run`) or a backtest's result "
+    "(`keel_backtest_summarize`). `include_view_source=true` adds the saved view and its revision for "
+    "`keel_screener_view_set`."
+)
+
 REQUIRED_ACTION = "backtest.screener.read"
 
 
@@ -150,6 +164,8 @@ PROPERTIES = {
 TOOL = register(
     OutcomeTool(
         name="keel_screener_view",
+        listed_level1_description=_LISTED_LEVEL1_SCREENER_VIEW,
+        level1_description=_LISTED_LEVEL1_SCREENER_VIEW,
         cli_path=("screener", "view"),
         toolset="read-only",
         description=DESCRIPTION,

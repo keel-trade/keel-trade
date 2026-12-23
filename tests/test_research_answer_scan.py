@@ -1,38 +1,47 @@
-"""The policy scan over every study answer shape, for each plan, on the listed profile (research spec 14 §4 items 4
-and 12, §3.3; Q-8790, Q-8791).
+"""The policy scan over every study answer shape, for each plan, as ChatGPT reads it and as claude.ai reads it
+(research spec 14 §4 items 4 and 12, §3.3; Q-8790, Q-8791; the per-host line of ASQ-9, ASQ-18 and O-2,
+agent-surface-quality review C M1 and C4, 2026-12-21).
 
-Spec 14 changed what the directory connector says about plans: a ready answer says what the account's plan runs
-without and names no other plan (SC-5, SC-6), and a plan the account's plan does not run leads with the served
-clause that names them (SC-4, R6). This renders each answer shape of §3.3 through the real server
-(``create_server().call_tool`` on the listed profile) for a Free, a Trader, a Quant and a Pro caller, each fixture's
-plan names read from ``libs/platform_auth/plans.yaml`` (never a literal), and holds every one to:
+Spec 14 held the whole listed profile to "a ready answer names no other plan" (SC-5, SC-6). ASQ-9 and O-2 replaced
+that reading: plans are named on every host except ChatGPT (and Codex), where no answer names a plan but the
+account's own. The boundary is ``_research_commands.answer_for_host`` (``keel.plans_link.plans_shown``). This renders
+each answer shape of §3.3 through the real server (``create_server().call_tool`` on the listed profile) for a Free,
+a Trader, a Quant and a Pro caller, each fixture's plan names read from ``libs/platform_auth/plans.yaml`` (never a
+literal), once bound as ChatGPT and once as Claude.
 
-  (a) ``FORBIDDEN_TEXT_RE`` (07 §8.4's word table) finds nothing in the lines this batch adds or moves: the
-      not-ready lead and its ``Noted:`` framing, the runs-without line, the finding's lead, its way line and the
-      ``Planned, not run here`` line's own words. A served validator message, a footing or a field name is not the
-      scan's subject (07 §8.4 governs titles, descriptions, schema text and the help topic; rule words such as
-      "trades" in ``STUDY_ADDRESS_INERT`` and the footing's "the coins … trades" ship today);
-  (b) ``plan_name_violations`` finds nothing: a plan is named in the served clause, with exactly the served names;
-  (c) on a READY answer a paid plan is named only in the served study-count line (``words.allowance``, D-14's
-      clause beside a count, served byte for byte: spec 14 SC-6 as amended), and ``scope`` on every answer names
-      none;
-  (d) a finding names plans in the served clause (and its own ``more_plans``), in the served study-count line its
-      data carries, and nowhere else;
+On ChatGPT every answer is held to:
+
+  (a) ``FORBIDDEN_TEXT_RE`` (07 §8.4's word table) finds nothing in the lines spec 14 adds or moves: the not-ready
+      lead and its ``Noted:`` framing, the runs-without line, the finding's lead, its way line and the ``Planned, not
+      run here`` line's own words;
+  (b) ``plan_name_violations`` with NO served names finds nothing: no clause names a plan, and the account's own plan
+      appears only in a sentence about itself;
+  (c) a READY answer names no paid plan anywhere: its count line is the served count and reset, then "Other plans
+      include more. Plans are managed in the Keel web app." where keel-api named plans (``plans_link``'s owned
+      words), and ``scope`` names none; a plan without re-picking says what it runs without, once;
+  (d) a finding leads with its wall, which says every allowed fact in order ("… not included in this account's plan.
+      Other plans include it.", or the size the plan runs and "Other plans include more.", what the plan runs, where
+      plans are managed) and names no plan; ``more_plans`` is empty; the top plan's wall says nothing of other plans;
   (e) the top plan's answers name no plan;
-  (f) no rendered study rule names a CLI command (``keel research …``): every catalog code as a not-ready plan
-      renders it, ``STUDY_STEP_UNKNOWN`` with its served fix among them.
+  (f) no rendered study rule names a CLI command (``keel research …``).
 
-SEEDS (in this file, each a control beside the arm it proves; and by edit, reversed, 2026-12-03):
+On Claude (the replacement arm for what spec 14 held the listed profile to): (g) the same shapes name the plans as
+served: the count line byte for byte, a finding's wall and ``more_plans``, a locked row's plans; and they name only
+the account's own plan and plans the server served for that shape.
+
+SEEDS (in this file, each a control beside the arm it proves; and by edit, reversed, 2026-12-21):
   * (c): ``test_seeded_c_a_row_left_as_served_…`` leaves the locked rows as served (``_row_without_plan_names``
-    patched to identity) and ``test_seeded_c_the_served_runs_without_sentence_…`` lets keel-api's runs-without
-    sentence through (``_OTHER_PLAN_WORDS`` emptied): each time the same reader finds a plan name on the ready
-    answer OUTSIDE the count line. The control is in (c) itself: the count line's clause names the plans and the
-    arm is green. By edit (2026-12-03, reversed): ``strip_other_plans`` returning its input -> (b), (c) and (d) red
-    for the plans whose rows name plans; ``strip_other_plans`` reading ``words.card_allowance`` into
-    ``words.allowance`` (the swap this file once pinned) -> (c) and (d) red for Free, Trader and Quant on "the
-    count line is served as is" (6 red, 12 green), green for Pro, the top plan, whose count line has no clause.
-  * (d): ``test_seeded_d_…`` adds a plan name outside the served clause and ``plan_name_violations`` reports it.
-Non-vacuity: ``test_every_shape_was_rendered`` counts the answers per shape and per plan.
+    patched to identity) and ``test_seeded_c_the_text_rule_off_…`` returns every string as served
+    (``keel.errors.text_without_plans`` patched to identity): each time the same reader finds a plan name on the
+    ready answer.
+  * By edit (md5 checked): ``answer_for_host`` returning its input on every host -> (b) red for all four plans, (c)
+    for Free, Trader and Quant, (d) for all four, and the three seeded controls (14 red); (e) and (g) green.
+    ``refusal_for_host`` returning the error untouched -> (b) red for Free alone, on the not-ready shape (its served
+    ``plan_fit``): 1 red. ``answer_for_host`` keyed on the listed profile again -> (g) red for Free, Trader and
+    Quant (claude.ai's plans gone) and the (d) seed's Claude half.
+  * (d): ``test_seeded_d_…`` adds a plan name to a ChatGPT finding and ``plan_name_violations`` reports it.
+Non-vacuity: ``test_every_shape_was_rendered`` counts the answers per shape and per plan; (g) proves the served
+bodies name plans in every shape the ChatGPT arms read.
 """
 
 from __future__ import annotations
@@ -46,6 +55,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from keel import plans_link
 from keel.errors import join_plan_names, translate_http_error
 
 from . import _plan_catalog as cat
@@ -227,8 +237,14 @@ ISSUES = [
 ]  # fmt: skip
 
 
-def _shapes(plan: str) -> dict[str, tuple[object, list[str]]]:
-    """Every answer shape for ``plan``: name -> (the MCP result, the plan names its served clause may carry)."""
+def _shapes(plan: str, client: str = "ChatGPT") -> dict[str, tuple[object, list[str]]]:
+    """Every answer shape for ``plan`` as ``client`` reads it: name -> (the MCP result, the plan names keel-api served
+    for the shape's own limit)."""
+    with plans_link.client_context(client):
+        return _shapes_bound(plan)
+
+
+def _shapes_bound(plan: str) -> dict[str, tuple[object, list[str]]]:
     out: dict[str, tuple[object, list[str]]] = {}
     body, more = _ready(plan)
     out["ready"] = (_call("listed", "keel_research_plan", {"template": "check"}, body), more)
@@ -277,7 +293,13 @@ def _batch_lines(shape: str, result) -> list[str]:
     """The lines of an answer that research spec 14 adds or moves (the subject of (a))."""
     lines = _lines(result)
     if shape == "ready":
-        return [x for x in lines if x.startswith("This account's plan runs this")]
+        # the runs-without line: keel-api's sentence with its plans withheld (ChatGPT), or the SDK's own by step label
+        return [
+            x
+            for x in lines
+            if x.startswith("This account's plan runs this")
+            or x.startswith("Nearby settings and re-pick are ")
+        ]
     if shape == "not_ready":
         return [lines[0], *("Noted:" for x in lines if x.startswith("Noted: "))]
     planned = next(i for i, x in enumerate(lines) if x.startswith("Planned, not run here: "))
@@ -287,6 +309,22 @@ def _batch_lines(shape: str, result) -> list[str]:
 def _count_line(plan: str) -> str:
     """The study-count line keel-api serves ``plan`` on these fixtures (``words.allowance``), clause and all."""
     return _ready(plan)[0]["words"]["allowance"]
+
+
+#: The same line where plans are not shown: the count and the reset.
+PLAIN_COUNT = "Used 1 of 2 studies; resets Dec 30."
+#: What the served more clause and "Plans are changed …" read where plans are not shown (``plans_link``'s owned
+#: words, founder 2026-12-21: every fact OpenAI's rule allows, no plan named).
+OTHER_MORE, OTHER_IT = "Other plans include more.", "Other plans include it."
+MANAGED = "Plans are managed in the Keel web app."
+
+
+def _chatgpt_count(plan: str) -> str:
+    """``plan``'s count line as ChatGPT reads it: the count and the reset, and where keel-api named the plans that
+    include more studies, that other plans do and where plans are managed. The top plan's is the count alone."""
+    return (
+        f"{PLAIN_COUNT} {OTHER_MORE} {MANAGED}" if _more(plan, "research_studies") else PLAIN_COUNT
+    )
 
 
 def _without(said: str, line: str) -> str:
@@ -303,86 +341,146 @@ def _paid(said: str) -> list[str]:
 
 @pytest.fixture(scope="module")
 def answers() -> dict[str, dict[str, tuple[object, list[str]]]]:
-    return {plan: _shapes(plan) for plan, _ in PLANS}
+    """Every shape for every plan, as ChatGPT reads it."""
+    return {plan: _shapes(plan, "ChatGPT") for plan, _ in PLANS}
+
+
+@pytest.fixture(scope="module")
+def shown() -> dict[str, dict[str, tuple[object, list[str]]]]:
+    """The same shapes as claude.ai reads them."""
+    return {plan: _shapes(plan, "Claude") for plan, _ in PLANS}
 
 
 @pytest.mark.parametrize("plan", [p for p, _ in PLANS])
 def test_every_answer_passes_the_word_table_and_the_plan_name_rule(plan: str, answers) -> None:
-    """(a) and (b), over every shape."""
-    for shape, (result, more) in answers[plan].items():
+    """(a) and (b), over every shape, on ChatGPT."""
+    for shape, (result, _) in answers[plan].items():
         said = _said(result)
         RENDERED[(plan, shape)] = RENDERED.get((plan, shape), 0) + 1
         batch = _batch_lines(shape, result)
         assert batch or (shape == "ready" and _has(plan, "feature:research_repick")), (plan, shape)
         assert not FORBIDDEN_TEXT_RE.findall("\n".join(batch)), (plan, shape, batch)
-        # `more` is the served list of the shape's own limit; a not-ready plan's finding is the map's. The count
-        # line names the plans that include more studies, a list of its own, so it is held to that list apart.
-        count = _count_line(plan)
-        studies = _more(plan, "research_studies")
-        assert plan_name_violations(count, own=_own(plan), more=studies) == [], (plan, shape)
-        rest = said if shape == "not_ready" else _without(said, count)
-        assert (
-            plan_name_violations(rest, own=_own(plan), more=[] if shape == "ready" else more) == []
-        ), (plan, shape)
+        # no served names are allowed for: any clause naming a plan, and a plan name anywhere but the account's own
+        # in a sentence about itself, is a violation
+        assert plan_name_violations(said, own=_own(plan), more=[]) == [], (plan, shape)
+        assert CHANGED not in said and "which plans" not in said and "included on" not in said, (
+            plan,
+            shape,
+        )
         assert not CLI_RE.search(said), (plan, shape)
 
 
 @pytest.mark.parametrize("plan", [p for p, _ in PLANS])
-def test_c_a_ready_answer_names_a_paid_plan_only_in_the_count_line(plan: str, answers) -> None:
-    result, studies = answers[plan]["ready"]
+def test_c_a_ready_answer_on_chatgpt_names_no_paid_plan(plan: str, answers) -> None:
+    result, _ = answers[plan]["ready"]
     assert result.structured_content["ready"] is True
-    # the count line is served as is: once in the text, and in the data
-    count = _count_line(plan)
-    assert _lines(result).count(count) == 1, (plan, count)
-    assert result.structured_content["words"]["allowance"] == count
-    # control: its clause names the plans that include more (none at the top), and that is not a finding here
-    assert bool(_paid(count)) == bool(studies) and all(n in count for n in studies), (plan, count)
-    # outside that line, a ready answer names no paid plan: not in the runs-without line, not in a locked row
-    rest = _without(_said(result), count)
-    assert _paid(rest) == [], (plan, _paid(rest))
+    # the count line keeps the count and the reset, once in the text and in the data; its more clause is off
+    assert _lines(result).count(_chatgpt_count(plan)) == 1, plan
+    assert result.structured_content["words"]["allowance"] == _chatgpt_count(plan)
+    # a ready answer names no paid plan: not in the count line, the runs-without line or a locked row
+    assert _paid(_said(result)) == [], (plan, _paid(_said(result)))
     for shape, (res, _) in answers[plan].items():
         scope = res.structured_content.get("scope")
         assert isinstance(scope, dict) and scope["study_types"]["included"], (plan, shape)
         assert _paid(json.dumps(scope)) == [] and _own(plan) not in json.dumps(scope), (plan, shape)
     if not _has(plan, "feature:research_repick"):
-        # SC-5: and it says what the plan runs without, once
-        assert "This account's plan runs this Check without: " in _said(result)
+        # SC-5: and it says what the plan runs without, once, in keel-api's sentence with its plans withheld
+        without = (
+            f"Nearby settings and re-pick are not included in this account's plan. {OTHER_IT} The rest of the "
+            f"Check runs on {_own(plan)}. {MANAGED}"
+        )
+        assert _lines(result).count(without) == 1, plan
+        locked = [s for s in result.structured_content["steps"] if s.get("locked")]
+        assert len(locked) == 3  # nothing is hidden: the rows stay
 
 
 @pytest.mark.parametrize("plan", [p for p, _ in PLANS])
-def test_d_a_finding_names_plans_only_in_the_served_clause(plan: str, answers) -> None:
+def test_d_a_finding_on_chatgpt_says_the_fact_and_names_no_plan(plan: str, answers) -> None:
     for shape, (result, more) in answers[plan].items():
         if shape in ("ready", "not_ready"):
             continue
         structured = result.structured_content
         assert structured["ready"] is False, (plan, shape)
-        wall = structured["plan_fit"]["findings"][0]["what"]
+        finding = structured["plan_fit"]["findings"][0]
+        wall = finding["what"]
         assert _lines(result)[0] == wall, (plan, shape)  # the finding leads
-        rest = _without(_said(result), wall)
-        rest = rest.replace(json.dumps(more), "[]")
-        # the count line the data carries is the served one (SC-6 as amended); the text of a finding prints none
-        count = structured["words"].get("allowance")
-        assert count == _count_line(plan), (plan, shape)
-        assert count not in _lines(result), (plan, shape)
-        rest = _without(rest, count)
-        assert _paid(rest) == [], (plan, shape, _paid(rest))
-        if more:
-            assert f"included on {join_plan_names(more)}." in wall or " more." in wall
+        assert finding["more_plans"] == [], (plan, shape)
+        assert structured["words"]["limit"] == wall, (plan, shape)
+        assert structured["words"].get("allowance") == _chatgpt_count(plan), (plan, shape)
+        # the fact the emptied names stood for stays as data, and is absent where the server named none
+        assert finding.get("other_plans_include_more") is (True if more else None), (plan, shape)
+        # no plan but the account's own, which a wall names in a sentence about itself ("Trader runs the Check")
+        others = [n for n in cat.all_plan_names() if n != _own(plan)]
+        named = re.findall(r"\b(?:" + "|".join(others) + r")\b", _said(result))
+        assert named == [], (plan, shape, named)
+        # every allowed fact, in order: what is not in the plan (or the numbers), that other plans include it or
+        # more (only where the server said so), what this plan runs, where plans are managed
+        if shape.startswith("finding_"):
+            kind = shape.removeprefix("finding_")
+            assert more, (plan, shape)  # a study type the plan lacks is one another plan has
+            assert wall == (
+                f"{TEMPLATES[kind]} are not included in this account's plan. {OTHER_IT} {_own(plan)} runs the "
+                f"Check, which covers costs, delay and chance. {MANAGED}"
+            )
+        elif shape == "map_size":
+            said = "This map has 500 settings; the most this account's plan can run is 25. Narrow an axis."
+            assert wall == " ".join([said, *([OTHER_MORE] if more else []), MANAGED])
+        else:
+            said = "This study was not run and nothing was charged. You have used 2 of 2 studies; they reset Dec 30."
+            assert wall == " ".join([said, *([OTHER_MORE] if more else []), MANAGED])
+        assert (OTHER_MORE in wall or OTHER_IT in wall) is bool(more), (plan, shape)
 
 
-def test_e_the_top_plans_answers_name_no_plan(answers) -> None:
-    assert set(answers[TOP]) == {
-        "ready",
-        "not_ready",
-        "map_size",
-        "studies_used_up",
-    }  # it lacks no study type
+def test_e_the_top_plans_answers_name_no_plan(answers, shown) -> None:
+    for got in (answers, shown):
+        assert set(got[TOP]) == {
+            "ready",
+            "not_ready",
+            "map_size",
+            "studies_used_up",
+        }  # it lacks no study type
+        for shape, (result, more) in got[TOP].items():
+            assert more == [] and _paid(_said(result)) == [], shape
+            assert "Other plans include" not in _said(result), (
+                shape
+            )  # true of no plan above the top one
+            assert "plan_fit" not in result.structured_content or not any(
+                f["more_plans"] for f in result.structured_content["plan_fit"]["findings"]
+            )
     assert _paid(_count_line(TOP)) == []  # its count line has no clause
-    for shape, (result, more) in answers[TOP].items():
-        assert more == [] and _paid(_said(result)) == [], shape
-        assert "plan_fit" not in result.structured_content or not any(
-            f["more_plans"] for f in result.structured_content["plan_fit"]["findings"]
-        )
+
+
+@pytest.mark.parametrize("plan", [p for p, _ in PLANS])
+def test_g_claude_reads_the_plans_as_served(plan: str, shown) -> None:
+    """(g), the replacement for what spec 14 held the listed profile to: claude.ai's answers are keel-api's, plans
+    named; and each names only the account's own plan and plans keel-api served for it."""
+    studies = _more(plan, "research_studies")
+    repick = _more(plan, "feature:research_repick")
+    count = _count_line(plan)
+    named_somewhere = False
+    for shape, (result, more) in shown[plan].items():
+        said = _said(result)
+        structured = result.structured_content
+        if shape == "ready":
+            assert _lines(result).count(count) == 1 and structured["words"]["allowance"] == count
+            if repick:
+                assert f"included on {join_plan_names(repick)}" in said
+        elif shape != "not_ready":
+            finding = structured["plan_fit"]["findings"][0]
+            assert _lines(result)[0] == finding["what"] and finding["more_plans"] == more
+            if more:
+                assert (
+                    f"included on {join_plan_names(more)}." in finding["what"]
+                    or " more." in finding["what"]
+                )
+        allowed = {_own(plan), *more, *studies, *repick}
+        if shape == "not_ready":
+            allowed |= set(_more(plan, "feature:research_template_map"))
+        found = set(re.findall(r"\b(?:" + "|".join(cat.all_plan_names()) + r")\b", said))
+        assert found <= allowed, (plan, shape, found - allowed)
+        named_somewhere |= bool(found - {_own(plan)})
+        assert not CLI_RE.search(said), (plan, shape)
+    assert named_somewhere is (plan != TOP), plan
 
 
 def test_f_no_rendered_study_rule_names_a_cli_command() -> None:
@@ -425,45 +523,46 @@ def test_f_no_rendered_study_rule_names_a_cli_command() -> None:
     assert CLI_RE.search("Run keel research steps to list them.")  # the scan can fail
 
 
-def _ready_outside_the_count_line(plan: str) -> str:
-    """(c)'s own reading of a ready answer: everything it says, less the served count line."""
+def _ready_on_chatgpt(plan: str) -> str:
+    """(c)'s own reading of a ready answer: everything it says, as ChatGPT reads it."""
     body, _ = _ready(plan)
-    result = _call("listed", "keel_research_plan", {"template": "check"}, body)
-    return _without(_said(result), _count_line(plan))
+    with plans_link.client_context("ChatGPT"):
+        result = _call("listed", "keel_research_plan", {"template": "check"}, body)
+    return _said(result)
 
 
 def test_seeded_c_a_row_left_as_served_puts_the_plan_names_back(monkeypatch) -> None:
-    """Seed: a locked row left as served ("Nearby settings: included on Trader, Quant and Pro.") on a ready answer.
-    Control first: unseeded, the same reading finds none (the count line's clause is not what this arm reads)."""
+    """Seed: a locked row left as served (``more``: "Trader, Quant and Pro") on a ready answer. Control first:
+    unseeded, the same reading finds none."""
     from keel.tools.outcomes import _research_commands as rc
 
-    assert _paid(_ready_outside_the_count_line("free")) == []
+    assert _paid(_ready_on_chatgpt("free")) == []
     monkeypatch.setattr(rc, "_row_without_plan_names", lambda row: row)
-    said = _ready_outside_the_count_line("free")
-    assert _paid(said) and "Nearby settings: included on " in said
+    said = _ready_on_chatgpt("free")
+    assert _paid(said) and '"more": "' in said
 
 
-def test_seeded_c_the_served_runs_without_sentence_puts_the_plan_names_back(monkeypatch) -> None:
-    """Seed: keel-api's runs-without sentence let through ("Nearby settings and re-pick are included on Trader, Quant
-    and Pro. The rest of the Check runs on Free. …"), which is what would name a plan in the runs-without line of a
-    ready answer. Unseeded, that line is the SDK's own, by step label, and names none."""
-    from keel.tools.outcomes import _research_commands as rc
+def test_seeded_c_the_text_rule_off_puts_the_plan_names_back(monkeypatch) -> None:
+    """Seed: every served string returned as served (the text rule off), which is what names a plan in the count
+    line of a ready answer ("… Trader, Quant and Pro include more. Plans are changed in the Keel web app.").
+    Unseeded, the count line is the count and the reset."""
+    import keel.errors
 
-    plain = _ready_outside_the_count_line("free")
-    assert "This account's plan runs this Check without: " in plain and _paid(plain) == []
-    monkeypatch.setattr(rc, "_OTHER_PLAN_WORDS", frozenset())
-    said = _ready_outside_the_count_line("free")
-    assert _paid(said) and "Nearby settings and re-pick are included on " in said
+    plain = _ready_on_chatgpt("free")
+    assert PLAIN_COUNT in plain and _paid(plain) == [] and CHANGED not in plain
+    monkeypatch.setattr(keel.errors, "text_without_plans", lambda text: text)
+    said = _ready_on_chatgpt("free")
+    assert _paid(said) and " include more. " in said and CHANGED in said
 
 
-def test_seeded_d_a_plan_named_outside_the_clause_is_a_violation(answers) -> None:
+def test_seeded_d_a_plan_named_on_a_chatgpt_finding_is_a_violation(answers, shown) -> None:
     result, more = answers["free"]["finding_map"]
     said = _said(result)
-    assert plan_name_violations(said, own="Free", more=more) == []  # control: as rendered
-    assert plan_name_violations(said + "\nQuant runs larger maps.", own="Free", more=more)
-    assert plan_name_violations(
-        said, own="Free", more=["Pro"]
-    )  # a clause naming other than the served list
+    assert more and plan_name_violations(said, own="Free", more=[]) == []  # control: as rendered
+    assert plan_name_violations(said + "\nQuant runs larger maps.", own="Free", more=[])
+    # and the answer claude.ai reads for the same body is a violation of ChatGPT's rule: the rule can fail on a
+    # rendered answer, not only on a typed sentence
+    assert plan_name_violations(_said(shown["free"]["finding_map"][0]), own="Free", more=[])
 
 
 def test_every_shape_was_rendered(answers) -> None:

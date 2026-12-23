@@ -549,12 +549,9 @@ def test_workspace_family_descriptions_state_the_model():
     the source of truth; the checkout is a working copy; write-through
     defaults; conflicts stop.
 
-    `keel_live_deploy` is intentionally NOT in these lists (D28,
-    sdk-v0.7.0): going live is a web-app handoff, and the in-terminal
-    write-through/direct path is a hidden env-gated escape hatch, so its
-    user-facing description guides ONLY to the web app and no longer
-    states the write-through model. `keel_backtest_run` keeps it — write-
-    through is on its normal, non-hidden path."""
+    `keel_live_deploy` is intentionally NOT in these lists: its description
+    is about real orders, and its `auto_push` parameter states the
+    write-through. `keel_backtest_run` keeps it."""
     for tool in (
         "keel_strategy_checkout",
         "keel_strategy_push",

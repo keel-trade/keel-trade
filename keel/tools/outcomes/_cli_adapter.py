@@ -583,8 +583,10 @@ def _emit_cli_error(err: KeelError, fmt: str, *, tool: str, args: dict) -> None:
     import sys
 
     from keel.errors import refusal_shape
+    from keel.output import with_plans_line
 
     envelope = cli_next(refusal_shape(err.to_envelope(), tool=tool, args=args))
+    envelope, plans_line = with_plans_line(envelope)
     if fmt in {"json", "table", "tsv"}:
         text = json.dumps(envelope, indent=2)
     else:
@@ -598,6 +600,8 @@ def _emit_cli_error(err: KeelError, fmt: str, *, tool: str, args: dict) -> None:
                 f"{nxt['tool']} {json.dumps(nxt.get('args') or {}, default=str)}"
             )
             lines.append(f"  next: {said}")
+        if plans_line:
+            lines.append(f"  {plans_line}")
         text = "\n".join(lines)
     sys.stderr.write(text + "\n")
     sys.stderr.flush()

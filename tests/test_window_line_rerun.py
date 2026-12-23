@@ -228,9 +228,11 @@ class TestTheApproachSentence:
     descriptions are at their ratified ceiling; parameter copy is outside)."""
 
     TEXT = (
-        "Windows default by clock (shorter on fine clocks). To compare variants — another "
-        "clock, parameters or universe — run the first, then pass its start_date/end_date "
-        "to the others; a finer clock may take longer, and a start before its data is "
+        # Review C (2026-12-21, the scanner list): the approach said as a fact ("To compare variants … run the
+        # first, then pass …" read as an order to the model); the facts are Q-2422's.
+        "Windows default by clock (shorter on fine clocks). Variants (another clock, parameters or "
+        "universe) compare over one window when each carries the first run's start_date and "
+        "end_date; a finer clock may take longer, and a start before its data is "
         "moved and named."
     )
 

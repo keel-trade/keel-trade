@@ -1030,6 +1030,13 @@ def study_text(env: Mapping[str, Any], *, level1: bool = False) -> str:
     if headline.get("sentence"):
         lines.append(str(headline["sentence"]))
     lines.append(footing_words(env.get("footing")) or "")
+    # Agent-surface-quality (spec 01 §4 K, lane K3): a done study's checks not met with the read behind the first,
+    # and where a finding is kept, near the top (`_study_next`); None with level 1 off, so the text is today's.
+    from ._study_next import study_after
+
+    after = study_after(env, level1=level1)
+    if after:
+        lines.append(Keep(after))
     lines.extend(_headline_lines(env))
     lines.append(_best_settings_line(env) or "")
     # 06 §4.10, RL-10: a what-if step (a strategy blend) says so, in its served words.
@@ -1443,6 +1450,20 @@ def plan_way(env: Mapping[str, Any]) -> tuple[str, str, dict[str, Any] | None] |
     return None
 
 
+def grid_wall_line(env: Mapping[str, Any]) -> str | None:
+    """The grid wall's agent sentences (``keel.limit_copy.grid_wall_words``) for the first of the plan's served limits
+    whose unit is a grid the account's plan lacks (a settings map, nearby settings and re-pick); None otherwise
+    (agent-surface-quality D5)."""
+    from keel.limit_copy import grid_wall_words
+
+    for lim in env.get("limits") or []:
+        unit = lim.get("unit") if isinstance(lim, Mapping) else None
+        words = grid_wall_words(unit) if isinstance(unit, str) else None
+        if words is not None:
+            return words
+    return None
+
+
 #: The tool that reads a study: a way forward whose call is Keel's published study of the subject (Q-8990 item 5;
 #: keel-api's ``research_backend.READ_TOOL``).
 READ_TOOL = "keel_research_get"
@@ -1593,6 +1614,11 @@ def plan_text(env: Mapping[str, Any]) -> str:
             x for x in (kind, str(study.get("title") or ""), str(words.get("work") or "")) if x
         )
         found.append(f"{PLANNED_NOT_RUN_HERE}: {planned}")
+        # Agent-surface-quality D5 (ASQ-14): at the wall of a grid the plan lacks, that grids exist and are not on
+        # this plan, that asking again is refused the same way, and that one setting per backtest runs instead.
+        grid = grid_wall_line(env)
+        if grid is not None:
+            found.append(Keep(grid))
         return _cap(found, f"View in Keel: {(env.get('links') or {}).get('app', '')}")
     if words.get("allowance"):
         lines.append(str(words["allowance"]))

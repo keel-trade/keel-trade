@@ -348,7 +348,11 @@ def render_help(envelope: dict) -> str | None:
                     )
                 )
         lines += ["", str(envelope.get("note") or "")]
-        rest = _details(envelope, {"topic", "lead", "outline", "note"})
+        # Agent-surface-quality D4: the lead section, in full, after the outline that addresses the rest.
+        section = envelope.get("section")
+        if isinstance(section, dict) and section.get("body"):
+            lines += ["", f"`{section.get('address')}`:", "", str(section["body"]).rstrip()]
+        rest = _details(envelope, {"topic", "lead", "outline", "note", "section"})
         if rest:
             lines += ["", rest]
         return "\n".join(lines) + "\n"

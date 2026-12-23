@@ -3,9 +3,10 @@
 
 Every card-backed listed tool's DESCRIPTOR `_meta` carries
 `openai/widgetDescription`: a fact about what the card shows, ≤ 200 chars,
-clean under the listed word rules. `CARD_SHOWN_LINE` is retired by default
-since R10A item 3 (its fact is in the instructions head);
-`KEEL_CARD_LINE_RETIRED=0` serves it again: every state is asserted.
+clean under the listed word rules. `CARD_SHOWN_LINE` is served by default
+(restored by agent-surface-quality, 2026-12-21: claude.ai drops the
+instructions head that says its fact); `KEEL_CARD_LINE_RETIRED=1` retires it:
+every state is asserted.
 
 SEED (run 2026-09-23, reverted by reversing the edit): insert "deploy" into
 the live string — `test_the_descriptions_are_word_rule_clean` reds; the
@@ -63,9 +64,10 @@ def test_every_listed_card_tool_publishes_one(monkeypatch) -> None:
         assert meta.get("openai/widgetDescription") == WIDGET_DESCRIPTIONS[CARD_TOOLS[name]], name
 
 
-@pytest.mark.parametrize("retired,shown", [("", False), ("1", False), ("0", True)])
+@pytest.mark.parametrize("retired,shown", [("", True), ("0", True), ("1", False)])
 def test_the_card_line_is_probe_gated(monkeypatch, retired: str, shown: bool) -> None:
-    """R10A item 3: retired unless the probe's other arm (``0``) asks for it; its fact is in the instructions head."""
+    """Served unless the probe's other arm (``1``) retires it (R10A item 3 retired it by default; agent-surface-quality
+    restored it, 2026-12-21)."""
     from keel.tools.outcomes._mcp_adapter import CARD_SHOWN_LINE, view_tool_result
 
     monkeypatch.setenv("KEEL_CARD_LINE_RETIRED", retired)

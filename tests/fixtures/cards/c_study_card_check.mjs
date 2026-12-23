@@ -383,6 +383,70 @@ const PROBE = () => {
   };
 };
 
+/* Q-11198: wait for the card to finish drawing, not a fixed pause. The card's own timers are a 0 ms re-fit and a
+ * 50 ms size-report fallback (host-adapter.js), so "settled" is: fonts loaded, then the frame's layout (scroll size,
+ * element count, text length) and every host iframe's height read the same on two consecutive samples, each taken
+ * two animation frames apart, at least 60 ms after the wait began. Bounded at `cap` ms: a card still moving then is
+ * measured as it stands, as the fixed pause measured it. */
+async function settle(page, frame, cap = 2000) {
+  const t0 = Date.now();
+  await frame.evaluate(() =>
+    document.fonts ? document.fonts.ready.then(() => 1) : 1,
+  );
+  let last = null;
+  while (Date.now() - t0 < cap) {
+    const inner = await frame.evaluate(
+      () =>
+        new Promise((r) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              const d = document.documentElement;
+              r(
+                [
+                  d.scrollWidth,
+                  d.scrollHeight,
+                  document.getElementsByTagName("*").length,
+                  document.body ? document.body.textContent.length : 0,
+                ].join(","),
+              );
+            }),
+          ),
+        ),
+    );
+    const outer =
+      frame === page.mainFrame()
+        ? ""
+        : await page.evaluate(() =>
+            Array.from(document.querySelectorAll("iframe"))
+              .map((f) => f.style.height)
+              .join(","),
+          );
+    const sig = inner + "|" + outer;
+    if (sig === last && Date.now() - t0 >= 60) return;
+    last = sig;
+  }
+}
+
+/* The card has its answer: #card-body is present and no longer the busy skeleton (host-adapter's clearSkeleton). */
+const CARD_READY = () => {
+  const b = document.getElementById("card-body");
+  return (
+    !!b &&
+    !(b.getAttribute("aria-busy") === "true" && b.querySelector(".skeleton"))
+  );
+};
+
+/* The `index`th card iframe once its answer is drawn and its layout settled. */
+async function readyFrame(page, index = 0) {
+  const frame = page.frames().filter((f) => f !== page.mainFrame())[index];
+  // A card that never clears its skeleton (a seeded break) is measured as it stands, as the fixed pause did.
+  await frame
+    .waitForFunction(CARD_READY, null, { timeout: 5000 })
+    .catch(() => {});
+  await settle(page, frame);
+  return frame;
+}
+
 const { chromium } = require("playwright");
 const browser = await chromium.launch();
 const out = { renders: [], hover: {}, full: {}, supersede: {}, errors: [] };
@@ -399,12 +463,14 @@ async function render(name, res, dialect, width, theme) {
     await page.waitForFunction(() => (window.__H__[0] || []).length > 0, null, {
       timeout: 15000,
     });
-    await page.waitForTimeout(500);
-    frame = page.frames().find((f) => f !== page.mainFrame());
+    frame = await readyFrame(page);
   } else {
     await page.setContent(openaiPage(res, theme));
-    await page.waitForTimeout(600);
     frame = page.mainFrame();
+    await frame
+      .waitForFunction(CARD_READY, null, { timeout: 5000 })
+      .catch(() => {});
+    await settle(page, frame);
   }
   const m = await frame.evaluate(PROBE);
   return { page, frame, m, errors };
@@ -491,8 +557,7 @@ for (const name of names) {
     });
     await page.setContent(mcpPage([res], "dark", "fullscreen"));
     await page.addStyleTag({ content: `:root{--w:760px}` });
-    await page.waitForTimeout(900);
-    const frame = page.frames().find((f) => f !== page.mainFrame());
+    const frame = await readyFrame(page);
     const dash = await frame.evaluate(() => {
       const q = (s) => Array.from(document.querySelectorAll(s));
       const t = (e) => ((e && e.textContent) || "").trim();
@@ -558,7 +623,7 @@ for (const name of names) {
     let back = null;
     if (dash.tiles.length) {
       await frame.click(".sf-gtile .sf-gtile-hit");
-      await page.waitForTimeout(250);
+      await settle(page, frame);
       focus = await frame.evaluate(() => ({
         dashHidden: document.querySelector(".sf-dash").hidden,
         shown: !document.querySelector(".sf-focus").hidden,
@@ -584,7 +649,7 @@ for (const name of names) {
         ),
       }));
       await frame.click(".sf-back");
-      await page.waitForTimeout(200);
+      await settle(page, frame);
       back = await frame.evaluate(() => ({
         dashHidden: document.querySelector(".sf-dash").hidden,
         focusHidden: document.querySelector(".sf-focus").hidden,
@@ -598,15 +663,23 @@ for (const name of names) {
     });
     await ip.setContent(mcpPage([res], "dark", "inline"));
     await ip.addStyleTag({ content: `:root{--w:760px}` });
-    await ip.waitForTimeout(900);
-    const iframe = ip.frames().find((f) => f !== ip.mainFrame());
+    const iframe = await readyFrame(ip);
     const first = await iframe.evaluate(() => {
       const b = document.querySelector(".sf-thumb");
       return b ? b.getAttribute("data-index") : null;
     });
     if (first !== null) {
       await iframe.click(".sf-thumb");
-      await ip.waitForTimeout(900);
+      // The tap asks the host for fullscreen; wait for that ask (bounded: a tap that asks nothing is measured as
+      // it stands), then for the card to settle.
+      await ip
+        .waitForFunction(
+          () => window.__CALLS__.some((c) => c[0] === "rdm"),
+          null,
+          { timeout: 3000 },
+        )
+        .catch(() => {});
+      await settle(ip, iframe);
       tap = {
         index: first,
         calls: await ip.evaluate(() => window.__CALLS__),
@@ -642,7 +715,8 @@ if (
     ),
   );
   await page.addStyleTag({ content: `:root{--w:760px}` });
-  await page.waitForTimeout(1200);
+  await readyFrame(page, 0);
+  await readyFrame(page, 1);
   const frames = page.frames().filter((f) => f !== page.mainFrame());
   out.supersede = {
     older: await frames[0].evaluate(() => ({

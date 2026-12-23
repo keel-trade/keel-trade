@@ -14,6 +14,8 @@ from keel.tools.outcomes import OUTCOMES, OutcomeResult, _bootstrap, all_tools
 from keel.tools.outcomes._base import envelope_error
 from keel.tools.outcomes._toolsets import is_tool_loaded, load_toolsets
 
+from ._live_server import DIRECT_PREVIEW, SIZED
+
 
 runner = CliRunner()
 
@@ -418,6 +420,9 @@ def test_cli_agent_mode_allows_live_deploy_preview_without_yes(monkeypatch, tmp_
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
 
     def fake_post(_self, path, json=None, **_params):
+        if path == DIRECT_PREVIEW:
+            assert json == {"strategy_id": "str_abc", "account_id": "acct_1", "start_now": True}
+            return SIZED
         assert path == "/v1/deployments/preview"
         assert json == {"strategy_id": "str_abc"}
         return {"derived_schedule": "0 */4 * * *", "weights": []}
@@ -442,7 +447,7 @@ def test_cli_agent_mode_allows_live_deploy_preview_without_yes(monkeypatch, tmp_
     assert result.exit_code == 0, result.stderr
     data = json.loads(result.stdout)
     assert data["preview"]["strategy_id"] == "str_abc"
-    assert data["next_action"]["args"]["confirmation_token"]
+    assert data["next_action"]["args"]["confirmation_token"] == "ct_1"
 
 
 def test_cli_live_deploy_default_returns_web_handoff(monkeypatch, tmp_path):
@@ -821,7 +826,11 @@ def test_keel_status_surfaces_entitlement_summary(monkeypatch, tmp_path):
     assert set(ent) == {"summary"}, ent
     # hero_url is the strategies list, never `/settings` (billing by default).
     assert env["hero_url"] == "https://app.usekeel.io/strategies"
-    assert "/settings" not in json.dumps(env)
+    # The one `/settings` destination is lane R's plans-page line (keel.plans_link, ASQ-9: every host but ChatGPT
+    # and Codex), never the entitlements block or the hero link.
+    assert "/settings" not in json.dumps(ent)
+    dumped = json.dumps(env)
+    assert dumped.count("/settings") == dumped.count("utm_campaign=plans_link")
 
     by_unit = {b["unit"]: b for b in ent["summary"]}
     # Consumable units surface

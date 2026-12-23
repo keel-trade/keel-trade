@@ -290,6 +290,17 @@ def status_next(body: dict, *, hosted: bool, profile: str) -> str | None:
                 "Not signed in — the connector's own sign-in (reconnect it in the "
                 "client) starts a session."
             )
+        credential = body.get("credential")
+        if isinstance(credential, dict):
+            from keel.browser_login import browser_can_open
+
+            from ._task_status import sign_in_step
+
+            if credential.get("choice_required"):
+                return str(credential.get("choose"))
+            step = sign_in_step(credential, browser=browser_can_open())
+            if step != "keel auth login":
+                return f"Not signed in — `{step}` signs in from here."
         return (
             "Not signed in — keel_auth_login opens the browser sign-in "
             "(keel auth login from a terminal)."
@@ -347,11 +358,29 @@ def _anon_quota(anonymous: dict) -> str | None:
 
 
 def build_status_view(
-    body: dict, *, profile: str, url: str | None, cli: bool = False
+    body: dict,
+    *,
+    profile: str,
+    url: str | None,
+    cli: bool = False,
+    first_line: str | None = None,
 ) -> dict[str, Any]:
     """The status `view`: `{kind, size, markdown, object, at, seq}`. ``cli`` (3C-39, level 1 on the CLI): line 3
-    is :data:`CLI_CAPABILITY_LINE`, what the CLI does, never a server's line."""
+    is :data:`CLI_CAPABILITY_LINE`, what the CLI does, never a server's line. ``first_line`` answers the task asked
+    about, under the header."""
+    from ._task_status import credential_line
+
     lines = [_header(body)]
+    if first_line:
+        lines.append(first_line)
+    credential = body.get("credential")
+    # An account signed in by browser or key, with no wallet beside it, is what the header already says.
+    if isinstance(credential, dict) and (
+        credential.get("wallet") or credential.get("choice_required")
+    ):
+        acting = credential_line(credential)
+        if acting:
+            lines.append(acting)
     # claude.ai reads ONLY the text block, so a failed probe is a line, not
     # just a `structuredContent` field: without it a network blip read as a
     # signed-in session with no org and no quota (review 2, lane A).

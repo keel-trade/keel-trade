@@ -58,7 +58,6 @@ _ENV = (
     "KEEL_SHARE_URL_ROOT",
     "KEEL_AGENT_MODE",
     "KEEL_ALLOW_DIRECT_DEPLOY",
-    "KEEL_ANON_AUTO",
 )
 
 #: The two portfolio requests a caller can make, by surface.
@@ -93,7 +92,6 @@ def _local_env(world: dict[str, Any]) -> Iterator[FakedKeelApi]:
     os.environ.update(
         KEEL_API_KEY="keel_portfolio_head",
         KEEL_API_URL=API,
-        KEEL_ANON_AUTO="0",
         KEEL_APP_URL="https://app.usekeel.io",
     )
     keel.surface._SURFACE = None

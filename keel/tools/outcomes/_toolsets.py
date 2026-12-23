@@ -159,6 +159,36 @@ PARAM_ALIASES: dict[str, dict[str, str]] = {
     "keel_backtest_watch": {"no_ownership_hint": "skip_readiness"},
 }
 
+#: Argument names agents send for an input a tool publishes under another name, per tool (agent-surface-quality D1,
+#: D2; usage review report J §2(c)): `keel_backtest_run` returns a `run_id` and takes `start_date`/`end_date`, so an
+#: agent sends those names to the tools that publish `backtest_id` and `start`/`end`. Each is read as the published
+#: input before anything validates the call (`_mcp_adapter.with_argument_synonyms`) and is never published: the
+#: schema keeps one name. Enumerated, never inferred: a name not listed here is refused as an unexpected argument, as
+#: before. A synonym and its input sent together with different values is refused naming both; the same value twice
+#: is read once.
+ARGUMENT_SYNONYMS: dict[str, dict[str, str]] = {
+    "keel_backtest_summarize": {
+        "run_id": "backtest_id",
+        "start_date": "start",
+        "end_date": "end",
+        "period": "periods",
+    },
+    "keel_backtest_positions": {"run_id": "backtest_id", "start_date": "start", "end_date": "end"},
+    "keel_backtest_watch": {"run_id": "backtest_id"},
+    "keel_backtest_cancel": {"run_id": "backtest_id"},
+    "keel_backtest_compare": {"run_ids": "backtest_ids", "period": "periods"},
+    "keel_backtest_run": {"start": "start_date", "end": "end_date"},
+    "keel_screener_run": {"start": "start_date", "end": "end_date"},
+}
+
+#: Values agents send for an enum input, per tool and input (report J §2(c): `periods: "month"` where the enum is
+#: `monthly` | `quarterly`). Read as the listed value before validation; matched exactly after trimming and lower
+#: case. Any other value is refused by the enum check as before.
+VALUE_SYNONYMS: dict[str, dict[str, dict[str, str]]] = {
+    "keel_backtest_summarize": {"periods": {"month": "monthly", "quarter": "quarterly"}},
+    "keel_backtest_compare": {"periods": {"month": "monthly", "quarter": "quarterly"}},
+}
+
 #: List parameters that also take ONE item sent bare, per tool (Q-8739): a
 #: string `subjects` reaches the tool as a one-item list. Nothing else is
 #: inferred: an empty string, or text that starts with `[` (a list written as
@@ -619,8 +649,9 @@ def research_topic_withheld(topic: str) -> bool:
 
 # ── xyz markets (hip3-markets S00 §2, §3.8): the caller's claims text, learned per request ──
 #
-# keel-api's ``/v1/me`` carries ``xyz_active: true`` only while xyz is active
-# for the caller's org (``xyz.rollout``; the key is absent otherwise). The
+# keel-api's ``/v1/me`` carries ``xyz_active: true`` only while xyz is on
+# (``xyz.rollout``, ONE global switch, never per org, Q-11195; the key is absent
+# at ``off``). The
 # hosted server reads it with the token (``services/mcp-server``
 # ``auth.xyz_active_from_me``) and binds it here for the request with
 # :func:`xyz_active_context`, exactly as it binds Research. Every surface that
@@ -638,7 +669,7 @@ _XYZ_ACTIVE: ContextVar[bool | None] = ContextVar("keel_xyz_active", default=Non
 
 
 def xyz_active() -> bool:
-    """Whether xyz is active for this request's org: what the caller's
+    """Whether xyz is on (the platform's global switch): what the caller's
     ``/v1/me`` said, bound per request on the hosted server. Unbound: false on
     the listed profile and on the hosted server (its build is the
     ``crypto_only`` text), and on a local surface what this process's own
@@ -659,7 +690,7 @@ def xyz_active() -> bool:
 
 @contextmanager
 def xyz_active_context(active: bool) -> Iterator[None]:
-    """Bind whether xyz is active for the enclosed work's org (one request)."""
+    """Bind whether xyz is on for the enclosed work (one request)."""
     if not isinstance(active, bool):
         raise TypeError(f"xyz_active must be a bool, got {active!r}")
     token = _XYZ_ACTIVE.set(active)
@@ -752,6 +783,8 @@ LEVEL1_CAPABILITIES: frozenset[str] = (
             "study_additions",  # lane R3-D (T12): adds and checkpoint on a plan, include=no_data
             "study_next_calls",  # lane R3b-G2: include=reference on a data read, include=next_call on a study read
             "skills_over_mcp",  # lane E2 (QD-95): skills over MCP; keel-api lists it since QD-109 (staging first)
+            "indicators",  # agentic-finance: one indicator across markets (keel_indicator_screen)
+            "orders",  # agentic-finance: dry_run and funding on the compute calls, GET /v1/work, ?task= on /v1/me
         }
     )
     | LEVEL1_PENDING_CAPABILITIES
@@ -1011,8 +1044,16 @@ def forget_level1_declaration(name: str) -> None:
 #: shorter new-definition copy elsewhere, no fact cut (``handoffs/HOSTED3.md``).
 #: ``keel_shares_end`` stays local only: its ``sharing.revoke`` is out of the
 #: connector set by rule (S-7).
+#: agentic-finance: ``keel_indicator_screen`` (``indicators``; read,
+#: ``data.indicator.read``, in the ``data.`` family every connector holds).
 LISTED_LEVEL1_TOOLS: frozenset[str] = frozenset(
-    {"keel_find", "keel_record", "keel_backtest_cancel", "keel_shares_list"}
+    {
+        "keel_find",
+        "keel_record",
+        "keel_backtest_cancel",
+        "keel_shares_list",
+        "keel_indicator_screen",
+    }
 )
 
 

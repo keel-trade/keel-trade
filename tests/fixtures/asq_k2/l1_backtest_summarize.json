@@ -1,0 +1,495 @@
+{
+  "share_url": null,
+  "run_id": "btr_01k2fixture0000000000000001",
+  "hero_url": "https://app.example.test/backtests/btr_01k2fixture0000000000000001?tab=tearsheet",
+  "url_line": "View in Keel: https://app.example.test/backtests/btr_01k2fixture0000000000000001?tab=tearsheet",
+  "summary_metrics": {
+    "sharpe_ratio": 1.8130713503465303,
+    "total_return": 47.826531506771985,
+    "win_rate": 43.945720250521916,
+    "positions": 965,
+    "position_win_rate": 26.298342541436465,
+    "closed_trades": 2874,
+    "open_trades": 60,
+    "positions_long": 468,
+    "positions_short": 497,
+    "flips": 903,
+    "pnl_long": 1633.4506965875933,
+    "pnl_short": 3279.4289086924346,
+    "resizes": 5155,
+    "avg_holding_duration": "9 days 13:39:26.850828729",
+    "turnover": 34.6333460762173,
+    "total_fees_paid": 134.71832614795645,
+    "fees_pct_of_initial": 1.3471832614795645,
+    "fees_pct_of_gross_profit": 2.7396410212826914,
+    "fees_pct_of_net_profit": 2.816811545886012,
+    "sortino_ratio": 3.3186116180443395,
+    "calmar_ratio": 6.834264733495476,
+    "profit_factor": 1.1912520014098267,
+    "total_trades": 2934,
+    "max_drawdown_pct": -16.129847722196867
+  },
+  "resource_uri": "keel://backtest/btr_01k2fixture0000000000000001/results",
+  "status": "completed",
+  "strategy_id": "str_01k2fixture0000000000000001",
+  "strategy_name": "Top 50 crypto + top 10 stocks momentum",
+  "commit_id": "cmt_01k2fixture0000000000000001",
+  "sequence_number": 1,
+  "engine": "native",
+  "queued_at": "2026-12-10T13:40:56.134181+00:00",
+  "started_at": "2026-12-10T13:40:56.199238+00:00",
+  "completed_at": "2026-12-10T13:40:59.750107+00:00",
+  "execution_time_s": 2.952,
+  "fee_share": {
+    "line": "Fees took 2.74% of the gross profit (fees_pct_of_gross_profit); fees_pct_of_net_profit is fees over the profit left after them, not a share of it.",
+    "fees_pct_of_gross_profit": 2.7396410212826914,
+    "fees_pct_of_net_profit": 2.816811545886012
+  },
+  "funding_words": "Carry paid $130.23: funding.cumulative_funding is plus when carry was paid and minus when it was received; view.metrics.carry is the same money as P&L, plus when received.",
+  "notes": {
+    "assets": [
+      {
+        "code": "BASKET_PARTIAL",
+        "rerun": { "end_date": "2026-12-11", "start_date": "2026-11-30" },
+        "members": 60,
+        "message": "53 of 60 markets were tradable at the start; all 60 from Nov 30, 2026, the last 22% of this run. To test every market, run from Nov 30, 2026.",
+        "full_from": "2026-11-30T00:00:00+00:00",
+        "full_share": 0.224,
+        "best_window": {
+          "share": 0.1667,
+          "end_date": "2026-11-29",
+          "tradable": 60,
+          "start_date": "2026-10-28"
+        },
+        "max_tradable": 60,
+        "tradable_at_start": 53
+      },
+      {
+        "code": "SYMBOL_HISTORY_STARTS",
+        "family": "price",
+        "symbol": "xyz:ANT",
+        "message": "xyz:ANT: Hyperliquid history starts 2026-10-27 — not traded before it",
+        "history_start": "2026-10-27T00:00:00+00:00"
+      },
+      {
+        "code": "SYMBOL_HISTORY_STARTS",
+        "family": "price",
+        "symbol": "xyz:SKHY",
+        "message": "xyz:SKHY: Hyperliquid history starts 2026-07-10 — not traded before it",
+        "history_start": "2026-07-10T00:00:00+00:00"
+      },
+      {
+        "code": "SYMBOL_HISTORY_STARTS",
+        "family": "price",
+        "symbol": "xyz:SOXL",
+        "message": "xyz:SOXL: Hyperliquid history starts 2026-08-07 — not traded before it",
+        "history_start": "2026-08-07T00:00:00+00:00"
+      },
+      {
+        "dex": "xyz",
+        "code": "OFF_HOURS_PRICING",
+        "message": "Markets from the xyz dex trade around the clock. Outside their home exchange's hours Hyperliquid sets their price itself, and thin ones can stay flat for hours. This backtest charges the same 0.045% slippage at every hour.",
+        "symbols": [
+          "xyz:ANT",
+          "xyz:DRAM",
+          "xyz:GOOGL",
+          "xyz:MU",
+          "xyz:NVDA",
+          "xyz:SKHX",
+          "xyz:SKHY",
+          "xyz:SNDK",
+          "xyz:SOXL",
+          "xyz:SPCX"
+        ],
+        "slippage": 0.00045
+      },
+      {
+        "code": "SPLIT_SETTLED",
+        "ratio": "8",
+        "symbol": "xyz:SNDK",
+        "message": "xyz:SNDK: 8-for-1 split on 2026-11-20. Hyperliquid closed every position at the split, so this backtest closed it too. The strategy's inputs see earlier prices divided by 8.",
+        "event_id": "xyz:SNDK@2026-11-20",
+        "exit_bar": "2026-11-20T00:00:00+00:00",
+        "reopen_at": "2026-11-20T01:07:00+00:00",
+        "settled_at": "2026-11-19T21:03:00+00:00",
+        "reentry_bar": "2026-11-21T00:00:00+00:00"
+      }
+    ]
+  },
+  "window": {
+    "requested": { "start": "2026-06-01", "end": "2026-12-10" },
+    "ran": {
+      "start": "2026-06-01",
+      "end_exclusive": "2026-12-10",
+      "last_bar": "2026-12-09",
+      "days": 192
+    },
+    "rerun": { "start_date": "2026-06-01", "end_date": "2026-12-10" },
+    "warmup_bars": 0,
+    "chart_start": "2026-06-02",
+    "policy": "consumed_eras",
+    "full_basket": { "end_date": "2026-12-11", "start_date": "2026-11-30" }
+  },
+  "cost_model": {
+    "init_cash": 10000,
+    "fees": 0.00045,
+    "slippage": 0.00045,
+    "fees_bps": 4.5,
+    "slippage_bps": 4.5,
+    "set_for_run": [],
+    "line": "$10,000 starting capital · fees 4.5 bps and slippage 4.5 bps per fill (platform defaults); the fee is Hyperliquid's taker fee, without Keel's fee, which paper and live add; xyz markets are charged their own multiple of this fee rate, set per market by the venue",
+    "fees_per_market": ["xyz"]
+  },
+  "realism": {
+    "n_orders": 7025,
+    "n_below": 1453,
+    "share": 0.20683274021352313,
+    "avg_order_notional": 49.300136763298646,
+    "min_notional": 10,
+    "truncated": false,
+    "min_capital_for_share": { "25_pct": 8053.6, "5_pct": 44760.38 }
+  },
+  "exposure": {
+    "bars_held": 192,
+    "n_bars": 192,
+    "first_position_at": "2026-06-02T00:00:00+00:00",
+    "last_position_at": "2026-12-10T00:00:00+00:00",
+    "gross_mean": 0.9153624955227097,
+    "gross_max": 0.9982130687570012,
+    "bars_net_long": 65,
+    "bars_net_short": 127,
+    "line": "Held positions on 192 of 192 bars · net long 65, net short 127 · gross on held bars avg 0.92×, max 1.00× · first position Jun 2, 2026"
+  },
+  "sides": {
+    "positions_long": 468,
+    "positions_short": 497,
+    "flips": 903,
+    "pnl_long": 1633.4506965875933,
+    "pnl_short": 3279.4289086924346,
+    "line": "965 positions: 468 long, 497 short · 903 flips · long P&L +$1,633.45, short P&L +$3,279.43"
+  },
+  "basket": {
+    "code": "BASKET_PARTIAL",
+    "rerun": { "end_date": "2026-12-11", "start_date": "2026-11-30" },
+    "members": 60,
+    "message": "53 of 60 markets were tradable at the start; all 60 from Nov 30, 2026, the last 22% of this run. To test every market, run from Nov 30, 2026.",
+    "full_from": "2026-11-30T00:00:00+00:00",
+    "full_share": 0.224,
+    "best_window": {
+      "share": 0.1667,
+      "end_date": "2026-11-29",
+      "tradable": 60,
+      "start_date": "2026-10-28"
+    },
+    "max_tradable": 60,
+    "tradable_at_start": 53,
+    "line": "Basket: 53 → 60 of 60 markets tradable · all from Nov 30, 2026 (last 22% of the run) · rerun from 2026-11-30"
+  },
+  "good_result": {
+    "sharpe": 1.8130713503465303,
+    "range_days": 192,
+    "max_drawdown": 16.129847722196867,
+    "total_return": 47.826531506771985,
+    "total_trades": 2934,
+    "min_range_days": 182,
+    "min_total_trades": 30,
+    "sharpe_threshold": 1.5,
+    "max_drawdown_magnitude": 16.129847722196867,
+    "share_below_live_minimum": 0.20683274021352313,
+    "min_total_return_exclusive": 0,
+    "max_drawdown_magnitude_limit": 40,
+    "max_share_below_live_minimum": 0.25,
+    "halves": [
+      ["2026-06-01", "2026-09-04"],
+      ["2026-09-04", "2026-12-10"]
+    ]
+  },
+  "conditions": {
+    "words": "Asked for 2026-06-01 to 2026-12-10; the engine was given 2026-06-01 to 2026-12-10 and covered 2026-06-01 to 2026-12-09 (days with a bar not recorded) on the 1d clock. The end, 2026-12-10, is not included: the last day covered is 2026-12-09. No warm-up bars; how much history was read before the start is not recorded. First position 2026-06-01. 60 coins asked for (those in the run: not recorded), picked 2026-12-10T13:40:27.448255+00:00 (top_volume); 7 first tradable after the first bar (GRAM 2026-07-03, xyz:SKHY 2026-07-10, CASHCAT 2026-07-12, xyz:SOXL 2026-08-07 and 3 more). Fees not recorded and slippage not recorded a fill, funding platform, delay not recorded; cash $10,000, margin cap not recorded. Leverage used: 0.92x gross on average, at most 1.00x, on the bars that held a position.",
+    "source": "rebuilt",
+    "not_recorded": [
+      "conditions.period.warmup.rule",
+      "conditions.period.warmup.history_from",
+      "conditions.frictions.fees",
+      "conditions.frictions.slippage",
+      "conditions.frictions.delay_bars",
+      "conditions.frictions.venue_floor",
+      "conditions.frictions.internal_costs",
+      "conditions.capital.leverage",
+      "coverage.days.count",
+      "coverage.days.missing",
+      "coverage.warmup.days",
+      "coverage.coins.in_run",
+      "coverage.coins.never_held",
+      "coverage.first_tradable.never",
+      "coverage.start_moved"
+    ],
+    "days": { "first": "2026-06-01", "last": "2026-12-09" },
+    "coins": {
+      "count": 60,
+      "names": [
+        "AAVE",
+        "ADA",
+        "AERO",
+        "ALGO",
+        "ARB",
+        "ASTER",
+        "AVAX",
+        "BCH",
+        "BNB",
+        "BTC",
+        "CASHCAT",
+        "CRV",
+        "DOGE",
+        "ENA",
+        "ETH",
+        "FARTCOIN",
+        "FET",
+        "GRAM",
+        "HBAR",
+        "HYPE",
+        "INJ",
+        "JUP",
+        "LINK",
+        "LIT",
+        "LTC",
+        "MEME",
+        "MON",
+        "NEAR",
+        "ONDO",
+        "PAXG",
+        "PONS",
+        "PUMP",
+        "SOL",
+        "STRK",
+        "SUI",
+        "TAO",
+        "TRUMP",
+        "TRX",
+        "UNI",
+        "VVV",
+        "WLD",
+        "WLFI",
+        "XMR",
+        "XPL",
+        "XRP",
+        "XTEN",
+        "ZEC",
+        "ZETA",
+        "ZRO",
+        "kPEPE",
+        "xyz:ANT",
+        "xyz:DRAM",
+        "xyz:GOOGL",
+        "xyz:MU",
+        "xyz:NVDA",
+        "xyz:SKHX",
+        "xyz:SKHY",
+        "xyz:SNDK",
+        "xyz:SOXL",
+        "xyz:SPCX"
+      ],
+      "from": "its universe"
+    },
+    "pick_day": "2026-12-10T13:40:27.448255+00:00",
+    "requested": {
+      "start": "2026-06-01",
+      "end": "2026-12-10",
+      "start_moved": null
+    },
+    "frictions": { "funding": "platform", "per_market_fees": true },
+    "capital": { "init_cash": 10000 }
+  },
+  "volatility": {
+    "volatility": {
+      "value": 0.4693861735338053,
+      "measure": "volatility.research.daily",
+      "days": 192,
+      "warmup_days": "counted"
+    },
+    "warmup": { "days_included": true, "traded_from": null, "numbers": null },
+    "days": { "first": "2026-06-01", "last": "2026-12-09", "count": 192 },
+    "measures": {
+      "volatility": "volatility.research.daily",
+      "turnover": "turnover.engine.traded.day"
+    },
+    "carry_basis": "curves"
+  },
+  "by_source": {
+    "line": "Over 192 days (2026-06-01 to 2026-12-09): P&L +$4,782.65 (+47.83% of the equity at the stretch's start): price not kept, carry paid $194.72, fees $134.72, slippage not kept.",
+    "signs": "`price` is plus for a gain; `funding` is plus when carry was paid and minus when it was received; `fees` and `slippage` are plus when paid. So price − funding − fees − slippage + remainder = the P&L, by coin and by side as well.",
+    "source": "partial",
+    "stretch": { "start": "2026-06-01", "end": "2026-12-09", "days": 192 },
+    "whole": { "pnl": 4782.653150677199, "return": 0.4782653150677199 },
+    "by_source": {
+      "price": null,
+      "funding": 194.7224104727702,
+      "fees": 134.71832614795642,
+      "slippage": null
+    },
+    "remainder_is": "what price, funding, fees and slippage do not explain: float noise on an ordinary run; real on the day of a wipeout, on a venue settlement, and where funding was not split by coin",
+    "not_kept": [
+      "by_source.price",
+      "by_source.slippage",
+      "by_coin.price",
+      "by_coin.funding",
+      "by_side"
+    ],
+    "restore": {
+      "needs": ["held", "split"],
+      "by": {
+        "tool": "keel_backtest_run",
+        "input": { "restore_of": "btr_01k2fixture0000000000000001" },
+        "method": "POST",
+        "path": "/v1/backtests/btr_01k2fixture0000000000000001/restore"
+      },
+      "missing": { "held": "never_kept", "split": "never_kept" },
+      "restorable": true,
+      "words": "Its held weights by day and its daily split by coin and source were never kept: this run was made before Keel kept them. A restore runs it again at no charge and adds no try; its output is checked against this run's hash.",
+      "restored": null
+    }
+  },
+  "activity": {
+    "line": "Orders on 191 of 192 days; 7,025 orders, 36.6 a day.",
+    "days": 192,
+    "trading_days": 191,
+    "orders": 7025,
+    "orders_a_day": 36.59
+  },
+  "measures": {
+    "ids": {
+      "sharpe_ratio": "sharpe.engine.window",
+      "sharpe_ratio_active": "sharpe.engine.active",
+      "total_return": "return.engine.window",
+      "max_drawdown": "drawdown.engine.window",
+      "turnover": "turnover.engine.traded",
+      "total_fees_paid": "cost.engine.fees",
+      "total_trades": "count.engine.trades",
+      "closed_trades": "count.engine.closed_trades",
+      "positions": "count.engine.positions",
+      "open_trades": "count.engine.open_at_end",
+      "win_rate": "win_rate.engine.trades",
+      "position_win_rate": "win_rate.engine.positions",
+      "series.volatility": "volatility.research.daily",
+      "series.turnover": "turnover.engine.traded.day",
+      "volatility": "volatility.research.daily"
+    }
+  },
+  "measure_lines": [
+    "sharpe.engine.window counts every bar of the window; sharpe.engine.active counts the bars from the first produced weight on.",
+    "count.engine.trades reads trades; count.engine.closed_trades reads closed trades; count.engine.positions reads positions; count.engine.open_at_end reads positions still open at its last bar.",
+    "win_rate.engine.trades reads TRADES; win_rate.engine.positions reads POSITIONS. Each id is defined by keel_find(question=\"measures\")."
+  ],
+  "tried": {
+    "ref": "str_01k2fixture0000000000000001@1",
+    "sentence": "1 version tried, by you or your agent. Across your account: 366 versions tried.",
+    "configs": 1
+  },
+  "more": [
+    {
+      "tool": "keel_backtest_positions",
+      "args": { "backtest_id": "btr_01k2fixture0000000000000001" },
+      "adds": "positions and P&L by coin, with the five best and five worst positions"
+    },
+    {
+      "tool": "keel_backtest_summarize",
+      "args": {
+        "backtest_id": "btr_01k2fixture0000000000000001",
+        "series": "totals",
+        "periods": "monthly"
+      },
+      "adds": "P&L by coin and by side over the run, the parts summing to the whole; return, max drawdown and positions opened by month (`quarterly`: by quarter)"
+    },
+    {
+      "tool": "keel_research_plan",
+      "args": {
+        "template": "check",
+        "subjects": ["Strategy(\"str_01k2fixture0000000000000001@1\")"]
+      },
+      "adds": "the Sharpe discounted for the 1 configs tried, and the result under higher costs and delay, with where costs break it even (planning spends nothing; only a run of the plan counts toward the studies allowance)"
+    },
+    {
+      "tool": "keel_find",
+      "args": {
+        "question": "tried",
+        "ref": "str_01k2fixture0000000000000001@1"
+      },
+      "adds": "the tried count by who ran each config (you or your agent, Keel's grids, the source) and runs apart from configs, for this strategy and the account"
+    }
+  ],
+  "view": {
+    "kind": "backtest",
+    "size": "evidence",
+    "name": "Top 50 crypto + top 10 stocks momentum",
+    "version": 1,
+    "status": "completed",
+    "window": {
+      "start": "2026-06-01",
+      "end": "2026-12-10",
+      "last_bar": "2026-12-09",
+      "days": 192,
+      "warmup_bars": 0,
+      "chart_start": "2026-06-02"
+    },
+    "metrics": {
+      "sharpe": 1.8130713503465303,
+      "total_return_pct": 47.826531506771985,
+      "max_drawdown_pct": -16.129847722196867,
+      "trades": 2934,
+      "closed_trades": 2874,
+      "open_trades": 60,
+      "win_rate_pct": 43.945720250521916,
+      "positions": 965,
+      "position_win_rate_pct": 26.298342541436465,
+      "resizes": 5155,
+      "positions_long": 468,
+      "positions_short": 497,
+      "flips": 903,
+      "pnl_long": 1633.4506965875933,
+      "pnl_short": 3279.4289086924346,
+      "turnover": 34.6333460762173,
+      "avg_holding": "9 days 13:39:26.850828729",
+      "sortino": 3.3186116180443395,
+      "calmar": 6.834264733495476,
+      "profit_factor": 1.1912520014098267,
+      "fees_paid": 134.71832614795645,
+      "carry": -130.2264546027234
+    },
+    "net_of": ["fees", "slippage", "carry"],
+    "error": null,
+    "counts_line": "Win rate 43.9% over closed trades (2,934 trades in all); position win rate 26.3% over closed positions (965 positions in all, 60 still open at the end).",
+    "carry_line": "Carry paid $130.23: funding the strategy paid, counted in the return.",
+    "exposure_line": "Held positions on 192 of 192 bars · net long 65, net short 127 · gross on held bars avg 0.92×, max 1.00× · first position Jun 2, 2026",
+    "sides_line": "965 positions: 468 long, 497 short · 903 flips · long P&L +$1,633.45, short P&L +$3,279.43",
+    "object": "btr_01k2fixture0000000000000001",
+    "at": "2026-12-21T18:47:41.028Z",
+    "seq": 2,
+    "markdown": "**Top 50 crypto + top 10 stocks momentum** · v1 · completed · Jun 1, 2026 – Dec 9, 2026 · 6 months\nReturn +47.8% · Max drawdown −16.1% · Sharpe 1.81 · Win rate 43.9%\nTrades 2,934 · Positions 965 · Position win rate 26.3% · Resizes 5,155 · Turnover (× capital) 34.6x · Avg holding time 9.6 days · Sortino 3.32 · Calmar 6.83 · Profit factor 1.19 · Fees paid $135\nWin rate 43.9% over closed trades (2,934 trades in all); position win rate 26.3% over closed positions (965 positions in all, 60 still open at the end).\nnet of fees, slippage and carry\nCarry paid $130.23: funding the strategy paid, counted in the return.\nView in Keel: https://app.example.test/backtests/btr_01k2fixture0000000000000001?tab=tearsheet\n",
+    "config": {
+      "universe": "Top 50 crypto + Top 10 stocks",
+      "clock": "1d",
+      "execution": {
+        "rebalance": "buffered",
+        "on_change_tolerance": 1e-8,
+        "buffer_threshold": 0.2,
+        "buffer_mode": "relative",
+        "rebalance_method": "to_edge",
+        "min_trade_size": 0
+      },
+      "blocks": [
+        "PriceDataLoader",
+        "ROC",
+        "ForecastScaler",
+        "ForecastCapper",
+        "ForecastWeightNormalizer"
+      ],
+      "line": "v1: universe Top 50 crypto + Top 10 stocks · clock 1d · Execution(rebalance='buffered', buffer_threshold=0.2, buffer_mode='relative', rebalance_method='to_edge') · pipeline PriceDataLoader → ROC → ForecastScaler → ForecastCapper → ForecastWeightNormalizer · sizing: ForecastWeightNormalizer 1× gross target",
+      "sizing": "ForecastWeightNormalizer 1× gross target"
+    }
+  },
+  "strategy_config": "v1: universe Top 50 crypto + Top 10 stocks · clock 1d · Execution(rebalance='buffered', buffer_threshold=0.2, buffer_mode='relative', rebalance_method='to_edge') · pipeline PriceDataLoader → ROC → ForecastScaler → ForecastCapper → ForecastWeightNormalizer · sizing: ForecastWeightNormalizer 1× gross target",
+  "units": {
+    "summary_metrics.total_return": "percent (3.18 means 3.18%)",
+    "by_source.whole.return": "fraction of the equity at the stretch's start (0.0318 means 3.18%)"
+  }
+}

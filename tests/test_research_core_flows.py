@@ -86,8 +86,12 @@ def test_a_strategy_read_sends_the_same_request_in_both_states(monkeypatch, prof
         client = _Client()
         with research_served_context(served):
             try:
-                OUTCOMES["keel_strategy_get"].handler({"strategy_id": "str_a"}, ToolContext(api_client=client))
+                OUTCOMES["keel_strategy_get"].handler(
+                    {"strategy_id": "str_a"}, ToolContext(api_client=client)
+                )
             except Exception:  # noqa: BLE001 - a thin fake answer; the request is what is compared
                 pass
         sent[served] = client.calls
-    assert sent[False] and sent[False] == sent[True]
+    # keel_strategy_get starts its reads together (lane S2), so the order they are recorded in is the threads';
+    # the requests sent are what must match.
+    assert sent[False] and sorted(map(repr, sent[False])) == sorted(map(repr, sent[True]))

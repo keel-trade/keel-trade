@@ -15,6 +15,7 @@ from keel.api_path import seg
 from keel.errors import RESEARCH_ALLOWANCE_CLAUSE, KeelError
 
 from ._base import present_choice, present_param_schema
+from ._orders import FUNDING_INPUT, funding_given
 from ._output_schemas import RESEARCH_INPUT_SCHEMAS
 from ._research_commands import (
     CARD_FULL,
@@ -40,10 +41,15 @@ REQUIRED_ACTION = "backtest.research.run"
 # plan, nothing run), not a refusal; a host that froze the older text still gets the plan. Research spec 14 SC-12
 # (Q-8791's batch): a small study sent that way now runs (:func:`runs_unasked`), so the clause says so; a larger one
 # still answers with its plan.
+# Agent-surface-quality (spec 01 §3, lane K3; the budget is 600 since lane R's item 4): it says what comes back (the
+# result, or the progress of a study that outlasts the wait, and the read that returns it later), when the tool
+# applies and what it is not for; the Q-8389 and SC-12 clauses are kept word for word. Sources: handoffs/K3.md.
 LISTED_DESCRIPTION = (
-    "Runs a planned study (a plan_id from keel_research_plan); with no max_runs a small study "
-    "runs. Use when the user wants a study run; not for one backtest (keel_backtest_run). "
-    + RESEARCH_ALLOWANCE_CLAUSE
+    "Runs a study and returns its result, or its progress when it takes longer than the wait. It takes a "
+    "planned study (a plan_id from keel_research_plan), or a template and subjects sent directly: with no "
+    "max_runs a small study runs. A larger one answers with its plan. Use this when a plan exists and "
+    "the person wants the study run. Not for one backtest (`keel_backtest_run`). `keel_research_get` "
+    "reads the study in this or a later conversation. " + RESEARCH_ALLOWANCE_CLAUSE
 )
 DESCRIPTION = LISTED_DESCRIPTION + " `source_file` reads a study document from a local file."
 
@@ -53,6 +59,7 @@ PROPERTIES = {
     "source_file": {"type": "string", "description": "A local study/1 document path."},
     # Level 1 (T11, lane R2): each subject's study role, on the direct form; checked on its plan before anything runs.
     "study_roles": STUDY_ROLES_INPUT,
+    "funding": FUNDING_INPUT,
 }
 PROPERTIES["present"] = present_param_schema(
     "`receipt`: one short card that shows the run's progress, then its result"
@@ -91,16 +98,28 @@ def study_wait_s(ctx) -> float:
     return _poll_budget_s(ctx)
 
 
-def submit(ctx, body: dict) -> dict:
+def submit(ctx, body: dict, *, funding: str | None = None) -> dict:
     """POST the run once, resent once on an uncoded error under the same key."""
     headers = {"Idempotency-Key": f"sdk-research-run-{uuid.uuid4()}"}
     # SERVE WL-SV-21: a done run's answer serves card_data when the card asks (``?card=full``), as a study read does.
+
+    def send() -> dict:
+        return call(
+            ctx,
+            "post",
+            "/v1/research/runs",
+            body=body,
+            params=CARD_FULL,
+            headers=headers,
+            funding=funding,
+        )
+
     try:
-        return call(ctx, "post", "/v1/research/runs", body=body, params=CARD_FULL, headers=headers)
+        return send()
     except KeelError as err:
         if refusal_code(err) not in (None, "server_error", "error"):
             raise  # a coded refusal: nothing ran
-        return call(ctx, "post", "/v1/research/runs", body=body, params=CARD_FULL, headers=headers)
+        return send()
 
 
 def state_of(env: dict) -> str:
@@ -212,6 +231,7 @@ def _refusal(message: str, tool: str, args: dict, reason: str):
 
 def _handler(args, ctx):
     form = plan_body(args)
+    funding = funding_given("keel_research_run", args).get("funding")
     if args.get("plan_id"):
         if form or args.get("max_runs") is not None:
             raise _refusal(
@@ -250,7 +270,7 @@ def _handler(args, ctx):
         else:
             body = {"plan": form, "max_runs": args["max_runs"]}
     started = time.monotonic()
-    env = wait_for(ctx, submit(ctx, body), wait=args.get("wait", True))
+    env = wait_for(ctx, submit(ctx, body, funding=funding), wait=args.get("wait", True))
     # D-328 D5 (13 §2.1, §2.6): a run answers as the fixed-height run card, its progress or its compact result;
     # the full study card comes from keel_research_get (or the card's Expand), never by itself.
     # D-344 (9), CONFORM-MCP F12: only the enum's two sizes can be asked for (present_choice). A run's compact

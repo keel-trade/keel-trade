@@ -15,6 +15,7 @@ from click.testing import CliRunner
 from keel.cli.main import cli
 from keel.tools.outcomes import OUTCOMES, _bootstrap
 from keel.tools.outcomes._base import OutcomeResult, ToolContext
+from keel.tools.outcomes._toolsets import LEVEL1_CAPABILITIES, Level1State, level1_context
 
 
 _bootstrap()
@@ -127,11 +128,17 @@ def test_other_writes_are_refused_before_their_handler(request, argv):
 def test_the_rule_reads_the_marking_and_the_input():
     """Every registered tool is either a read, takes its own dry_run, or is refused; the refused set is not empty
     and holds the writes J09 and the plan name."""
+    from keel.tools.outcomes._base import without_level1_inputs
     from keel.tools.outcomes._cli_adapter import dry_run_supported
 
     refused = {name for name, tool in OUTCOMES.items() if not dry_run_supported(tool)}
     reads = {n for n, t in OUTCOMES.items() if t.annotations.get("readOnlyHint") is True}
-    own = {n for n, t in OUTCOMES.items() if "dry_run" in (t.input_schema.get("properties") or {})}
+    # Level 1 is off here: a dry_run input the service does not list yet is not a dry run (agentic-finance).
+    own = {
+        n
+        for n, t in OUTCOMES.items()
+        if "dry_run" in (without_level1_inputs(t.input_schema).get("properties") or {})
+    }
     assert len(refused) > 0 and len(reads) > 0 and len(own) > 0
     assert refused == set(OUTCOMES) - reads - own
     assert {
@@ -147,6 +154,10 @@ def test_the_rule_reads_the_marking_and_the_input():
         "keel_screener_view_set",
         "keel_research_view_set",
     } <= own - refused
+    with level1_context(Level1State(on=True, capabilities=LEVEL1_CAPABILITIES)):
+        for name in ("keel_backtest_run", "keel_paper_deploy"):
+            assert dry_run_supported(OUTCOMES[name]), name  # once the service lists `orders`
+        assert not dry_run_supported(OUTCOMES["keel_live_deploy"])  # control
 
 
 # ── The hand-written commands (keel context, keel universe, keel arm, keel auth, …) ──
@@ -196,7 +207,13 @@ def _leaves(group, path=()):
 def test_every_hand_written_leaf_is_guarded_or_a_named_read():
     from keel.cli.main import _DRY_RUN_HAND_WRITTEN, _DRY_RUN_READS, dry_run_guarded
 
-    hand = [(path, cmd) for path, cmd in _leaves(cli) if path[0] in _DRY_RUN_HAND_WRITTEN]
+    # `keel live` is generated, except the owner's two hand-written groups under it.
+    owner = (("live", "limits"), ("live", "terms"))
+    hand = [
+        (path, cmd)
+        for path, cmd in _leaves(cli)
+        if path[0] in _DRY_RUN_HAND_WRITTEN or path[:2] in owner
+    ]
     assert len(hand) >= 20
     guarded = {path for path, cmd in hand if dry_run_guarded(cmd)}
     reads = {path for path, _ in hand} - guarded
@@ -205,4 +222,6 @@ def test_every_hand_written_leaf_is_guarded_or_a_named_read():
         ("context", "add") in guarded
         and ("universe", "set") in guarded
         and ("mcp", "serve") in guarded
+        and ("live", "limits", "set") in guarded
+        and ("live", "terms", "accept") in guarded
     )

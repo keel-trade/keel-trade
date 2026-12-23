@@ -1,10 +1,23 @@
-"""Keel's plans link, in Claude only (founder ruling QD-102, 2026-12-15; mcp-conversion D-16, doc 08 §5 steps 1-2).
+"""Keel's plans link and plan names, everywhere except ChatGPT (founder ruling ASQ-9, 2026-12-21, which widened QD-102's
+Claude-only link of 2026-12-15; mcp-conversion D-16, doc 08 §5 steps 1-2; agent-surface-quality spec 01 §4 R item 5).
 
-The ONE owner of the Claude-only plan copy: which session is Claude (:func:`serving_claude`, the one guard), the
-tracked link (:func:`plans_url`), every sentence that carries it, the copy check those sentences pass
-(:func:`assert_link_copy`), and which hand-over a returned result carries (:func:`handed_over`). Every other
-client, and any client this module does not recognise, reads Keel's neutral copy byte for byte (D-12, D-14, D-15):
-the builders below return ``None`` there and nothing is added.
+The ONE owner of the per-host plan copy: which session may read plans (:func:`plans_shown`, the one guard, false on
+an OpenAI host), the tracked link (:func:`plans_url`), every sentence that carries it, the copy check those sentences
+pass (:func:`assert_link_copy`), and which hand-over a returned result carries (:func:`handed_over`). On ChatGPT
+(and Codex, the same directory rule) the builders below return ``None`` and nothing is added, and the plan names of
+other plans leave the limit answers too (``keel.errors.more_plan_names`` reads this guard; O-2's default).
+
+Which host gets what, and the platform rule each rests on:
+
+* **Claude (claude.ai), Claude Code, any other named client, the local server and the CLI** (nothing bound): the
+  plans link at a plan limit, near one and in the plan reads, and the plans that include more by name. Anthropic's
+  directory policy says nothing against a link to the developer's own plan page (mcp-conversion doc 10), and a
+  local or CLI caller is no directory's.
+* **ChatGPT and Codex** (OpenAI's plugin directory, O1 §5.1: "must not display subscription plans, initiate new
+  subscriptions, or promote upgrades"): neither the link nor another plan's name. The limit answer still says what
+  the limit is, that it is the account's plan's, when it resets and that a retry will not help (O1 §5.1 allows
+  "Explain that a certain feature is not available with the user's current plan"). The 2026-09-28 rejection (plan
+  names in walls, a link that reached checkout) is where this was earned.
 
 * **Step 1, at a plan limit and at the near notice** (:func:`with_instruction`, called once at the MCP boundary,
   ``_mcp_adapter.result_for_mode``): the result gains ONE text block, after the result's own text, stating for the
@@ -19,16 +32,23 @@ the builders below return ``None`` there and nothing is added.
   the structured result alike.
 
 What the copy may say is the policy re-check of 2026-12-15 (mcp-conversion doc 10): facts and a link on Keel's own
-origin to its informational plans page (never checkout, never a price, never a pitch word), plain human-readable
-English inside the result, nothing fetched at run time, nothing in any tool description, and never an instruction
-about other tools or web search.
+origin (never a price, never a pitch word), plain human-readable English inside the result, nothing fetched at run
+time, nothing in any tool description, and never an instruction about other tools or web search. The link is the
+person's plan page in the Keel app (QD-120, 2026-12-19), which supersedes doc 10's rule 6 (the public /pricing page,
+chosen to stay defensible for ChatGPT): Anthropic's directory policy says nothing against it, verified connectors
+link their own plan pages, and ChatGPT reads no link at all (D-12, :func:`plans_shown`).
 
 The session's client is the OAuth token's ``client_name`` claim, which the hosted server binds per message
 (services/mcp-server ``dispatch.on_message``) the way it binds level 1 and the research listing. claude.ai's
-connector registers as ``Claude``; ``Claude Code`` (a different client name), ChatGPT, every other client and a
-session with no claim are not Claude. The local server binds nothing, so it is neutral too. The claim is
-caller-supplied (Q-9616), so it selects copy only: a caller that names itself Claude reads a plans link, which
-grants nothing.
+connector registers as ``Claude``, ChatGPT's as ``ChatGPT``. The local server and the CLI bind nothing, so they read
+the link (ASQ-9: CLI and local MCP are named). The claim is caller-supplied (Q-9616), so it selects copy only: a
+caller that names itself ChatGPT reads less, and one that names itself anything else reads a plans link, which grants
+nothing.
+
+The same per-session client is the seam for a ChatGPT-only tool description line, should ChatGPT's scanner ever need
+one (agent-surface-quality spec 01 §4 R item 6): ``serving_openai_host`` is the predicate, and the hosted server's
+per-caller listing (``services/mcp-server`` ``dispatch.on_list_tools``) runs inside the bound client, as the level 1
+definitions do. No description carries such a line today (one text for every host, ASQ-18).
 """
 
 from __future__ import annotations
@@ -44,9 +64,32 @@ from typing import Any
 #: name (``shared/agent-surface.json``, mcp-server ``metrics._KNOWN_CLIENTS``). Matched exactly.
 CLAUDE_CLIENT_NAME = "Claude"
 
-#: Keel's informational plans page, on Keel's own origin: the plans and what each includes. Its buttons lead to
-#: sign-up, never straight to checkout (mcp-conversion D-9 names it the public informational page).
-PLANS_PAGE = "https://usekeel.io/pricing"
+#: The token ``client_name`` of OpenAI's hosts (mcp-server ``metrics._KNOWN_CLIENTS``): ChatGPT, and Codex, which
+#: OpenAI's plugin directory governs by the same rule (O1 §5.1, "the ChatGPT and Codex directory"). The founder's
+#: ruling names ChatGPT (ASQ-9); Codex rides it because the rule it rests on is the directory's, not the app's. A
+#: caller-supplied claim (Q-9616): a caller that names itself ChatGPT reads less, which grants nothing. Matched whole,
+#: whatever its case and the whitespace around it (:func:`serving_openai_host`): a closed set of names, never a
+#: substring, so ``chatgpt`` and `` ChatGPT `` are ChatGPT and ``ChatGPT Atlas`` is not.
+OPENAI_CLIENT_NAMES: frozenset[str] = frozenset({"ChatGPT", "Codex"})
+_OPENAI_CLIENT_KEYS: frozenset[str] = frozenset(name.casefold() for name in OPENAI_CLIENT_NAMES)
+
+#: Every plan display name the catalogue can serve (``libs/platform_auth/plans.yaml``; the SDK's tests pin this to
+#: it, ``tests/test_asq_plans_hosts.py``). Read ONLY to take plan names OUT of a served sentence where plans are not
+#: shown (``keel.errors.text_without_plans``): a clause is recognised by these names, not by the names one answer
+#: happened to serve beside it. Never read to NAME a plan: what an answer names is what the server served.
+CATALOGUE_PLAN_NAMES: tuple[str, ...] = ("Free", "Starter", "Trader", "Quant", "Pro", "Wallet")
+
+#: ``utm_source`` per session client: claude.ai's connector keeps QD-102's ``claude``; any other named client is
+#: ``mcp``; nothing bound (the CLI and the local server) is ``local``.
+_UTM_SOURCES: dict[str, str] = {CLAUDE_CLIENT_NAME: "claude", "Claude Code": "claude_code"}
+
+#: Where the link goes: the person's own plan in the Keel web app, the Settings billing tab, at its plan comparison
+#: (QD-120, founder 2026-12-19: "claude only should probably link to in app"). The person who reads the link already
+#: has an account (they hit a limit or read their plan), so the public /pricing page, whose buttons lead to sign-up,
+#: was one step further from the plan they would change. Its origin is the app this process links
+#: (``keel.config.configured_app_origin``: ``KEEL_APP_URL`` on the hosted server), so staging links staging.
+PLANS_PATH = "/settings?tab=billing"
+PLANS_FRAGMENT = "#compare"
 
 #: Where a link was handed over: the ``utm_content`` of the link and the ``plans_link`` the hosted outcome slot
 #: records (``keel.hosting.record_outcome``; keel-api's ingest pins the same four, ``routers/audit.py``).
@@ -58,10 +101,50 @@ READ_TRIGGERS: dict[str, str] = {
     "keel_account_status": "account_status",
 }
 
-_UTM = "utm_source=claude&utm_medium=connector&utm_campaign=plans_link&utm_content="
+_UTM_REST = "&utm_campaign=plans_link&utm_content="
 
 #: Any plans link this module writes, with its trigger: what :func:`handed_over` reads in a returned result.
-PLANS_URL_RE = re.compile(re.escape(f"{PLANS_PAGE}?{_UTM}") + r"(" + "|".join(TRIGGERS) + r")\b")
+PLANS_URL_RE = re.compile(
+    r"https?://[^\s/?#]+"
+    + re.escape(f"{PLANS_PATH}&")
+    + r"utm_source=[a-z_]+&utm_medium=(?:connector|local)"
+    + re.escape(_UTM_REST)
+    + r"("
+    + "|".join(TRIGGERS)
+    + r")"
+    + re.escape(PLANS_FRAGMENT)
+)
+
+# ── What a limit answer says of other plans where they are not named ───────
+#
+# Founder, 2026-12-21 (after review C): on ChatGPT and Codex the agent is informed as fully as OpenAI's rule allows.
+# O1 §5.1 forbids displaying subscription plans, starting a subscription and promoting upgrades, and ALLOWS explaining
+# "that a certain feature is not available with the user's current plan or entitlement". So a limit answer there
+# carries, in this order where each applies: what was asked for and that it is not part of this account's plan (or
+# the person's own numbers and the reset); that other plans include it or more, with no plan named (the sentences
+# below), only where the server served plans that do; what this plan runs instead; that a retry meets the same
+# limit; and where plans are managed, as a plain fact with no link. Never another plan's name, a price, "upgrade", a
+# link to a plans or checkout page, or a sentence about changing plan addressed to the model.
+#
+# The ONE owner of those words: every place a sentence naming other plans is withheld substitutes these
+# (``errors.limit_more_clause`` for a wall the SDK renders, ``errors.text_without_plans`` for a sentence the server
+# rendered).
+
+#: A numeric limit (a count, a cap, a size, a clock): the names of "Trader, Quant and Pro include more." withheld.
+OTHER_PLANS_INCLUDE_MORE = "Other plans include more."
+#: A feature the plan does not have: the names of "Quant and Pro include it." / "… included on Quant and Pro." withheld.
+OTHER_PLANS_INCLUDE_IT = "Other plans include it."
+#: Where plans are managed, in place of "Plans are changed in the Keel web app." (a fact about where, never an
+#: invitation to change one).
+PLANS_MANAGED = "Plans are managed in the Keel web app."
+
+
+def other_plans_fact(*, feature: bool) -> str:
+    """The generic fact for a limit some other plan lifts: :data:`OTHER_PLANS_INCLUDE_IT` for a feature the plan
+    does not have, :data:`OTHER_PLANS_INCLUDE_MORE` for any numeric limit. The caller says it only where the server
+    served plans that include it (never on the top plan)."""
+    return OTHER_PLANS_INCLUDE_IT if feature else OTHER_PLANS_INCLUDE_MORE
+
 
 _SESSION_CLIENT: ContextVar[str | None] = ContextVar("keel_session_client", default=None)
 
@@ -77,15 +160,44 @@ def client_context(client_name: str | None) -> Iterator[None]:
 
 
 def serving_claude() -> bool:
-    """THE guard: the session's client is claude.ai's connector. Unbound, unknown or any other name: ``False``."""
+    """The session's client is claude.ai's connector (``utm_source=claude``). No longer the guard (ASQ-9)."""
     return _SESSION_CLIENT.get() == CLAUDE_CLIENT_NAME
 
 
+def serving_openai_host() -> bool:
+    """The session's client is ChatGPT or Codex (:data:`OPENAI_CLIENT_NAMES`): the whole name, case and surrounding
+    whitespace aside (review C, 2026-12-21: an exact match let ``chatgpt`` read plans)."""
+    client = _SESSION_CLIENT.get()
+    return isinstance(client, str) and client.strip().casefold() in _OPENAI_CLIENT_KEYS
+
+
+def plans_shown() -> bool:
+    """THE guard (ASQ-9): the plans link and other plans' names are shown everywhere except an OpenAI host. Unbound
+    (the CLI, the local server), Claude, Claude Code and any other client: ``True``."""
+    return not serving_openai_host()
+
+
+def _utm() -> str:
+    """The link's ``utm_source`` and ``utm_medium`` for the bound client (``local`` when nothing is bound)."""
+    client = _SESSION_CLIENT.get()
+    if client is None:
+        return "utm_source=local&utm_medium=local"
+    return f"utm_source={_UTM_SOURCES.get(client, 'mcp')}&utm_medium=connector"
+
+
+def plans_page() -> str:
+    """The plan page on the app this process links: ``https://app.usekeel.io/settings?tab=billing`` in prod."""
+    from keel.config import configured_app_origin
+
+    return f"{configured_app_origin()}{PLANS_PATH}"
+
+
 def plans_url(trigger: str) -> str:
-    """``https://usekeel.io/pricing?utm_source=claude&…&utm_content=wall``: the tracked link for ``trigger``."""
+    """``https://app.usekeel.io/settings?tab=billing&utm_source=claude&…&utm_content=wall#compare``: the tracked
+    link for ``trigger``, its ``utm_source`` the bound client's (:func:`_utm`)."""
     if trigger not in TRIGGERS:
         raise ValueError(f"unknown plans-link trigger {trigger!r}; expected one of {TRIGGERS}")
-    return f"{PLANS_PAGE}?{_UTM}{trigger}"
+    return f"{plans_page()}&{_utm()}{_UTM_REST}{trigger}{PLANS_FRAGMENT}"
 
 
 # ── The copy check ─────────────────────────────────────────────────────────
@@ -255,10 +367,10 @@ def _overview_line(envelope: dict) -> str | None:
 
 
 def instruction_for(envelope: Any) -> str | None:
-    """Step 1's line for a returned envelope, or ``None``: off Claude, on a result that is neither a plan-limit
+    """Step 1's line for a returned envelope, or ``None``: on an OpenAI host, on a result that is neither a plan-limit
     refusal, a study plan the account's plan does not run (:func:`planned_wall_facts`), an account overview with a
     meter at or near its limit (:func:`_overview_line`) nor a near notice, and where no plan includes more."""
-    if not serving_claude() or not isinstance(envelope, dict):
+    if not plans_shown() or not isinstance(envelope, dict):
         return None
     from keel.tools.outcomes._channels import is_error_envelope, is_plan_limit_envelope
 
@@ -276,8 +388,8 @@ def instruction_for(envelope: Any) -> str | None:
 
 
 def plan_read_line(tool_name: str) -> str | None:
-    """Step 2's line for a plan read (``keel_plan_usage``, ``keel_account_status``), or ``None`` off Claude."""
-    if not serving_claude():
+    """Step 2's line for a plan read (``keel_plan_usage``, ``keel_account_status``), or ``None`` on an OpenAI host."""
+    if not plans_shown():
         return None
     return assert_link_copy(_READ.format(url=plans_url(READ_TRIGGERS[tool_name])))
 
@@ -286,7 +398,8 @@ def plan_read_line(tool_name: str) -> str | None:
 
 
 def with_talking_point(envelope_json: str) -> str:
-    """``envelope_json`` with step 1's line as its last talking point, on Claude only; otherwise the same string.
+    """``envelope_json`` with step 1's line as its last talking point where plans are shown; otherwise the same
+    string.
 
     Q-10610. Each host's model reads ONE channel: claude.ai the text blocks, Claude Code (and Codex, ChatGPT) the
     ``structuredContent`` whenever a result has one (Q-9887, claude-code#55677). A line in a text block alone never
@@ -297,7 +410,7 @@ def with_talking_point(envelope_json: str) -> str:
     alone, never reshaped."""
     import json
 
-    if not serving_claude():
+    if not plans_shown():
         return envelope_json
     try:
         envelope = json.loads(envelope_json)
@@ -317,8 +430,8 @@ def with_talking_point(envelope_json: str) -> str:
 def at_boundary(result: Any, envelope_json: str) -> Any:
     """The MCP boundary's one call (``_mcp_adapter.result_for_mode``): :func:`with_instruction`, then the hand-over
     recorded on the hosted outcome slot (``plans_link=<trigger>``, keel-api's ingest turns it into one
-    ``upgrade_link_emitted``) when the result that leaves carries a plans link, step 1's or step 2's. Off Claude
-    nothing carries one, so nothing is recorded and ``result`` is returned as it came."""
+    ``upgrade_link_emitted``) when the result that leaves carries a plans link, step 1's or step 2's. On an OpenAI
+    host nothing carries one, so nothing is recorded and ``result`` is returned as it came."""
     out = with_instruction(result, envelope_json)
     trigger = handed_over(out)
     if trigger is not None:
@@ -329,13 +442,13 @@ def at_boundary(result: Any, envelope_json: str) -> Any:
 
 
 def with_instruction(result: Any, envelope_json: str) -> Any:
-    """``result`` with step 1's line as one more text block, on Claude only; any other result is returned as it
-    came (the same object). A legacy tool's bare string becomes the result FastMCP would have made of it (one text
+    """``result`` with step 1's line as one more text block where plans are shown; any other result is returned as
+    it came (the same object). A legacy tool's bare string becomes the result FastMCP would have made of it (one text
     block, ``{"result": <the string>}``) plus the line."""
     import json
 
     line = None
-    if serving_claude():
+    if plans_shown():
         try:
             line = instruction_for(json.loads(envelope_json))
         except (TypeError, ValueError):
@@ -387,9 +500,16 @@ def handed_over(result: Any) -> str | None:
 
 
 __all__ = [
+    "CATALOGUE_PLAN_NAMES",
     "CLAUDE_CLIENT_NAME",
     "NEAR_TIERS",
-    "PLANS_PAGE",
+    "OPENAI_CLIENT_NAMES",
+    "OTHER_PLANS_INCLUDE_IT",
+    "OTHER_PLANS_INCLUDE_MORE",
+    "PLANS_MANAGED",
+    "other_plans_fact",
+    "PLANS_FRAGMENT",
+    "PLANS_PATH",
     "PLANS_URL_RE",
     "READ_TRIGGERS",
     "TRIGGERS",
@@ -398,10 +518,13 @@ __all__ = [
     "client_context",
     "handed_over",
     "instruction_for",
+    "plans_page",
     "plan_read_line",
     "planned_wall_facts",
+    "plans_shown",
     "plans_url",
     "serving_claude",
+    "serving_openai_host",
     "with_instruction",
     "with_talking_point",
 ]

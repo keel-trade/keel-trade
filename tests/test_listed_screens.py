@@ -6,14 +6,16 @@ resources and prompts as the frozen head fixture, and it withholds the three
 screen topics, which describe tools it does not register. On for a host, that
 host also gets exactly the four screen tools, the screen card, the screen-aware
 ``keel_strategy_compose``, the ``screen-creation`` prompt, the SCREENS line and
-the screen topics — and nothing else moves. The budgets are the founder's F4:
-15,000 description characters (17,000 with paper); the 13,000 base ceiling
-keeps guarding the flag-off surface (test_description_shape).
+the screen topics — and nothing else moves. The budgets were the founder's F4
+(15,000 description characters, 17,000 with paper); agent-surface-quality
+raised them (below, ASQ-10); the base ceiling keeps guarding the flag-off
+surface (test_description_shape).
 """
 
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -27,8 +29,23 @@ SCREEN_TOOLS = {
     "keel_screener_view_set",
     "keel_screener_list",
 }
-SCREENS_ON_CEILING = 15_000
-SCREENS_PAPER_ON_CEILING = 17_000
+#: The hosted description budget (agent-surface-quality spec 01 §4 R item 4, ASQ-10, 2026-12-21). F4's 15,000 /
+#: 17,000 held the descriptions to what they said in December; ASQ-10 puts more into them ("question, what it does,
+#: Use this when…, Not for <sibling>", spec §3). Sized from report L's thirteen drafts (5,482 characters against
+#: 6,133 today) and the shape's cost on the other 29 (a "Use this when … Not for …" pair, about 170 characters):
+#: production's list (42 tools, 16,950 with xyz live) lands near 23,400, so 26,000 with paper is that plus about
+#: 10%, and the lists without paper keep F4's 2,000 gap. A total over these is a budget decision, never a test edit.
+SCREENS_ON_CEILING = 24_000
+SCREENS_PAPER_ON_CEILING = 26_000
+#: The base listed list's description total (29 tools, every flag off). It was the engine-side
+#: ``assemble.LISTED_TOTAL_CEILING_CHARS`` (13,000, spec 01 §2.5 of agent-surface-cleanup), which stays untouched:
+#: every ``.py`` under ``libs/pipeline_engine`` is hashed into the research engine identity, and a copy budget is no
+#: reason to change it. Raised here for spec 01 §3's description shape (ASQ-10, 2026-12-21; agent-surface-quality R
+#: item 4): the base list stood at 12,877 and the "Use this when … Not for …" shape costs about 170 characters a tool.
+LISTED_BASE_CEILING = 19_000
+#: One description, any list: 200 characters at least (assemble.MIN_DESCRIPTION_CHARS), at most this (was 1,000;
+#: assemble.AIM_DESCRIPTION_CHARS), and under 2,048 bytes.
+DESCRIPTION_MAX_CHARS = 1_200
 
 
 def _by_name(snapshot):
@@ -197,8 +214,9 @@ def test_an_invalid_host_key_fails_server_creation():
 
 _SCREENS = {"KEEL_LISTED_SCREENS_HOSTS": "all"}
 _PAPER = {"KEEL_LISTED_PAPER_HOSTS": "all"}
-#: compose's pinned exception (RL-39): it may only shrink.
-_COMPOSE_PINNED = {False: 1206, True: 1516}
+#: compose's pinned exception (RL-39): it may only shrink below these. Raised by 200 each for the spec 01 §3 shape
+#: (was 1,206 / 1,516; agent-surface-quality R item 4).
+_COMPOSE_PINNED = {False: 1406, True: 1716}
 
 
 @pytest.mark.parametrize(
@@ -212,11 +230,11 @@ _COMPOSE_PINNED = {False: 1206, True: 1516}
     ids=["research", "screens+research", "screens+paper+research", "paper+research"],
 )
 def test_flag_on_budgets_with_research(env, ceiling):
-    """F4 with Research served: the totals stay inside 15,000 / 17,000, each
-    description is 200 to 1,000 characters and under 2,048 bytes (compose held
-    at its pinned length), and every Screens and Research description says what it does in plain words first and
-    carries its "Use when ...; not for ..." routing sentence after that (QD-112, the sheet's C2: the permission row
-    shows the first ~70 characters)."""
+    """The budget with Research served: the totals stay inside SCREENS_ON_CEILING / SCREENS_PAPER_ON_CEILING, each
+    description is 200 to DESCRIPTION_MAX_CHARS characters and under 2,048 bytes (compose held at its pinned
+    length), and every Screens and Research description says what it does in plain words first and carries its
+    routing after that: "Use when ...; not for ..." (QD-112) or spec 01 §3's "Use this when …. Not for …" (QD-112,
+    the sheet's C2: the permission row shows the first ~70 characters)."""
     base = listed_surface_snapshot(env or None)
     snapshot = listed_surface_snapshot(env or None, research=True)
     names = set(_by_name(snapshot))
@@ -233,12 +251,41 @@ def test_flag_on_budgets_with_research(env, ceiling):
             assert len(text) <= _COMPOSE_PINNED[screens], len(text)
             continue
         if tool["name"].startswith(("keel_screener_", "keel_research_")):
-            assert 200 <= len(text) <= 1_000, (tool["name"], len(text))
-            assert not text.startswith("Use when"), tool["name"]
-            routing = text[text.index("Use when") :].split(". ", 1)[0]
-            assert "not for" in routing, tool["name"]
+            assert 200 <= len(text) <= DESCRIPTION_MAX_CHARS, (tool["name"], len(text))
+            assert routing_sentence(text) is not None, tool["name"]
         assert len(text.encode()) < 2_048, tool["name"]
     assert assemble.host_chars(snapshot["instructions"]) <= assemble.INSTRUCTIONS_MAX_CHARS
+
+
+_ROUTING_RE = re.compile(r"\bUse (?:this |it )?when\b")
+_NOT_FOR_RE = re.compile(r"\b[Nn]ot for\b")
+
+
+def routing_sentence(text: str) -> str | None:
+    """The routing a Screens or Research description carries after its plain opening, or ``None``: a "Use when" /
+    "Use this when" sentence that is not the opening, with a "not for" after it (spec 01 §3 writes "Use this when …"
+    and "Not for …" as sentences of their own, facts between them allowed; QD-112 wrote one, "Use when …; not for
+    …")."""
+    found = _ROUTING_RE.search(text)
+    if found is None or found.start() == 0:
+        return None
+    routing = text[found.start() :]
+    return routing if _NOT_FOR_RE.search(routing) else None
+
+
+def test_the_routing_shape_reads_both_forms():
+    """Control: QD-112's one-sentence form and spec 01 §3's two-sentence form both pass; an opening that IS the
+    routing, and routing with no "not for", do not."""
+    assert routing_sentence(
+        "Ranks coins now. Use when asked which rank highest; not for history (`keel_x`)."
+    )
+    assert routing_sentence(
+        "Ranks coins now. Use this when asked which rank highest. Not for history (`keel_x`)."
+    )
+    assert routing_sentence("Use this when asked. Not for history.") is None
+    assert routing_sentence("Ranks coins now. Use this when asked which rank highest.") is None
+    assert routing_sentence("Ranks coins now. Use this when asked. Reads only. Not for history.")
+    assert routing_sentence("Ranks coins now; not for history. Use this when asked.") is None
 
 
 def test_the_screens_trim_rides_research_only():
@@ -271,8 +318,9 @@ def test_every_listed_research_parameter_says_what_it_takes():
         props = snapshot[name]["inputSchema"]["properties"]
         for key, prop in props.items():
             text = prop.get("description") or ""
-            # one line; `present` is the shared presentation text (400 at most)
-            assert 20 <= len(text) <= (400 if key == "present" else 320), (name, key, text)
+            # one line; `present` is the shared presentation text. Raised from 320 / 400 for spec 01 §3's parameter
+            # text (accepted forms, where an id comes from, what each value means; agent-surface-quality R item 4).
+            assert 20 <= len(text) <= (600 if key == "present" else 480), (name, key, text)
             counted += 1
     assert counted >= 62, counted  # not vacuous: every listed research parameter
     assert (
@@ -288,8 +336,10 @@ def test_d344_run_carries_the_allowance_clause_and_each_research_tool_holds_its_
     """D-344 (4), CONFORM-MCP F6: keel_research_run spends a study, so it carries D-14's one clause
     (RESEARCH_ALLOWANCE_CLAUSE: no number, no plan name) as keel_backtest_run and keel_screener_run carry theirs; get
     was trimmed back to 07 §8.5's 230 to pay for it. Budgets pinned per tool: plan 300, get 230, run 255 (07 §8.5's
-    230 plus the clause, inside the research total of 760; amended by D-344 (4)). SEED (reversed): drop the clause from
-    run's description -> this reds; control: get and plan carry no clause."""
+    230 plus the clause, inside the research total of 760; amended by D-344 (4)); raised for spec 01 §3's shape
+    (agent-surface-quality R item 4: report L's plan draft is 537 characters) to plan 700, get 600, run 600, total
+    1,800. SEED (reversed): drop the clause from run's description -> this reds; control: get and plan carry no
+    clause."""
     import re as _re
 
     from keel.errors import RESEARCH_ALLOWANCE_CLAUSE
@@ -300,8 +350,8 @@ def test_d344_run_carries_the_allowance_clause_and_each_research_tool_holds_its_
     assert not _re.search(r"\d", RESEARCH_ALLOWANCE_CLAUSE)
     assert run.count(RESEARCH_ALLOWANCE_CLAUSE) == 1
     assert RESEARCH_ALLOWANCE_CLAUSE not in get and RESEARCH_ALLOWANCE_CLAUSE not in plan
-    assert len(plan) <= 300 and len(get) <= 230 and len(run) <= 255, (len(plan), len(get), len(run))
-    assert len(plan) + len(get) + len(run) <= 760
+    assert len(plan) <= 700 and len(get) <= 600 and len(run) <= 600, (len(plan), len(get), len(run))
+    assert len(plan) + len(get) + len(run) <= 1_800
 
 
 def test_qbrun_the_run_tools_description_states_the_direct_runs_one_rule():

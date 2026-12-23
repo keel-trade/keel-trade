@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -42,7 +43,13 @@ from tests.test_research_other_template_way_on import _remedy, _walled
 
 
 PLANS = Path(__file__).parent / "fixtures" / "cards" / "plan"
-WALL_URL = plans_link.plans_url("wall")
+
+
+def _wall_url() -> str:
+    """The wall's plans link on the app this process links NOW (QD-120: its origin is ``KEEL_APP_URL``, which a hosted
+    fixture sets), so it is read at assertion time, never at import. claude.ai's link (its ``utm_source``, ASQ-9)."""
+    with plans_link.client_context(plans_link.CLAUDE_CLIENT_NAME):
+        return plans_link.plans_url("wall")
 
 
 def _finding(code: str, unit: str, names: list[str]) -> dict:
@@ -115,25 +122,31 @@ def test_claude_reads_the_plans_link_on_a_plan_its_plan_does_not_run(name: str) 
     result = _plan(name, "Claude")
     # Q-10610: once in each channel, the structured result's last talking point (no card draws talking points)
     last = result.structured_content["talking_points"][-1]
-    assert last.endswith(WALL_URL), last
-    assert "\n".join(_texts(result)).count(WALL_URL) == 1
-    assert json.dumps(result.structured_content).count(WALL_URL) == 1
+    assert last.endswith(_wall_url()), last
+    assert "\n".join(_texts(result)).count(_wall_url()) == 1
+    assert json.dumps(result.structured_content).count(_wall_url()) == 1
     assert plans_link.handed_over(result) == "wall"
     # the reset is said only where the count resets: the studies count, never a study type or a map's size
     assert ("after the reset" in last) is (name == "studies_used_up"), last
-    assert result.structured_content["run_allowed"] is False  # the plan answer itself, not a refusal
+    assert (
+        result.structured_content["run_allowed"] is False
+    )  # the plan answer itself, not a refusal
 
 
 def test_control_a_map_no_plan_runs_and_a_ready_plan_carry_no_link() -> None:
     from tests.test_research_listed_strip import _plan_body
 
-    over = _map_over_plan(names=[])  # keel-api's finding for a map over the largest map any plan runs
+    over = _map_over_plan(
+        names=[]
+    )  # keel-api's finding for a map over the largest map any plan runs
     with plans_link.client_context("Claude"):
         none_more = _call("listed", "keel_research_plan", {"template": "map"}, over)
         ready = _call("listed", "keel_research_plan", {"template": "check"}, _plan_body())
     for result in (none_more, ready):
         assert plans_link.handed_over(result) is None
-        assert "usekeel.io/pricing" not in _wire(result)
+        assert "settings?tab=billing" not in _wire(result) and "usekeel.io/pricing" not in _wire(
+            result
+        )
 
 
 #: keel-api's run-time refusals of those two walls (``research_backend.not_runnable``, agent surface), as it now
@@ -180,8 +193,8 @@ def run_walls(monkeypatch):
 @pytest.mark.parametrize("name", ["type_run", "map_run"])
 def test_claude_reads_the_plans_link_at_the_run_of_either_wall(run_walls, name: str) -> None:
     envelope_json, result = scenarios.render(name, "Claude")
-    assert "\n".join(_texts(result)).count(WALL_URL) == 1
-    assert result.structured_content["talking_points"][-1].endswith(WALL_URL)
+    assert "\n".join(_texts(result)).count(_wall_url()) == 1
+    assert result.structured_content["talking_points"][-1].endswith(_wall_url())
     assert plans_link.handed_over(result) == "wall"
     detail = json.loads(envelope_json)["detail"]
     assert detail["more_plans"] == ["Quant", "Pro"] and "higher_plans" not in envelope_json
@@ -192,10 +205,16 @@ def test_no_other_client_reads_a_plans_url_on_any_of_them(run_walls, client) -> 
     results = [_plan(name, client) for name in PLAN_BODIES]
     results += [scenarios.render(name, client)[1] for name in ("type_run", "map_run")]
     for result in results:
-        assert "usekeel.io/pricing" not in _wire(result) and "utm_" not in _wire(result)
+        assert "settings?tab=billing" not in _wire(result) and "utm_" not in _wire(result)
         assert plans_link.handed_over(result) is None
-    # the names stay on every client (QD-106): the run-time wall says them
+    # ASQ-9 / O-2 (2026-12-21) replaced QD-106 here: ChatGPT and Codex read no other plan's name, in any of them
+    # (the server's sentence naming them is taken out, keel.errors.without_other_plans); the own plan stays.
+    for result in results:
+        assert re.findall(r"\b(?:Quant|Pro|Starter)\b", _wire(result)) == [], _wire(result)[:400]
     envelope_json, _ = scenarios.render("type_run", client)
+    assert "Trader runs the Check" in json.loads(envelope_json)["message"]
+    # Control: claude.ai's connector reads the names on the same wall.
+    envelope_json, _ = scenarios.render("type_run", "Claude")
     assert "Quant and Pro" in json.loads(envelope_json)["message"]
 
 
@@ -205,4 +224,6 @@ def test_the_facts_reader_reads_only_a_plan_that_may_not_run() -> None:
     assert facts == {"more_plans": ["Trader", "Quant", "Pro"], "resets_at": "2026-12-18"}
     ready = copy.deepcopy(body) | {"run_allowed": True}
     assert plans_link.planned_wall_facts(ready) is None
-    assert plans_link.planned_wall_facts({"run_allowed": False}) is None  # no plan id: not a plan answer
+    assert (
+        plans_link.planned_wall_facts({"run_allowed": False}) is None
+    )  # no plan id: not a plan answer

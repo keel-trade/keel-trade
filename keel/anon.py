@@ -1,10 +1,8 @@
-"""Anonymous claim-later tier — CLI instant start + claim (spec 05 R3/R4).
+"""Anonymous workspaces: reading and claiming one that already exists (spec 05 R3/R4, spec 09).
 
-Instant start: the first CLI command that needs auth with NO stored
-credentials auto-calls ``POST /v1/auth/anonymous``, prints the one-line
-notice, stores the tokens (with the ``anon_org_id`` marker), and
-proceeds. Never when credentials exist; never in hosted mode; CLI
-surface only (agents on MCP surfaces have ``keel_auth_login``).
+Nothing here creates one. An older version of this SDK opened an anonymous workspace when a command found no
+credential; that start is retired (agentic-finance, 2026-12-22), and a call with no credential is refused with the ways
+to sign in (``keel.client``). A workspace an older version stored still works until it expires, and can be claimed.
 
 Claim: ``keel auth login`` detects the stored anon marker and, after the
 OAuth flow succeeds, POSTs ``/v1/orgs/claim`` with a FRESH anon access
@@ -12,8 +10,8 @@ token (refreshed via the anon refresh token, which stays valid up to org
 expiry) under the NEW account's credentials. The org re-owns to the new
 account and the marker is cleared.
 
-No client-side analytics anywhere in this module (DP2) — all telemetry
-is server-side on the grant/claim endpoints.
+No client-side analytics anywhere in this module (DP2): all telemetry
+is server-side on the claim endpoint.
 """
 
 from __future__ import annotations
@@ -24,144 +22,15 @@ import sys
 import httpx
 
 from keel.config import KeelConfig, load_config, load_file_config, save_config
-from keel.errors import AuthError
 
 
-_GRANT_TIMEOUT = httpx.Timeout(connect=5.0, read=15.0, write=5.0, pool=5.0)
-
-
-def anon_auto_enabled() -> bool:
-    """Instant start applies on the CLI surface unless explicitly disabled.
-
-    ``KEEL_ANON_AUTO=0`` opts out (CI environments that want a hard auth
-    failure); ``KEEL_ANON_AUTO=1`` forces it on for non-CLI local
-    surfaces (e.g. direct SDK use in a notebook).
-    """
-    override = os.environ.get("KEEL_ANON_AUTO", "").strip()
-    if override in ("0", "false"):
-        return False
-    if override in ("1", "true"):
-        return True
-    from keel.surface import current_surface
-
-    return current_surface() == "cli"
+_TIMEOUT = httpx.Timeout(connect=5.0, read=15.0, write=5.0, pool=5.0)
 
 
 def is_anon(config: KeelConfig | None = None) -> bool:
     """True when the stored credentials came from an anonymous grant."""
     config = config or load_config()
     return bool(config.api_key) and bool(config.anon_org_id)
-
-
-def _default_client_name() -> str:
-    from keel.auth import _default_client_name as real
-
-    return real()
-
-
-def anonymous_start(
-    api_url: str | None = None,
-    *,
-    client_name: str | None = None,
-    quiet: bool = False,
-) -> KeelConfig:
-    """Call the anonymous grant, persist tokens + marker, print the notice.
-
-    Raises AuthError with the server's instructive message when the tier
-    is disabled (503 kill switch), rate-limited (429), or unreachable —
-    the caller surfaces it next to the normal login instructions.
-    """
-    config = load_file_config()
-    if config.api_key or load_config().api_key:
-        raise AuthError(
-            "Credentials already exist — anonymous start is only for the "
-            "no-credentials first run. Run `keel auth logout` first if you "
-            "really want a fresh anonymous workspace."
-        )
-    resolved_url = (api_url or config.api_url).rstrip("/")
-    resolved_name = client_name or _default_client_name()
-
-    try:
-        resp = httpx.post(
-            f"{resolved_url}/v1/auth/anonymous",
-            json={"client_name": resolved_name},
-            timeout=_GRANT_TIMEOUT,
-        )
-    except httpx.HTTPError as e:
-        raise AuthError(
-            f"Could not reach {resolved_url} for anonymous start: {e}. "
-            "Run `keel auth login` to authenticate normally.",
-            retryable=True,
-        ) from e
-
-    if resp.status_code != 201:
-        detail: object = None
-        try:
-            detail = resp.json().get("detail")
-        except Exception:  # noqa: BLE001 — non-JSON error body
-            detail = resp.text
-        message = detail.get("message") if isinstance(detail, dict) else str(detail)
-        raise AuthError(
-            f"Anonymous access unavailable ({resp.status_code}): {message} ",
-            suggestion="Run `keel auth login` to authenticate normally.",
-        )
-
-    data = resp.json()
-    config.api_key = data["access_token"]
-    config.refresh_token = data.get("refresh_token")
-    config.client_name = resolved_name
-    config.api_url = resolved_url
-    config.anon_org_id = data.get("org_id")
-    expires_in = data.get("expires_in")
-    if expires_in:
-        from datetime import datetime, timedelta, timezone
-
-        config.token_expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
-    # Spec 09 CL-3c: persist the org's GC instant so the <48h expiry
-    # notice is a config read — no API call on any later command.
-    org_expires_raw = data.get("org_expires_at")
-    if org_expires_raw:
-        from keel.config import _parse_expires_at
-
-        config.anon_org_expires_at = _parse_expires_at(org_expires_raw)
-    _save_or_refuse(config)
-
-    if not quiet:
-        notice = data.get("notice") or (
-            "Running anonymously — run `keel auth login` to keep your work."
-        )
-        print(notice, file=sys.stderr)
-    return config
-
-
-def _save_or_refuse(config: KeelConfig) -> None:
-    """Persist the anonymous credentials, or refuse loudly (Q-2494).
-
-    A workspace whose tokens cannot be saved is lost the moment this process
-    exits, and the next command mints ANOTHER one (each mint spends the
-    network's 3-per-day anonymous allowance). So the save is read back: a
-    write that fails, or a config that does not return the token just
-    written, is an error naming the fix — never a silent re-mint later.
-    """
-    from keel.config import CONFIG_FILE
-
-    try:
-        save_config(config)
-        persisted = load_file_config().api_key == config.api_key
-    except OSError as e:
-        persisted = False
-        cause = f" ({e})"
-    else:
-        cause = ""
-    if not persisted:
-        raise AuthError(
-            f"Your Keel config at {CONFIG_FILE} isn't persisting{cause}, so an "
-            "anonymous workspace would be lost after this command and a new one "
-            "minted on the next. Set KEEL_API_KEY, or run `keel auth login --key "
-            "<token>` with a writable home directory.",
-            suggestion="Set KEEL_API_KEY or run `keel auth login --key <token>`.",
-            docs_url=_api_keys_url(),
-        )
 
 
 def _fresh_anon_access_token(api_url: str, refresh_token: str) -> str | None:
@@ -174,7 +43,7 @@ def _fresh_anon_access_token(api_url: str, refresh_token: str) -> str | None:
         resp = httpx.post(
             f"{api_url.rstrip('/')}/v1/auth/oauth/refresh",
             json={"refresh_token": refresh_token},
-            timeout=_GRANT_TIMEOUT,
+            timeout=_TIMEOUT,
         )
     except httpx.HTTPError:
         return None
@@ -236,7 +105,7 @@ def _count_anon_work(api_url: str, anon_access_token: str) -> dict | None:
     try:
         counts: dict[str, int] = {}
         for key, path in (("strategies", "/v1/strategies"), ("backtests", "/v1/backtests")):
-            resp = httpx.get(f"{base}{path}", headers=headers, timeout=_GRANT_TIMEOUT)
+            resp = httpx.get(f"{base}{path}", headers=headers, timeout=_TIMEOUT)
             if resp.status_code != 200:
                 return None
             data = resp.json().get("data")
@@ -550,8 +419,6 @@ def maybe_print_expiry_notice(now=None) -> bool:
 
 
 __all__ = [
-    "anon_auto_enabled",
-    "anonymous_start",
     "claim_anon_org",
     "is_anon",
     "maybe_claim_after_login",
@@ -559,10 +426,3 @@ __all__ = [
     "pending_claim_public",
     "resolve_pending_claim",
 ]
-
-
-def _api_keys_url() -> str:
-    """The API-keys page on the app this process links (``keel.config.api_keys_url``)."""
-    from keel.config import api_keys_url
-
-    return api_keys_url()

@@ -200,7 +200,10 @@ def test_the_floor_wall_names_its_side_and_carries_the_admitted_clock():
     assert live["message"].startswith("Live on Free runs daily; this strategy is 4h.")
     assert paper["detail"]["applies"] == "paper" and paper["detail"]["remedy"]["admitted"] == ["1d"]
     assert "higher_plans" not in json.dumps(paper), "names only"
-    assert "Live trading uses real money and is not part of the paper allowance" in paper["what_was_expected"]
+    assert (
+        "Live trading uses real money and is not part of the paper allowance"
+        in paper["what_was_expected"]
+    )
 
 
 def test_the_coin_cap_is_the_servers_wall_with_its_remedy():
@@ -209,7 +212,10 @@ def test_the_coin_cap_is_the_servers_wall_with_its_remedy():
     assert env["message"].startswith("Free screens cover up to 30 coins; this one covers 180.")
     assert env["detail"]["remedy"]["apply"] == {"narrow_to_plan": True}
     assert env["detail"]["more_plans"] == cat.names(NAMES)
-    assert "A screen split into several runs to get past the limit goes around the plan" in env["what_was_expected"]
+    assert (
+        "A screen split into several runs to get past the limit goes around the plan"
+        in env["what_was_expected"]
+    )
 
 
 def _client_raising(err: KeelError, then: dict | None = None) -> MagicMock:
@@ -329,6 +335,15 @@ _ALLOWED = {
 }
 
 
+#: Allowed by ruling (agent-surface-quality review C M1, 2026-12-21): the catalogue's display names in
+#: ``plans_link.CATALOGUE_PLAN_NAMES``. They are never copy: the list is read only to take plan names OUT of a served
+#: sentence on a host where plans are not shown (``errors.text_without_plans``), where the names an answer happened
+#: to serve beside a sentence proved too few (a ready plan's count line serves none). Derived here from plans.yaml,
+#: and held to it by ``test_asq_plans_hosts``; its one reader is pinned by
+#: ``test_the_catalogue_strip_list_is_read_only_to_take_names_out``.
+_STRIP_LIST = {("keel/plans_link.py", name) for name in cat.all_plan_names()}
+
+
 def _plan_literals(source: str) -> list[tuple[int, str]]:
     tree = ast.parse(source)
     docs = {
@@ -356,7 +371,7 @@ def test_g2_the_sdk_copy_modules_type_no_plan_name_or_price():
     found = []
     for rel in _COPY_MODULES:
         for line, value in _plan_literals((root / rel).read_text()):
-            if (rel, value) not in _ALLOWED:
+            if (rel, value) not in _ALLOWED and (rel, value) not in _STRIP_LIST:
                 found.append(f"{rel}:{line}: {value!r}")
     assert found == [], (
         "plan copy names a plan or a price; read it from served data:\n" + "\n".join(found)
@@ -368,6 +383,31 @@ def test_g2_the_sdk_copy_modules_type_no_plan_name_or_price():
         for _, value in _plan_literals((root / rel).read_text())
     }
     assert ("keel/tools/outcomes/status.py", "free") in seen
+
+
+def test_the_catalogue_strip_list_is_read_only_to_take_names_out():
+    """The one allowance above is a list to remove names by, so nothing may read it to WRITE a plan name: across the
+    SDK's source its only reader is ``errors._plan_copy_res`` (the patterns of ``text_without_plans``), and the names
+    are typed once, in one tuple. A second reader, or a name typed anywhere else in ``plans_link.py``, reds."""
+    root = cat.REPO_ROOT / "packages" / "keel-trade" / "keel-sdk" / "keel"
+    readers = sorted(
+        str(path.relative_to(root))
+        for path in root.rglob("*.py")
+        if "_vendor" not in path.parts and "CATALOGUE_PLAN_NAMES" in path.read_text()
+    )
+    assert readers == ["errors.py", "plans_link.py"], readers
+    errors_src = (root / "errors.py").read_text()
+    assert (
+        errors_src.count("CATALOGUE_PLAN_NAMES") == 3
+    )  # a docstring, the import and one read, in _plan_copy_res
+    start = errors_src.index("def _plan_copy_res(")
+    assert (
+        start
+        < errors_src.rindex("CATALOGUE_PLAN_NAMES")
+        < errors_src.index("def text_without_plans(")
+    )
+    typed = [value for _, value in _plan_literals((root / "plans_link.py").read_text())]
+    assert sorted(typed) == sorted(cat.all_plan_names()), typed  # each name once, and nothing else
 
 
 @pytest.mark.parametrize(

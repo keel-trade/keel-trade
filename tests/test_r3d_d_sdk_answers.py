@@ -184,16 +184,18 @@ def test_period_under_test_on_purpose_leaves_the_windows_warning_out_and_marks_i
     None
 ):
     """b1 34-01 (W34): "Set side by side on purpose: period is under test" beside "these runs are not comparable on it
-    … pass its start_date/end_date to the others". The warning is moved to ``comparability_superseded``."""
+    … pass its start_date/end_date to the others". The warning is moved to ``comparability_superseded``. (Lane F3,
+    2026-12-21: the warning's approach sentence is in the third person, "… when each carries the first run's
+    start_date and end_date", and this arm reads that marker.)"""
     env = _compare({"under_test": "period"}, _period_client("period"))
     assert env["comparable"]["under_test"] == "period"
-    assert "pass its start_date" not in env["view"]["markdown"]
-    assert not any("pass its start_date" in w for w in env["comparability_warnings"])
+    assert "carries the first run's start_date" not in env["view"]["markdown"]
+    assert not any("carries the first run's start_date" in w for w in env["comparability_warnings"])
     (moved,) = env["comparability_superseded"]
     assert moved["superseded_by"] == "comparable"
     assert (
         moved["warning"].startswith("Windows do not overlap")
-        and "pass its start_date" in moved["warning"]
+        and "carries the first run's start_date" in moved["warning"]
     )
     assert "period is under test" in moved["why"]
 

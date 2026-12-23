@@ -572,25 +572,6 @@ PAPER_CONTROL_LISTED_DESCRIPTION = (
     "comes from `keel_paper_deploy` or `keel_live_monitor`, which also reads the run."
 )
 
-#: Level 1's description (the CLI and the local server, while level 1 is on): every action stated as a fact, replace
-#: said plainly to start a run as well as end one, and only tools every full-profile surface lists (Q-9642: the
-#: default local server does not list the live tools).
-PAPER_CONTROL_LEVEL1_DESCRIPTION = (
-    "Pauses, resumes, stops, restarts, updates or replaces one paper (simulated) run. `stop` ends the run's record "
-    "for good, keeps the record, frees its paper slot, and answers with its final state: days run, return, and the "
-    "last gap to its test. `restart` ends this record and starts a fresh run of the same version with the same "
-    "simulated capital. `replace` stops this run and starts a new paper run, in one act that does both or neither: "
-    "the new run starts on `commit_id` (omitted: the version running now), with this run's schedule, configuration "
-    "and capital unless given, what it rests on (`rests_on`) and its terms (`terms`); it follows this run in its "
-    "slot, and the answer carries the new run's id. `update` moves a running or paused run onto the strategy's "
-    "newest saved version: it keeps its id and record and the result carries `version`; an update onto the version "
-    "it already runs is refused with paper_run_up_to_date. `stop`, `update` and `replace` take a `reason`, which "
-    "the slot's line shows as why the run changed. A repeated call is refused with paper_run_state_conflict when "
-    "the run is already in that state; a replace of a run already replaced is refused naming the run that "
-    "replaced it. A live deployment's id is refused with invalid_target: live deployments are changed in the Keel "
-    "web app or by the opt-in live tools. The `deployment_id` comes from `keel_paper_deploy`, "
-    "`keel_deployments_list` or `keel_live_monitor`, which reads the run."
-)
 
 _ACTION_DESCRIPTION = (
     "Lifecycle action: 'pause' (halt the schedule), 'resume' (re-enable it), 'stop' (end "
@@ -710,19 +691,39 @@ PAPER_CONTROL_INPUT_SCHEMA = {
 }
 #: The listed form names only listed tools (S06 §3.4.4).
 PAPER_CONTROL_LISTED_INPUT_SCHEMA = _input_schema(
-    "Paper run to control. From `keel_paper_deploy` or `keel_live_monitor`."
+    # Agent-surface-quality (spec 01 §3, lane K3): where the id comes from.
+    "The paper run to change (dep_…), from `keel_paper_deploy`'s answer or `keel_live_monitor` with "
+    "no arguments."
 )
 
 
-#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
-#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+#: Level 1, the hosted connector (the copy every account is served, QD-115). Agent-surface-quality (spec 01 §3,
+#: lane K3): it says when the tool applies and what it is not for, and keeps every fact and name the reviewed
+#: listed copy carries. Each line's source: orchestration/handoffs/K3.md.
 _LISTED_LEVEL1_PAPER_CONTROL = (
     "Pauses, resumes, stops, restarts or updates one simulated paper-trading run; no real orders are "
-    "placed and no real capital is at risk. `update` moves the run onto the strategy's newest saved "
-    "version and keeps its record; `restart` starts a fresh record of the same version; `stop` ends "
-    "the record for good and frees its paper slot. A repeated call is refused when the run is already"
-    " in that state. Real capital is set up in the Keel web app. The run's id comes from "
-    "`keel_paper_deploy` or `keel_live_monitor`, which also reads the run."
+    "placed and no real money is at risk. Use this when the person asks to pause or stop a paper run, or "
+    "to move it onto the strategy's newest saved version. `update` keeps the run's record; `restart` "
+    "starts a fresh record of the same version; `stop` ends the record for good and frees its paper slot. "
+    "A repeated call is refused when the run is already in that state. Not for starting a run "
+    "(`keel_paper_deploy`) or reading one (`keel_live_monitor`); a strategy running with real money is "
+    "managed in the Keel web app. The run's id comes from `keel_paper_deploy` or `keel_live_monitor`."
+)
+
+#: Level 1's description on the CLI and the local server: the hosted text (agent-surface-quality, ASQ-18: one text
+#: for every consumer), then what only these surfaces serve: `replace`, the `reason`, the refusal codes and the run
+#: list. Only tools every full-profile surface lists (Q-9642: the default local server does not list the live tools).
+PAPER_CONTROL_LEVEL1_DESCRIPTION = (
+    _LISTED_LEVEL1_PAPER_CONTROL
+    + " `replace` stops this run and starts a new paper run, in one act that does both or neither: the new run starts "
+    "on `commit_id` (omitted: the version running now), with this run's schedule, configuration and capital unless "
+    "given, what it rests on (`rests_on`) and its terms (`terms`); it follows this run in its slot, and the answer "
+    "carries the new run's id. `stop` answers with the run's final state: days run, return, and the last gap to its "
+    "test. `stop`, `update` and `replace` take a `reason`, which the slot's line shows as why the run changed. An "
+    "update onto the version the run already runs is refused with paper_run_up_to_date, a repeated call with "
+    "paper_run_state_conflict, and a replace of a run already replaced names the run that replaced it. A live "
+    "deployment's id is refused with invalid_target: live deployments are changed in the Keel web app or by the "
+    "opt-in live tools. `keel_deployments_list` gives the `deployment_id` too."
 )
 
 PAPER_CONTROL = register(

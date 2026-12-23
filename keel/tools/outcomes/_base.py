@@ -217,6 +217,18 @@ LISTED_SCHEMA_OMISSIONS: dict[str, frozenset[str]] = {
 }
 
 
+#: Inputs of the CLI and the local server that a listed host never publishes and REFUSES (agentic-finance):
+#: ``funding`` says what pays for a call, which no listed host may talk about (ASQ-7 to ASQ-15). Not a
+#: :data:`LISTED_SCHEMA_OMISSIONS` row: those are dropped, and a dropped ``funding`` would run the call on a source
+#: the caller did not choose. It is refused as any unknown argument is.
+LISTED_REFUSED_ARGUMENTS: dict[str, frozenset[str]] = {
+    "keel_indicator_screen": frozenset({"funding"}),
+    "keel_backtest_run": frozenset({"funding"}),
+    "keel_paper_deploy": frozenset({"funding"}),
+    "keel_research_run": frozenset({"funding"}),
+}
+
+
 #: Research 00 §H14 (07 §8.5, D-20): the four listed Screens descriptions in
 #: the first-sentence form, served ONLY while the request serves Research
 #: (`_toolsets.research_served()`); otherwise the listed surface publishes each
@@ -367,6 +379,8 @@ def listed_schema(
     is no profile-aware schema builder anywhere else.
     """
     out = deepcopy(schema)
+    for name in LISTED_REFUSED_ARGUMENTS.get(tool_name, ()):
+        out["properties"].pop(name, None)
     for path in sorted(LISTED_SCHEMA_OMISSIONS.get(tool_name, ())):
         node = out
         parts = path.split(".")
@@ -665,6 +679,17 @@ def check_listed_level1_edits(tool_name: str, value: object) -> None:
             f"OutcomeTool {tool_name!r}: listed_level1_description is a text or a tuple of "
             f"(old, new) text pairs, got {value!r}"
         )
+
+
+def with_edits(text: str, edits: tuple[tuple[str, str], ...]) -> str:
+    """``text`` with each ``(old, new)`` applied in order: the form a tool's local level 1 copy takes when its hosted
+    copy is edits (one text per consumer, ASQ-18). Each ``old`` must occur exactly once; anything else raises at
+    import, so an edit can never silently not apply."""
+    for old, new in edits:
+        if text.count(old) != 1:
+            raise ValueError(f"with_edits: {old[:60]!r} occurs {text.count(old)} times, not once")
+        text = text.replace(old, new)
+    return text
 
 
 def listed_level1_text(tool: OutcomeTool, reviewed: str) -> str:

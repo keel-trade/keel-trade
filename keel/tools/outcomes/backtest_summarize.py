@@ -167,6 +167,13 @@ def _slice_params(args: dict) -> dict[str, Any] | None:
 
 
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
+    from ._backtest_view import ReadPool
+
+    with ReadPool() as reads:
+        return _summarize(args, ctx, reads)
+
+
+def _summarize(args: dict, ctx: ToolContext, reads: Any) -> OutcomeResult:
     backtest_id = args.get("backtest_id")
     if not backtest_id:
         raise KeelError(
@@ -200,6 +207,24 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     status = (detail.get("status") or "").lower()
     hero_url = app_url_for("backtest", backtest_id, ctx)
     resource_uri = f"keel://backtest/{backtest_id}/results"
+
+    # S2 (report M: 8 requests, 973 ms p50 since v1.220): the reads that need only the run's row start now, together,
+    # and are taken below where they were always made: the card's curve, the level 1 reads (the series first, the
+    # slowest) and the config's version source.
+    from ._backtest_view import fetch_curve_and_reference, run_config
+
+    completed = status in {"completed", "succeeded"}
+    curve_read = (
+        reads.start(fetch_curve_and_reference, client, backtest_id, points=CURVE_POINTS)
+        if completed
+        else None
+    )
+    level1_started = (
+        start_level1_reads(reads, client, backtest_id, detail, args)
+        if completed or args.get("series")
+        else None
+    )
+    config_read = reads.start(run_config, client, detail)
 
     extra: dict[str, Any] = {
         "status": status,
@@ -283,12 +308,11 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         attach_run_config,
         attach_run_facts,
         build_backtest_view,
-        fetch_curve_and_reference,
     )
 
     reference = None
-    if status in {"completed", "succeeded"}:
-        compact, reference = fetch_curve_and_reference(client, backtest_id, points=CURVE_POINTS)
+    if curve_read is not None:
+        compact, reference = reads.take(curve_read)
         if compact:
             extra["curve"] = compact
     if slice_params is not None:
@@ -324,7 +348,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # is on and the service lists `series`; off, the answer is today's and none of these reads is made.
     # A `series` asked of a run that has not completed is read too, so the service's refusal is the answer.
     if status in {"completed", "succeeded"} or args.get("series"):
-        attach_level1_reads(extra, client, backtest_id, detail, args)
+        attach_level1_reads(extra, client, backtest_id, detail, args, started=level1_started)
         # Q-9169 (L3-33): a run that trades builder-dex markets says their fee is per market.
         from ._backtest_view import note_builder_dex_fees
 
@@ -380,7 +404,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     )
     if view is not None:
         extra["view"] = view
-        attach_run_config(extra, view, client, detail)
+        attach_run_config(extra, view, client, detail, config=reads.take(config_read))
 
     # 3C-25 (level 1): the unit beside each return field served, percent or fraction; no value changes.
     from ._backtest_view import return_units
@@ -390,7 +414,11 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         extra["units"] = units
 
     # L2-26 (audit A-5, level 1): what restates another key or names an internal hash leaves the answer; off, today's.
-    from . import _backtest_view
+    # agent-surface-quality (lane K2, spec 01 §4 K): level 1 on, a completed run's summary leads with its next step
+    # when one applies (`_backtest_steps.summary_next`): the dollar line when fees and slippage are larger than the
+    # price move, with the Check's plan call; else the paper start of a run that meets the bar. A step `next` makes
+    # leaves `more`. Off, the answer is today's.
+    from . import _backtest_steps, _backtest_view
 
     result = OutcomeResult(
         run_id=backtest_id,
@@ -398,7 +426,12 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         share_url=None,
         summary_metrics=summary_metrics,
         resource_uri=resource_uri,
-        extra=_backtest_view.without_restatements(extra),
+        extra=_backtest_steps.summary_answered(
+            _backtest_view.without_restatements(extra),
+            summary_metrics=summary_metrics,
+            completed=status in {"completed", "succeeded"},
+            varied=detail.get("variation"),
+        ),
     )
     # L2-30 (T19, A-7; level 1): a daily series that makes the answer longer than the host cuts is paged by size,
     # with `next_start` and the page in words (W17 Opus: 149 KB, cut whole). A short series is today's.
@@ -440,29 +473,13 @@ def results_link_withheld(args: dict) -> bool:
     return level1_on_for(SERIES_CAPABILITY) and not args.get("results_url")
 
 
-def attach_level1_reads(
-    extra: dict[str, Any], client: Any, backtest_id: str, detail: dict, args: dict
-) -> None:
-    """The level 1 additions to a completed run's answer (lanes B-5, B-4, C3), each in the answer the model reads.
-
-    ``series`` (an input, so its refusal is the result): ``daily`` puts ``GET /series`` under ``series``,
-    ``totals`` puts ``GET /totals`` under ``totals``, both over ``start``/``end`` (days, inclusive). Every other
-    read is an addition: one that fails is named in ``level1_not_read``, never guessed."""
-    from ._backtest_view import (
-        SERIES_CAPABILITY,
-        by_source_block,
-        conditions_block,
-        level1_on_for,
-        measures_block,
-        parallel_map,
-        run_read,
-        series_answer,
-        tried_block,
-        volatility_block,
-    )
+def _level1_reads(client: Any, backtest_id: str, detail: dict, args: dict) -> list[Any] | None:
+    """The level 1 reads of :func:`attach_level1_reads`, in their order (record, series, totals, tried, then the
+    asked totals), each a call with no argument; None while the service does not list ``series``."""
+    from ._backtest_view import SERIES_CAPABILITY, level1_on_for, run_read, tried_block
 
     if not level1_on_for(SERIES_CAPABILITY):
-        return
+        return None
     asked = args.get("series")
     stretch = {"start": args.get("start"), "end": args.get("end")}
     include = ",".join(args.get("series_include") or []) or None
@@ -478,13 +495,71 @@ def attach_level1_reads(
             strict=asked == "daily",
             **(stretch if asked == "daily" else {}),
             include=include if asked == "daily" else None,
+            # S2: unasked, the series is read for its volatility and its days with an order, which the turnover
+            # of each day carries (`activity_block`); keel-api leaves the rest of each row out (an older one
+            # serves the whole rows, and the answer is the same).
+            days=None if asked == "daily" else "turnover",
         ),
         lambda: run_read(client, backtest_id, "totals"),
         lambda: tried_block(client, ref),
     ]
     if asked == "totals":
         reads.append(lambda: run_read(client, backtest_id, "totals", strict=True, **stretch))
-    record, series, totals, tried, *asked_totals = parallel_map(lambda read: read(), reads)
+    return reads
+
+
+def start_level1_reads(
+    pool: Any, client: Any, backtest_id: str, detail: dict, args: dict
+) -> list[Any] | None:
+    """The level 1 reads started on the call's :class:`._backtest_view.ReadPool` (S2: beside the curve and config
+    reads, not after them), for :func:`attach_level1_reads`'s ``started``. The series read goes first: it is the
+    slowest (report M: 406 ms on staging)."""
+    reads = _level1_reads(client, backtest_id, detail, args)
+    if reads is None:
+        return None
+    order = [1, 0, 2, 3, *range(4, len(reads))]
+    started = {i: pool.start(reads[i]) for i in order}
+    return [started[i] for i in range(len(reads))]
+
+
+def attach_level1_reads(
+    extra: dict[str, Any],
+    client: Any,
+    backtest_id: str,
+    detail: dict,
+    args: dict,
+    *,
+    started: list[Any] | None = None,
+) -> None:
+    """The level 1 additions to a completed run's answer (lanes B-5, B-4, C3), each in the answer the model reads.
+
+    ``series`` (an input, so its refusal is the result): ``daily`` puts ``GET /series`` under ``series``,
+    ``totals`` puts ``GET /totals`` under ``totals``, both over ``start``/``end`` (days, inclusive). Every other
+    read is an addition: one that fails is named in ``level1_not_read``, never guessed.
+
+    ``started``: the same reads already running (:func:`start_level1_reads`), taken in their order, so the first
+    failure in that order is the one raised, as the concurrent map raised it."""
+    from ._backtest_view import (
+        SERIES_CAPABILITY,
+        by_source_block,
+        conditions_block,
+        level1_on_for,
+        measures_block,
+        parallel_map,
+        series_answer,
+        volatility_block,
+    )
+
+    if not level1_on_for(SERIES_CAPABILITY):
+        return
+    asked = args.get("series")
+    if started is not None:
+        answers = [future.result() for future in started]
+    else:
+        answers = parallel_map(
+            lambda read: read(), _level1_reads(client, backtest_id, detail, args)
+        )
+    record, series, totals, tried, *asked_totals = answers
     missing: list[str] = []
     conditions = conditions_block(record)
     if conditions is not None:
@@ -624,6 +699,25 @@ LISTED_INPUT_SCHEMA: dict[str, Any] = listed_schema(
     descriptions={"start": LISTED_SLICE_PARAM_TEXT},
 )
 
+#: Level 1, every host (agent-surface-quality spec 01 §3, lane K2; ASQ-7, ASQ-10, ASQ-18): what the tool does, in
+#: the person's words, with the tools it is not for in the first line (Q-1798: a host shows one line a tool), then
+#: when to use it, then the facts earlier rounds proved, every name the reviewed copy named kept. One text for the
+#: hosted connector's new definitions and for the CLI and local server with level 1 on.
+#: Sources: the backtest-and-analyze skill ("the mechanism, not the outcome"; "by coin and month by month":
+#: `series="totals"` with `periods="monthly"`, the read that turned W16 to a pass in skill test 2) and the
+#: research_recipes topic ("a stored run's fees paid, their share of its profit and its funding are read with
+#: keel_backtest_summarize, at no cost").
+_LEVEL1_BACKTEST_SUMMARIZE = (
+    "Reads one finished backtest in full, how it did and why; not for several runs side by side "
+    "(`keel_backtest_compare`) or a run still in progress (`keel_backtest_watch`). Use this when the person "
+    "asks how a run did, why it made or lost money, what costs took, or for a breakdown by month or quarter "
+    "(`periods`), by coin and side or day by day (`series`), or of part of the run (`start`, `end`, `capital`, "
+    "reported as `slice`). Returns the return, max drawdown, Sharpe, win rate, turnover, dollars by source "
+    "(price, carry, fees, slippage), the window and the equity curve; `exposure` says how much of the window "
+    "held positions. Also its conditions in words, its realised volatility and what was tried. Reads a stored "
+    "run and uses no backtest; complete only at a terminal status."
+)
+
 BACKTEST_SUMMARIZE = register(
     OutcomeTool(
         name="keel_backtest_summarize",
@@ -645,19 +739,8 @@ BACKTEST_SUMMARIZE = register(
             "says how much of the window held positions; `start` / `end` / `capital` "
             "report part of the run as `slice`."
         ),
-        level1_description=(
-            "Shows one completed backtest in full, drawn as its card; several runs "
-            "together are `keel_backtest_compare`, a still-running one "
-            "`keel_backtest_watch`. Return, max drawdown, Sharpe, win "
-            "rate, turnover, carry, the window, the equity curve and the tearsheet link. "
-            "Complete only at a "
-            "terminal status. `exposure` "
-            "says how much of the window held positions; `start` / `end` / `capital` "
-            "report part of the run as `slice`. Also: the run's conditions and coverage in Keel's words "
-            "(dates asked and covered, warm-up and why the start moved, the coins and the day they were picked, "
-            "costs, cash, build), realised volatility, carry apart from price, the measure behind each number, "
-            "what was tried, and with `series` its daily series or its totals."
-        ),
+        level1_description=_LEVEL1_BACKTEST_SUMMARIZE,
+        listed_level1_description=_LEVEL1_BACKTEST_SUMMARIZE,
         input_schema=INPUT_SCHEMA,
         listed_input_schema=LISTED_INPUT_SCHEMA,
         annotations={

@@ -1,4 +1,8 @@
-"""Loopback browser-OAuth client for ``keel auth login``.
+"""Browser sign-in for ``keel auth login``: the loopback flow, and pairing where no browser opens.
+
+:func:`run` is the loopback flow below. :func:`run_pairing` is the device flow
+(RFC 8628): it shows a short code a person approves on any signed-in device.
+:func:`browser_can_open` says which one this machine can finish.
 
 Implements the RFC 8252 native-app loopback redirect pattern against
 Keel's OAuth 2.1 + PKCE endpoints. End-to-end:
@@ -29,12 +33,15 @@ import base64
 import hashlib
 import http.server
 import logging
+import os
 import secrets
+import shutil
+import socket
 import sys
 import time
 import webbrowser
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -53,8 +60,8 @@ DEFAULT_TIMEOUT_SECONDS = 300  # 5 minutes from browser-open to /callback
 class BrowserLoginResult:
     """The /v1/auth/oauth/token response, plus the api_url it came from."""
 
-    access_token: str
-    refresh_token: str
+    access_token: str = field(repr=False)
+    refresh_token: str = field(repr=False)
     expires_in: int
     scope: str | None
     token_type: str
@@ -277,7 +284,7 @@ def no_browser_line() -> str:
     machine, so over SSH, or on a machine with no browser, the pasted link
     cannot complete. ``--key`` was named only after the 5-minute timeout."""
     return (
-        "On SSH or a machine with no browser, sign in with an API key instead: "
+        "On SSH or a machine with no browser, use keel auth login --pair, or sign in with an API key instead: "
         f"keel auth login --key <your-api-key> (make one at {_api_keys_url()})."
     )
 
@@ -461,11 +468,175 @@ def run(
     )
 
 
+# ── Pairing: no browser on this machine (RFC 8628) ───────────────────────────
+
+PAIRING_CLIENT_ID = "keel-cli"
+DEVICE_AUTHORIZATION_PATH = "/v1/auth/oauth/device_authorization"
+TOKEN_PATH = "/v1/auth/oauth/token"
+DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+#: RFC 8628 §3.2 and §3.5: the wait when the server names none, and what ``slow_down`` adds for good.
+_DEFAULT_INTERVAL = 5
+_SLOW_DOWN = 5
+
+
+@dataclass(frozen=True)
+class PairingCode:
+    """What the person at the other device needs. The device code itself is never here."""
+
+    user_code: str
+    verification_uri: str
+    verification_uri_complete: str
+    expires_in: int
+
+
+def browser_can_open() -> bool:
+    """Whether a browser on THIS machine can finish the loopback sign-in.
+
+    Not over SSH (the person's browser is on another machine), and not on a Linux box with no display."""
+    if any(os.environ.get(name) for name in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")):
+        return False
+    if sys.platform.startswith("linux"):
+        return bool(
+            os.environ.get("DISPLAY")
+            or os.environ.get("WAYLAND_DISPLAY")
+            or shutil.which("wslview")  # WSL opens the Windows browser
+        )
+    return True
+
+
+def print_pairing_code(code: PairingCode) -> None:
+    """The code and where to enter it, on stderr."""
+    minutes = max(1, code.expires_in // 60)
+    print(
+        f"\nTo sign in, open {code.verification_uri} on any device and enter this code:\n\n"
+        f"  {code.user_code}\n\n"
+        f"Or open {code.verification_uri_complete}\n"
+        f"The code works for {minutes} minutes. Waiting for approval.\n",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
+def _pairing_error(message: str, code: str, *, retryable: bool = False) -> AuthError:
+    return AuthError(
+        message,
+        error_code=code,
+        retryable=retryable,
+        suggestion="Run `keel auth login --pair` for a new code, or use `keel auth login --key <your-api-key>`.",
+        docs_url=_api_keys_url(),
+    )
+
+
+def _json_object(response: httpx.Response) -> dict[str, Any]:
+    try:
+        body = response.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def run_pairing(
+    *,
+    api_url: str,
+    on_code: Callable[[PairingCode], None] = print_pairing_code,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> BrowserLoginResult:
+    """Sign in by a code a person approves elsewhere. Never grants live trading.
+
+    ``on_code`` is called once, with what to show. Polls at the server's interval, longer after each ``slow_down``,
+    until the code is approved, denied or expires. Raises AuthError on anything but approval."""
+    base = api_url.rstrip("/")
+    try:
+        started = httpx.post(
+            base + DEVICE_AUTHORIZATION_PATH,
+            data={
+                "client_id": PAIRING_CLIENT_ID,
+                "scope": "base",
+                "machine_name": socket.gethostname(),
+            },
+            timeout=30.0,
+        )
+    except httpx.HTTPError:
+        raise _pairing_error(
+            "Keel could not be reached to start the sign-in.", "error", retryable=True
+        ) from None
+    if started.status_code == 404:
+        raise _pairing_error("This Keel server has no sign-in by code.", "pairing_unavailable")
+    grant = _json_object(started) if started.status_code == 200 else {}
+    try:
+        device_code = str(grant["device_code"])
+        shown = PairingCode(
+            user_code=str(grant["user_code"]),
+            verification_uri=str(grant["verification_uri"]),
+            verification_uri_complete=str(
+                grant.get("verification_uri_complete") or grant["verification_uri"]
+            ),
+            expires_in=int(grant["expires_in"]),
+        )
+        interval = max(1, int(grant.get("interval") or _DEFAULT_INTERVAL))
+    except (KeyError, TypeError, ValueError):
+        raise _pairing_error(
+            "Keel could not start a sign-in by code.",
+            str(grant.get("error") or _json_object(started).get("error") or "pairing_failed"),
+            retryable=started.status_code == 429 or started.status_code >= 500,
+        ) from None
+
+    deadline = clock() + shown.expires_in
+    on_code(shown)
+    while clock() + interval < deadline:
+        sleep(interval)
+        try:
+            polled = httpx.post(
+                base + TOKEN_PATH,
+                data={
+                    "grant_type": DEVICE_CODE_GRANT,
+                    "device_code": device_code,
+                    "client_id": PAIRING_CLIENT_ID,
+                },
+                timeout=30.0,
+            )
+        except httpx.HTTPError:
+            interval += _SLOW_DOWN  # RFC 8628 §3.5: a failed poll backs off and goes on
+            continue
+        body = _json_object(polled)
+        if polled.status_code == 200:
+            try:
+                return BrowserLoginResult(
+                    access_token=body["access_token"],
+                    refresh_token=body["refresh_token"],
+                    expires_in=int(body["expires_in"]),
+                    scope=body.get("scope"),
+                    token_type=body.get("token_type", "Bearer"),
+                    api_url=api_url,
+                )
+            except (KeyError, TypeError, ValueError):
+                raise _pairing_error(
+                    "Keel's sign-in answer could not be read.", "server_error"
+                ) from None
+        said = body.get("error") or body.get("code")
+        if said == "authorization_pending":
+            continue
+        if said == "slow_down" or polled.status_code == 429 or polled.status_code >= 500:
+            interval += _SLOW_DOWN
+            continue
+        if said == "access_denied":
+            raise _pairing_error("The sign-in was denied.", "access_denied")
+        if said == "expired_token":
+            break
+        raise _pairing_error("Keel did not accept the sign-in code.", str(said or "pairing_failed"))
+    raise _pairing_error("The code expired before it was approved.", "expired_token")
+
+
 __all__ = [
     "BrowserLoginResult",
     "DEFAULT_TIMEOUT_SECONDS",
+    "PairingCode",
+    "browser_can_open",
     "discover_endpoints",
+    "print_pairing_code",
     "run",
+    "run_pairing",
 ]
 
 

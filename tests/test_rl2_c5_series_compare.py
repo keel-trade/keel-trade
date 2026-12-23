@@ -522,4 +522,5 @@ def test_with_the_integrator_rows_the_model_reads_more():
     assert structured["more"] == env["more"]
     assert "more" not in _channels.unassigned_paths(env, "comparison")
     (said,) = [x for x in _channels.level1_lines(env, "comparison") if x.startswith("more: ")]
-    assert '"members"' in said and SET_IDS[0] in said
+    # agent-surface-quality (lane K2): the entry is said as its call and what it adds, not as compact JSON.
+    assert "keel_backtest_compare(members=[" in said and SET_IDS[0] in said and " adds " in said

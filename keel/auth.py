@@ -1,13 +1,17 @@
 """Authentication helpers — login, logout, identity.
 
-Two login paths:
+Login paths:
 
 * ``store_api_key`` — long-lived PAT pasted by the user (`keel auth login
   --key <token>`). Backwards-compatible with v0.3.x.
 * ``browser_login`` — interactive OAuth 2.1 + PKCE loopback flow (the
   default on `keel auth login`).
+* ``pair_login`` — a short code approved on another device (RFC 8628), for a
+  machine with no browser.
+* ``wallet_login`` — a wallet signature; its session is stored beside the
+  account's login, never over it.
 
-Both paths end at ``GET /v1/me`` to confirm the credential works before
+The account paths end at ``GET /v1/me`` to confirm the credential works before
 returning identity to the caller.
 """
 
@@ -82,12 +86,13 @@ def store_api_key(api_key: str, api_url: str | None = None) -> dict:
 
 
 def clear_credentials() -> None:
-    """Remove stored credentials (both legacy PAT and OAuth state)."""
-    from keel.token_store import clear_oauth_tokens
+    """Remove stored credentials: the login (legacy PAT and OAuth state) and the wallet session."""
+    from keel.token_store import clear_oauth_tokens, clear_wallet_session
 
     # clear_oauth_tokens wipes api_key + refresh_token + token_expires_at
     # + client_name; leaves api_url. That's exactly logout behavior.
     clear_oauth_tokens()
+    clear_wallet_session()
 
 
 def browser_login(
@@ -113,7 +118,6 @@ def browser_login(
     Returns the principal info as ``GET /v1/me`` returns it.
     """
     from keel import browser_login as bl
-    from keel.token_store import store_oauth_tokens
 
     # Snapshot BEFORE login: if the stored credentials are an anonymous
     # grant (spec 05 R3/R4), the post-OAuth step claims that workspace
@@ -135,13 +139,62 @@ def browser_login(
         open_browser=open_browser,
         on_url=on_url,
     )
+    return _finish_login(
+        result,
+        prior_config,
+        api_url=resolved_url,
+        client_name=resolved_name,
+        attach_decision=attach_decision,
+        confirm_attach=confirm_attach,
+    )
+
+
+def pair_login(
+    api_url: str | None = None,
+    *,
+    client_name: str | None = None,
+    attach_decision: bool | None = None,
+    confirm_attach=None,
+    on_code=None,
+) -> dict:
+    """Sign in by a short code approved on another device, then exactly as :func:`browser_login`.
+
+    ``on_code`` receives the :class:`keel.browser_login.PairingCode` to show; by default it is printed to stderr.
+    A pairing never grants live trading."""
+    from keel import browser_login as bl
+
+    prior_config = load_file_config()
+    resolved_url = api_url or stored_login_api_url()
+    result = bl.run_pairing(api_url=resolved_url, on_code=on_code or bl.print_pairing_code)
+    return _finish_login(
+        result,
+        prior_config,
+        api_url=resolved_url,
+        client_name=client_name or _default_client_name(),
+        attach_decision=attach_decision,
+        confirm_attach=confirm_attach,
+    )
+
+
+def _finish_login(
+    result,
+    prior_config: KeelConfig,
+    *,
+    api_url: str,
+    client_name: str,
+    attach_decision,
+    confirm_attach,
+) -> dict:
+    """Store an account's tokens, attach the anonymous workspace, and return the identity."""
+    from keel.token_store import store_oauth_tokens
+
     store_oauth_tokens(
         access_token=result.access_token,
         refresh_token=result.refresh_token,
         expires_in=result.expires_in,
         scope=result.scope,
-        client_name=resolved_name,
-        api_url=resolved_url,
+        client_name=client_name,
+        api_url=api_url,
     )
 
     # Auto-claim the anonymous workspace under the new account. Best-effort:
@@ -177,21 +230,107 @@ def get_identity(config: KeelConfig | None = None) -> dict:
         client.close()
 
 
+def wallet_login(api_url: str | None = None) -> dict:
+    """Sign in with the configured wallet and store its session. Returns ``{account, org_id, expires_at, …}``,
+    never the token."""
+    from dataclasses import replace
+
+    from keel.hosting import hosted_auth_error, is_hosted
+    from keel.signer import load_signer
+    from keel.wallet_session import needs_wallet_error, sign_in
+
+    if is_hosted():
+        raise hosted_auth_error()
+    config = load_config()
+    if api_url:
+        config = replace(config, api_url=api_url)
+    signer = load_signer(config)
+    if signer is None:
+        raise needs_wallet_error()
+    slot = sign_in(signer, config.api_url)
+    return {k: v for k, v in slot.items() if k != "access_token"}
+
+
+def use_owner(owner: str) -> None:
+    """Choose ``account`` or ``wallet`` for every later command (``owner`` in the config file)."""
+    from keel.config import OWNERS
+
+    if owner not in OWNERS:
+        raise ValueError(f"owner must be one of {OWNERS}")
+    config = load_file_config()
+    config.owner = owner
+    save_config(config)
+
+
+def credential_view(config: KeelConfig | None = None) -> dict:
+    """Which owner and credential this process acts with, and what its wallet can do. Local: calls nothing.
+
+    ``{owner, selected_by, credential_source, funding, x402_max_usd, wallet}``. ``owner`` is ``None`` when nothing is
+    configured, and when ``choice_required`` is true because an account credential and a wallet are both configured
+    and nothing chooses. ``wallet`` is ``None`` with no wallet; its address is masked."""
+    from keel.config import OWNER_ENV
+    from keel.errors import KeelError
+    from keel.signer import load_signer, mask_address, signer_capabilities, signer_configured
+    from keel.wallet_session import is_live
+    from keel.x402_payer import spend_limit
+
+    config = config or load_config()
+    session = config.wallet_session
+    wallet = None
+    if signer_configured(config) or session is not None:
+        signer, problem = None, None
+        try:
+            signer = load_signer(config)
+        except KeelError as error:
+            problem = str(error)
+        address = (
+            signer.address if signer else ((session or {}).get("account") or "").split(":")[-1]
+        )
+        wallet = {
+            "address": mask_address(address) if address else None,
+            "chain_id": signer.chain_id if signer else None,
+            "can": signer_capabilities(signer),
+            # Known only for the selected owner: the other one's session is not read.
+            "signed_in": is_live(config, signer) if config.selected_owner == "wallet" else None,
+        }
+        if problem:
+            wallet["problem"] = problem
+    view = {
+        "owner": config.selected_owner,
+        "selected_by": config.selected_by,
+        "credential_source": credential_source_label(config),
+        "funding": config.funding,
+        "x402_max_usd": format(spend_limit(config.x402_max_usd), "f"),
+        "wallet": wallet,
+    }
+    if config.owner_conflict:
+        view["choice_required"] = True
+        view["choose"] = f"Set {OWNER_ENV}=account or {OWNER_ENV}=wallet, or run `keel auth use`."
+    return view
+
+
 def get_status() -> dict:
     """Get identity + entitlements via GET /v1/me and GET /v1/entitlements.
 
     ``credential_source`` names which credential answered (Q-2579):
-    ``env KEEL_API_KEY`` or ``stored login``; ``org`` is the org it acts in.
+    ``env KEEL_API_KEY``, ``stored login`` or ``wallet``; ``org`` is the org
+    it acts in; ``credential`` is :func:`credential_view`. With no owner
+    chosen, or a wallet that is not signed in, only the local view is
+    returned: a status never signs anything.
     """
     config = load_config()
+    view = credential_view(config)
+    label = credential_source_label(config)
+    unsigned = config.selected_owner == "wallet" and not (view["wallet"] or {}).get("signed_in")
+    if config.owner_conflict or unsigned:
+        return {"authenticated": False, "credential_source": label, "credential": view}
     client = KeelClient(config=config)
     try:
         me = client.get("/v1/me")
-        entitlements = client.get("/v1/entitlements")
-        return {
-            **me,
-            "entitlements": entitlements,
-            "credential_source": credential_source_label(config),
-        }
+        status = {**me, "credential_source": label, "credential": view}
+        # A wallet has no organization until its first saved work, so nothing to be entitled to.
+        if config.selected_owner != "wallet" or (me.get("org") or {}).get("id"):
+            status["entitlements"] = client.get("/v1/entitlements")
+        return status
     finally:
         client.close()

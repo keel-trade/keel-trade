@@ -19,6 +19,14 @@ from keel.errors import project_first_week
 from . import register
 from ._base import OutcomeResult, OutcomeTool, ToolContext
 from ._status_view import CAPABILITY_PHRASE, CAPABILITY_PHRASE_PAPER_LISTED, served_org_name
+from ._task_status import (
+    TASK_INPUT,
+    credential_facts,
+    read_me,
+    signed_out_task,
+    task_facts,
+    task_line,
+)
 from ._toolsets import live_write_opt_in
 
 
@@ -343,12 +351,38 @@ def plan_words(me: dict) -> dict[str, Any]:
     return out
 
 
+#: agent-surface-quality (lane K1; report J §3 #1: 97 of the 134 orgs that call only the status and monitor reads have
+#: nothing running, and 66% of status calls end the session): the status of an account with no paper strategy
+#: running names a first step, as the empty strategy search does (Q-10943). The fact is the paper slots' own count
+#: from the account read already made; no request is added, so a live strategy is neither read nor claimed.
+FIRST_STEP_REASON = (
+    "No paper strategy is running on this account. Keel's library lists tested strategies, and keel_library_fork "
+    "copies one in, ready to backtest; keel_strategy_search lists this account's own strategies with each one's "
+    "newest backtest."
+)
+
+
+def first_step_call(limits: Any) -> dict[str, Any] | None:
+    """The library read as the next call of a status answer whose paper slots hold nothing (level 1 on, the paper
+    tools served): ``{tool, args, reason}``. ``None`` with a paper strategy running, with no paper block served (so
+    nothing is known), or where the library is not on this surface."""
+    from ._handoff import answer_next_call
+
+    paper = limits.get("paper") if isinstance(limits, dict) else None
+    used = paper.get("used") if isinstance(paper, dict) else None
+    if isinstance(used, bool) or used != 0:
+        return None
+    return answer_next_call("keel_library_list", {}, FIRST_STEP_REASON)
+
+
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     from keel.config import load_config
     from keel.hosting import is_hosted
 
     config = load_config()
     hosted = is_hosted()
+    task = (args or {}).get("task")
+    task = task.strip() if isinstance(task, str) and task.strip() else None
     body: dict[str, Any] = {"authenticated": bool(config.api_key)}
     if hosted:
         # On the hosted server `api_url` is the pod's IN-CLUSTER base
@@ -362,6 +396,15 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         from keel.config import credential_source_label
 
         body["credential_source"] = credential_source_label(config)
+        # Which owner this process acts as, what chose it, and what its wallet can do. Local: nothing is signed.
+        credential = credential_facts(config)
+        if credential is not None:
+            body["credential"] = credential
+            if config.selected_owner == "wallet" and not (credential["wallet"] or {}).get(
+                "signed_in"
+            ):
+                # Reading the account would sign with the wallet, and a status never signs.
+                body["authenticated"] = False
 
     # Always read live env — CLI ctx has empty toolsets (CLI exposes
     # every command); MCP ctx mirrors env. Read env directly so both
@@ -399,11 +442,11 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
 
     # Best-effort live identity probe — handlers fail soft on auth.
     credential_scopes: list[str] = []
-    if config.api_key:
+    if body["authenticated"]:
         try:
             from keel.auth import get_identity
 
-            me = get_identity()
+            me = read_me(task) if task else get_identity()
             # /v1/me returns nested {principal: {id}, org: {id, name, plan}, credential_scopes: [...]}
             # — same shape `_login_summary` reads. Flat-key reads would
             # silently return None for every field (caught in the v0.4.x smoke).
@@ -465,6 +508,14 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                     )
                 if left_off is not None:
                     body["left_off"] = left_off
+                # agent-surface-quality (lane K1): an account with no paper strategy running gets a first step. A
+                # server's answer only: its sentence names connector tools, which the CLI's status never does (3C-39).
+                first = None if _cli_names_commands() else first_step_call(limits)
+                if first is not None:
+                    body["first_step"] = first
+
+            if task:
+                body["task"] = task_facts(me, task)
 
             # Anonymous claim-later state (spec 05 R4): anon quota +
             # expiry + claim instructions, numbers straight from the
@@ -499,6 +550,8 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             # contradiction back as uncertainty.
             from keel.errors import AuthError
 
+            if task and not isinstance(e, AuthError):
+                raise  # the question was about the task: a failed answer is a failure, never a status without it
             body["identity_error"] = str(e)
             if isinstance(e, AuthError):
                 body["authenticated"] = False
@@ -630,10 +683,14 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     if next_line:
         body["next"] = next_line
 
+    if task and "task" not in body:
+        body["task"] = signed_out_task(config, task)
     # The strategies list — not `/settings`, which opens on the billing tab
     # (D-12 §4.4: no agent surface links a plan destination).
     hero_url = f"{ctx.app_url}/strategies"
-    body["view"] = build_status_view(body, profile=profile, url=hero_url, cli=cli_words)
+    body["view"] = build_status_view(
+        body, profile=profile, url=hero_url, cli=cli_words, first_line=task_line(body.get("task"))
+    )
     return OutcomeResult(
         run_id=None,
         hero_url=hero_url,
@@ -682,6 +739,17 @@ STATUS = register(
         # "first of a session" (Q-2080, 2026-10-01): OpenAI's scan read it as
         # a trigger beyond the user's request; the instructions say when to
         # call it, the description says what it returns.
+        # The CLI and the local server, level 1 on (ASQ-18): the hosted text's opening and its "Use this when". Two
+        # things differ, each for a reason: it does not name `keel_find`, which a local caller may not be served
+        # (Q-9642, tests/test_r3e_q9642_names.py), and its last clause is the local one (what this server can do is
+        # the toolsets it loads, which may include live tools, so the hosted boundary clause would be false here).
+        level1_description=(
+            "Who is signed in to Keel, the plan, and the quota left (backtest runs, compute seconds) with its "
+            "reset instant; usage per unit is `keel_plan_usage`, a failing connection `keel_connection_check`. "
+            "Use this when the person asks about their account, plan or limits, or after a limit refused a call. "
+            "The quota also counts live strategy slots. What this server can do: the toolsets visible under "
+            "`KEEL_TOOLSETS` and the MCP tools they load."
+        ),
         listed_description=_LISTED_DESCRIPTION.format(phrase=CAPABILITY_PHRASE),
         # The listed flag's twin (S06 §3.4.2): the amended clause (§3.4.5).
         listed_paper_description=_LISTED_DESCRIPTION.format(phrase=CAPABILITY_PHRASE_PAPER_LISTED),
@@ -694,10 +762,13 @@ STATUS = register(
                 "connector can do:",
                 "Who is signed in to Keel, the plan, and the quota left (backtest runs, compute seconds) with its "
                 "reset instant; usage per unit is `keel_plan_usage`, a failing connection `keel_connection_check`. "
+                # agent-surface-quality (spec 01 §3, lane K1): when the read applies, and the read it is not.
+                "Use this when the person asks about their account, plan or limits, or after a limit refused a "
+                "call. Not for what the account holds (`keel_find`). "
                 "What this connector can do:",
             ),
         ),
-        input_schema={"type": "object", "properties": {}, "required": []},
+        input_schema={"type": "object", "properties": {"task": TASK_INPUT}, "required": []},
         annotations={
             "title": "Check Account and Plan",
             "readOnlyHint": True,

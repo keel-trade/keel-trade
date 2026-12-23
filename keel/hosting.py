@@ -147,6 +147,45 @@ OUTCOME_DOC_REF_RE = re.compile(
 #: like the two above. keel-api's ingest asserts the same pattern (`routers/audit.py` `PLANS_LINK_PATTERN`).
 OUTCOME_PLANS_LINK_RE = re.compile(r"^(wall|near|plan_usage|account_status)$")
 
+#: The section of a help document Keel served (agent-surface-quality M3): one of
+#: the document's OWN heading slugs, never the text the caller asked for.
+#: keel-api's ingest asserts the same shape (`routers/audit.py` `SLUG_PATTERN`).
+OUTCOME_DOC_SECTION_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+#: The bands a result's item count is recorded in (M3): the count itself is
+#: never recorded, only which band it fell in. keel-api pins the same five.
+OUTCOME_RESULT_COUNT_BUCKETS: tuple[str, ...] = ("0", "1", "2-5", "6-20", "21+")
+#: How a search tool read the query it was given (M3), a closed Keel
+#: vocabulary: ``none`` (no query text), ``id`` (a platform id or reference),
+#: ``name`` (read as one name), ``words`` (read as separate words), ``state``
+#: (state words routed to a filter: running, on paper, never run, yesterday),
+#: ``facet`` (a structured filter only). A value outside it is dropped. keel-api
+#: checks the shape only, so a new class added here is never refused there.
+OUTCOME_QUERY_CLASSES: tuple[str, ...] = ("none", "id", "name", "words", "state", "facet")
+#: The facts (M3) that travel apart from the outcome ids: mcp-server moves these
+#: keys off the slot into the audit row's ``facts`` (services/mcp-server
+#: ``outcome_facts.FACT_KEYS`` is the full set; three more come from arguments).
+OUTCOME_FACT_KEYS: tuple[str, ...] = (
+    "doc_section",
+    "result_count",
+    "zero_result",
+    "query_class",
+    "widened",
+)
+
+
+def result_count_bucket(count: int) -> str:
+    """The :data:`OUTCOME_RESULT_COUNT_BUCKETS` band ``count`` falls in."""
+    if count <= 0:
+        return "0"
+    if count == 1:
+        return "1"
+    if count <= 5:
+        return "2-5"
+    if count <= 20:
+        return "6-20"
+    return "21+"
+
+
 _REQUEST_OUTCOME: ContextVar[dict | None] = ContextVar("keel_request_outcome", default=None)
 
 
@@ -184,6 +223,11 @@ def record_outcome(
     doc_ref: str | None = None,
     plan_limit: bool | None = None,
     plans_link: str | None = None,
+    doc_section: str | None = None,
+    result_count: int | None = None,
+    zero_result: bool | None = None,
+    query_class: str | None = None,
+    widened: bool | None = None,
 ) -> None:
     """Record the object(s) this tool call produced or touched.
 
@@ -232,6 +276,17 @@ def record_outcome(
     newly inserted row carrying it into one ``upgrade_link_emitted``. Its one
     writer is ``keel.plans_link.at_boundary``, which reads it off the result
     as it leaves.
+
+    The search and help facts (agent-surface-quality spec 01 §4 M3), each a
+    closed set and never free text, recorded by the tool that knows them:
+    ``doc_section`` the heading slug of the help section Keel served
+    (:data:`OUTCOME_DOC_SECTION_RE`); ``result_count`` how many items a search
+    or list answered, stored only as its band
+    (:func:`result_count_bucket`), which also sets ``zero_result`` when it is
+    0; ``zero_result`` on its own for a tool that answered "nothing found"
+    without counting; ``query_class`` how the query was read
+    (:data:`OUTCOME_QUERY_CLASSES`); ``widened`` whether the tool widened the
+    query to find something (a near-name fallback, a dropped filter).
     """
     slot = _REQUEST_OUTCOME.get()
     if slot is None:
@@ -273,6 +328,48 @@ def record_outcome(
             slot["plans_link"] = plans_link
         else:
             logger.warning("record_outcome dropped plans_link: not a plans-link trigger")
+    if doc_section is not None:
+        if isinstance(doc_section, str) and OUTCOME_DOC_SECTION_RE.match(doc_section):
+            slot["doc_section"] = doc_section
+        else:
+            logger.warning("record_outcome dropped doc_section: not a section slug")
+    if result_count is not None:
+        if isinstance(result_count, int) and not isinstance(result_count, bool):
+            slot["result_count"] = result_count_bucket(result_count)
+            slot["zero_result"] = result_count <= 0
+        else:
+            logger.warning("record_outcome dropped result_count: not an int")
+    for key, value in (("zero_result", zero_result), ("widened", widened)):
+        if value is None:
+            continue
+        if not isinstance(value, bool):
+            logger.warning("record_outcome dropped %s: not a bool", key)
+            continue
+        slot[key] = value
+    if query_class is not None:
+        if query_class in OUTCOME_QUERY_CLASSES:
+            slot["query_class"] = query_class
+        else:
+            logger.warning("record_outcome dropped query_class: not a query class")
+
+
+def record_measured(recorder, /, *args, **kwargs) -> None:
+    """Run one tool's outcome recorder so that measurement never changes the answer.
+
+    :func:`record_outcome` drops a value it does not recognise, but a tool's own recorder first READS the answer to
+    decide what to record (``keel_strategy_search`` maps keel-api's ``query_class`` through a dict, for one), and
+    any exception there would turn a served answer into an error. Every recorder a tool handler calls on its answer
+    runs through here: an exception is logged with its traceback and swallowed, and the tool returns (or raises) what
+    it would have without the measurement (agent-surface-quality review F6).
+    """
+    try:
+        recorder(*args, **kwargs)
+    except Exception:  # noqa: BLE001 - a measurement slip must never become the tool's answer
+        logger.warning(
+            "outcome recorder %s raised; the call's facts are not recorded",
+            getattr(recorder, "__qualname__", recorder),
+            exc_info=True,
+        )
 
 
 def _conforming_issue_codes(issue_codes) -> list[str]:
@@ -340,9 +437,13 @@ def validate_universe_picks_switch() -> bool:
 __all__ = [
     "EXECUTION_MODE_ENV",
     "OUTCOME_DOC_REF_RE",
+    "OUTCOME_DOC_SECTION_RE",
+    "OUTCOME_FACT_KEYS",
     "OUTCOME_ID_RE",
     "OUTCOME_ISSUE_CODES_MAX",
     "OUTCOME_ISSUE_CODE_RE",
+    "OUTCOME_QUERY_CLASSES",
+    "OUTCOME_RESULT_COUNT_BUCKETS",
     "HostedAuthError",
     "RequestCredentials",
     "bind_request_credentials",
@@ -355,5 +456,7 @@ __all__ = [
     "hosted_auth_error",
     "is_hosted",
     "open_request_outcome",
+    "record_measured",
     "record_outcome",
+    "result_count_bucket",
 ]

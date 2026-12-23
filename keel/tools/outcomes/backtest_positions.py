@@ -531,6 +531,16 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     return OutcomeResult(run_id=backtest_id, hero_url=hero_url, share_url=None, extra=extra)
 
 
+_LEVEL1_BACKTEST_POSITIONS = (
+    "Reads the positions of one finished backtest, entry to exit, which drove its result; not for its totals "
+    "by source or by month (`keel_backtest_summarize`). Use this when the person asks what it held and when, "
+    "which coins made or lost the most, or what price did around its entries. Default: a summary (count, win "
+    "rate, P&L by asset, five best, five worst). `asset` and/or `start`/`end`: one page of positions (entry "
+    "and exit time and price, side, entry value, net P&L, fees) and a `cursor`; `held_during` lists every "
+    "position held in the window. `as_of`: what it held at a day's last bar. `orders`: its orders by coin, at "
+    "`capital`. `compare_to` pairs two runs' positions for one asset."
+)
+
 BACKTEST_POSITIONS = register(
     OutcomeTool(
         name="keel_backtest_positions",
@@ -548,15 +558,12 @@ BACKTEST_POSITIONS = register(
             "fees) and a `cursor`. `compare_to` pairs two runs' positions for one "
             "asset."
         ),
-        level1_description=(
-            "The positions of ONE completed backtest, entry to exit — what drove "
-            "its result. Default: a summary (count, win rate, P&L by asset, five "
-            "best, five worst), each count beside the rate of its own population and the measure behind each. "
-            "`asset` and/or `start`/`end`: one page of positions (entry/exit time and price, side, entry value, "
-            "net P&L, fees) and a `cursor`; `held_during` lists every position held in the window. `as_of`: what "
-            "it held at a day's last bar. `orders`: its orders by coin and those under the order minimum, at "
-            "`capital`. `compare_to` pairs two runs' positions for one asset."
-        ),
+        # Level 1, every host (agent-surface-quality spec 01 §3, lane K2): what it does and what it is not for in the
+        # first line, then when to use it, then its modes, each fact of the earlier level 1 copy kept. Sources: the
+        # backtest-and-analyze skill ("`keel_backtest_positions` lists each position from entry to exit. Say whether
+        # one coin or one month carries the result") and L2-23 (J06: "what does price do after my entries").
+        level1_description=_LEVEL1_BACKTEST_POSITIONS,
+        listed_level1_description=_LEVEL1_BACKTEST_POSITIONS,
         input_schema={
             "type": "object",
             "required": ["backtest_id"],
@@ -564,7 +571,7 @@ BACKTEST_POSITIONS = register(
                 "backtest_id": {
                     "type": "string",
                     "x-cli-positional": True,
-                    "description": "A completed run's backtest_id.",
+                    "description": "A completed run's id: the `run_id` that `keel_backtest_run` returns.",
                 },
                 "asset": {
                     "type": "string",

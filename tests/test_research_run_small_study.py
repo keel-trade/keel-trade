@@ -89,7 +89,8 @@ def test_control_max_runs_keeps_its_meaning_when_sent() -> None:
 
 def test_the_words_say_it_and_fit_their_budgets() -> None:
     assert "with no max_runs a small study runs." in research_run.LISTED_DESCRIPTION
-    assert len(research_run.LISTED_DESCRIPTION) <= 255
+    # 600 since agent-surface-quality (lane R's item 4; ``test_listed_screens`` holds the same figure): it was 255.
+    assert len(research_run.LISTED_DESCRIPTION) <= 600
     words = research_run.PROPERTIES["max_runs"]["description"]
     assert "Without it a small study runs, and a larger one answers with its plan." in words
     assert 20 <= len(words) <= 320

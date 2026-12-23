@@ -163,7 +163,8 @@ def test_level1_on_the_default_profile_serves_its_tools(monkeypatch, hosted):
     with level1_context(_LEVEL1_ALL_ON):
         on = set(loaded_tool_names(OUTCOMES))
     local_only_level1 = {n for n in LEVEL1 if level1_declaration(n).local_only}
-    served = LEVEL1 - local_only_level1 if hosted else LEVEL1
+    cli_only = {n for n in LEVEL1 if OUTCOMES[n].cli_only}  # `keel work`: no server registers it
+    served = (LEVEL1 - local_only_level1 if hosted else LEVEL1) - cli_only
     assert served, "no level 1 tool is served here: this arm proves nothing"
     assert on - off == served
     assert off <= on
@@ -602,24 +603,37 @@ def test_the_live_alias_does_not_expand_to_paper(paper_sdk_released, monkeypatch
 def test_tools_local_default_counts_the_default_set(paper_sdk_released, monkeypatch):
     from keel.tools.outcomes._toolsets import _DEFAULT_TOOLSETS, is_tool_loaded
 
-    numbers = _checker().compute_numbers()
-    # The published counts are today's surface: level 1 tools are left out (check_surface_routing.today_outcomes).
+    checker = _checker()
+    numbers = checker.compute_numbers()
+    # The published counts are the surface production serves (check_surface_routing.today_outcomes): the level 1
+    # tools too while level 1 is on for every org (coordinator ruling on agent-surface-quality D6, Option A).
+    level1_on = checker.level1_every_org()
+
+    def loaded(t) -> bool:
+        return is_tool_loaded(t.toolset, _DEFAULT_TOOLSETS, cli_only=t.cli_only)
+
     expected = sum(
-        1
-        for t in OUTCOMES.values()
-        if t.name not in LEVEL1
-        and is_tool_loaded(t.toolset, _DEFAULT_TOOLSETS, cli_only=t.cli_only)
+        1 for t in OUTCOMES.values() if (level1_on or t.name not in LEVEL1) and loaded(t)
     )
     assert numbers["tools_local_default"] == expected
+    level1_default = (
+        sum(1 for t in OUTCOMES.values() if t.name in LEVEL1 and loaded(t)) if level1_on else 0
+    )
+    level1_registry = len(LEVEL1) if level1_on else 0
+    assert level1_registry > 0  # non-vacuous while level 1 is on for every org
     paper = sum(1 for t in OUTCOMES.values() if t.toolset == "paper")
-    assert paper == 2
+    assert paper == 3  # deploy and control, and the CLI-only renew
     # + the two paper tools; + Research's 24 commands, 8 of them MCP tools (07 §2.2).
     from tests._research_delta import RESEARCH_ADDITIONS, RESEARCH_MCP_ADDITIONS
 
-    assert numbers["tools_local_default"] == HELD_TOOLS_LOCAL_DEFAULT + 2 + len(
-        RESEARCH_MCP_ADDITIONS
+    assert (
+        numbers["tools_local_default"]
+        == HELD_TOOLS_LOCAL_DEFAULT + 2 + len(RESEARCH_MCP_ADDITIONS) + level1_default
     )
-    assert numbers["tools_registry"] == HELD_TOOLS_REGISTRY + 2 + len(RESEARCH_ADDITIONS)
+    assert (
+        numbers["tools_registry"]
+        == HELD_TOOLS_REGISTRY + 2 + len(RESEARCH_ADDITIONS) + level1_registry
+    )
 
 
 def test_compute_numbers_holds_no_toolset_literal():
@@ -636,7 +650,9 @@ def test_compute_numbers_holds_no_toolset_literal():
 #: +1 each for keel_screener_describe (screeners fix batch, 2026-11-03).
 #: The local default then drops the five CLI-only screen commands (L13 §2b).
 #: +1 registry for keel_screener_save (L1-25, Q-10382, 44dfa7c399): CLI only, so the local default is unchanged.
-HELD_TOOLS_REGISTRY = 68
+HELD_TOOLS_REGISTRY = (
+    69  # + keel_accounts_connect (agentic-finance; live-write, so not in the default set)
+)
 HELD_TOOLS_LOCAL_DEFAULT = 59
 
 

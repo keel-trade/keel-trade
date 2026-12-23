@@ -84,7 +84,7 @@ def claim(key: str, *, phase: str = "crypto_only", **variables: str) -> str:
 
 def phase_for(active: bool, doc: Mapping[str, Any] | None = None) -> str:
     """The text a caller reads (hip3-markets S00 §2, §3.8): ``live`` when xyz
-    is active for its org (``active``, keel-api's ``/v1/me`` ``xyz_active``)
+    is on (``active``, keel-api's ``/v1/me`` ``xyz_active``, the global switch)
     and the document's live text names the dexes it covers; ``crypto_only``
     otherwise.
 

@@ -15,7 +15,7 @@
   },
   "near_notice": {
     "content": [
-      "Backtest queued: Demo, v1.\n\nquota: 10 of 20 backtests left; resets Sep 28."
+      "card: where the host draws Keel cards, the person already sees this result as a card with its name, ids and links; the ids and links in this text are for tool calls and for hosts without cards.\n\nBacktest queued: Demo, v1.\n\nquota: 10 of 20 backtests left; resets Sep 28."
     ],
     "is_error": false,
     "meta": {
@@ -46,7 +46,7 @@
   },
   "near_warn": {
     "content": [
-      "Backtest queued: Demo, v1.\n\nquota: 4 of 20 backtests left; resets Sep 28. Trader and Pro include more."
+      "card: where the host draws Keel cards, the person already sees this result as a card with its name, ids and links; the ids and links in this text are for tool calls and for hosts without cards.\n\nBacktest queued: Demo, v1.\n\nquota: 4 of 20 backtests left; resets Sep 28. Trader and Pro include more."
     ],
     "is_error": false,
     "meta": {

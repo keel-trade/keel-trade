@@ -96,7 +96,13 @@ def read_overview(client: Any, since: str | None) -> dict[str, Any]:
             "The overview answer has an unsupported shape; nothing was read from it.",
             error_code="invalid_response",
         )
-    return with_calls(answer)
+    from ._work import open_work
+
+    answer = with_calls(answer)
+    work = open_work(client)
+    if work is not None:
+        answer["open_work"] = work
+    return answer
 
 
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:

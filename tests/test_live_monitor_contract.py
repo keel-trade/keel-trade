@@ -99,8 +99,10 @@ def _monitor(args: dict) -> tuple[list, str]:
     ],
 )
 def test_a_per_deployment_view_without_a_deployment_is_refused(args):
+    """With no running book (the fake lists none) the view is refused. Q-11193: the one read is the list of
+    active books, so exactly one would be read; the portfolio and the view itself are never read."""
     calls, text = _monitor(args)
-    assert calls == [], calls  # nothing read, the portfolio least of all
+    assert [c[0] for c in calls] == ["/v1/deployments"], calls
     assert "missing_deployment_id" in text, text
     assert args["view"] in text
 

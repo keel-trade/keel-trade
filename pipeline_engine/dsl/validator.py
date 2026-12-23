@@ -578,12 +578,12 @@ def validate_strategy(
             severity context, agent-surface-cleanup review 06 §3.2 #4).
             Ignored under ``production_mode`` — a gate never has a pre-save
             exemption. Default False: every existing caller is unchanged.
-        active_builder_dexes: The builder dexes active for the caller's org
-            (S00 §2: ``active_builder_dexes(org_id)``, empty unless xyz is
-            on for that org). Only when it is non-empty does the member rule
-            speak, so UNIVERSE_CLASS_EXCLUDED is reported only then. Default
-            ``()``: a caller that names no org validates exactly as before
-            (S00 §3.1), and a stored ``xyz:SP500`` list gains no warning.
+        active_builder_dexes: The builder dexes active now (S00 §2: the
+            global switch's ``active_builder_dexes()``, empty while xyz is
+            off). Only when it is non-empty does the member rule speak, so
+            UNIVERSE_CLASS_EXCLUDED is reported only then. Default ``()``: a
+            caller that passes no set validates exactly as before (S00 §3.1),
+            and a stored ``xyz:SP500`` list gains no warning.
     """
     from pipeline_engine.pipeline.link import UseLinkError, link_notices, link_uses
 
@@ -4103,7 +4103,7 @@ def _validate_fixed_members(
     (:func:`fixed_member_names`) that the Universe's MEMBERS lack: one issue
     per component and parameter, at the component, the markets in written
     order. The members are S01's (``effective_universe_symbols`` for the
-    org's active builder dexes).
+    active builder dexes).
 
     Speaks only when ``active_builder_dexes`` is non-empty AND the members
     hold a builder-dex market (ER-30): with no org (stored heads, the

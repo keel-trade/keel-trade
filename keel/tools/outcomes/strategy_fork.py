@@ -424,18 +424,23 @@ SCREEN_SOURCE_SENTENCE = (
 
 #: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
 #: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
 _LISTED_LEVEL1_STRATEGY_FORK = (
-    "Copies a strategy into this account as a separate strategy with its own history (a new version "
-    "of a strategy is `keel_strategy_compose`). Starts with one version and no backtests; the "
-    "original, its versions and their backtests are unchanged. `source` is a strategy id (`str_*`) or"
-    " the id in a `usekeel.io/share/<id>` URL showing its source, any organisation's; forking one "
-    "adds to its public fork count. Sharing is `keel_share_create`."
+    "Copies a strategy into this account as a separate strategy with its own history (a new version of a "
+    "strategy is `keel_strategy_compose`). Use this when the person wants their own copy of a shared strategy "
+    "or share link, or a separate variant of one of theirs. Not for a Keel Library entry "
+    "(`keel_library_fork`). Starts with one version and no backtests; the original, its versions and their "
+    "backtests are unchanged. `source` is a strategy id (`str_*`) or the id in a `usekeel.io/share/<id>` URL "
+    "showing its source, any organisation's; forking one adds to its public fork count. Sharing is "
+    "`keel_share_create`."
 )
 
 STRATEGY_FORK = register(
     OutcomeTool(
         name="keel_strategy_fork",
         listed_level1_description=_LISTED_LEVEL1_STRATEGY_FORK,
+        # The CLI and the local server, level 1 on: the same text (ASQ-18), then the screen source the full profile always serves.
+        level1_description=_LISTED_LEVEL1_STRATEGY_FORK + " " + SCREEN_SOURCE_SENTENCE,
         required_action="strategy.create",
         rate_tier="mutation",
         cli_path=("strategy", "fork"),

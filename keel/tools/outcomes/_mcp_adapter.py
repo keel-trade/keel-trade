@@ -15,6 +15,7 @@ from typing import Any
 from keel.errors import KeelError, refusal_shape
 
 from ._base import (
+    LISTED_REFUSED_ARGUMENTS,
     OutcomeResult,
     OutcomeTool,
     ToolContext,
@@ -42,11 +43,13 @@ from ._channels import (
 )
 from ._strategy_view import VIEW_TOOLS
 from ._toolsets import (
+    ARGUMENT_SYNONYMS,
     LEVEL1_INPUT_KEY,
     LISTED_PARAM_ALIASES,
     ONE_ITEM_LISTS,
     PARAM_ALIASES,
     RETIRED_ARGUMENTS,
+    VALUE_SYNONYMS,
     client_cards_context,
     declared_card_capability,
     is_listed_profile,
@@ -265,6 +268,18 @@ def param_aliases(tool: OutcomeTool) -> dict[str, str]:
     return aliases
 
 
+def _accepted_level1_inputs(tool: OutcomeTool) -> frozenset[str]:
+    """The level 1 inputs a call may carry here (``_base.level1_guard`` then says whether the service supports each):
+    all of them, less, on the listed profile, the tool's ``_base.LISTED_REFUSED_ARGUMENTS``, which that profile
+    refuses as an argument it does not know."""
+    inputs = frozenset(level1_inputs(tool.input_schema))
+    return (
+        inputs - LISTED_REFUSED_ARGUMENTS.get(tool.name, frozenset())
+        if is_listed_profile()
+        else inputs
+    )
+
+
 def ignored_arguments(tool: OutcomeTool) -> frozenset[str]:
     """Arguments this profile accepts and drops without a word: the listed
     schema's top-level omissions, only while the listed schema is the one
@@ -431,7 +446,7 @@ def _make_handler(tool: OutcomeTool, toolsets: frozenset[str]):
     # wording only for a caller whose service supports it.
     level1_props: dict = {
         name: {k: v for k, v in tool.input_schema["properties"][name].items()}
-        for name in level1_inputs(tool.input_schema)
+        for name in _accepted_level1_inputs(tool)
     }
     base_known: frozenset = frozenset(known_props - set(level1_props))
     all_props: dict = {**level1_props, **schema_props}
@@ -457,6 +472,11 @@ def _make_handler(tool: OutcomeTool, toolsets: frozenset[str]):
         for old_name, new_name in aliases.items():
             if old_name in args:
                 args[new_name] = args.pop(old_name)
+        # Agent-surface-quality D1/D2: the FastMCP path reads the enumerated synonyms before validating
+        # (`run_with_keel_validation`); a direct call of this handler reads them the same way.
+        args, conflict = with_argument_synonyms(tool.name, args)
+        if conflict is not None:
+            return json.dumps(conflict, default=str)
         # Q-8739: the FastMCP path coerced before validating; a direct call
         # of this handler gets the same one-item list.
         args = as_one_item_lists(tool.name, args)
@@ -998,12 +1018,16 @@ def operational_lines(envelope: dict) -> list[str]:
 #: btr_…", "Strategy ID: str_…" and full app URLs under a card that already
 #: carried them. The line now names what the card carries — the name, the
 #: ids and the links — and what the ids and links in this text are for, as
-#: facts: a reply can call the thing by its name. Still no instruction to the
-#: host and no imperative (the Q-1804 register; test_policy_scan scans it).
+#: facts. Still no instruction to the host and no imperative (the Q-1804
+#: register; test_policy_scan scans it).
+#:
+#: Agent-surface-quality (2026-12-21, spec 01 §4 K): restored after R10A item 3 retired it (claude.ai drops the
+#: server instructions that carried the fact), and reworded to the fact alone: what the card already shows, and
+#: what the ids and links in this text are for. The R4 wording's "so a reply can call it by name" spoke about the
+#: reply, which spec 01 §3 leaves out of every text (no reply-handling).
 CARD_SHOWN_LINE = (
-    "card: where the host draws Keel cards, the user sees what follows as a "
-    "card carrying its name, links and ids, so a reply can call it by name; "
-    "the ids and links here serve tool calls and hosts without cards."
+    "card: where the host draws Keel cards, the person already sees this result as a card with its name, ids and "
+    "links; the ids and links in this text are for tool calls and for hosts without cards."
 )
 
 #: The same preface for a DRY RUN (Q-1896, the Q-1848 follow-up). A dry run's
@@ -1189,10 +1213,11 @@ def view_tool_result(envelope_json: str, tool_name: str | None = None) -> Any:
             **({"meta": meta} if meta else {}),
         )
 
-    # No catalogue line ⇒ the text block is the markdown, byte for byte. A
-    # card-backed result carried CARD_SHOWN_LINE until R10A item 3 retired it
-    # by default (spec 02 §2.6, R-9; the instructions head says its fact); a
-    # dry run keeps DRAFT_CHECK_LINE, which says what its own card leaves out.
+    # No catalogue line ⇒ the text block is the markdown. A card-backed result
+    # opens with CARD_SHOWN_LINE (spec 02 §2.6, R-9; retired by default from
+    # R10A item 3 until agent-surface-quality restored it: claude.ai drops the
+    # instructions head that says its fact); a dry run opens with
+    # DRAFT_CHECK_LINE, which says what its own card leaves out.
     text = markdown
     # Level 1 (R3-G, T16): each level 1 key the answer carries, as a line of the text block (claude.ai's only
     # channel). Off, no envelope carries one, so the text is today's.
@@ -1612,7 +1637,7 @@ def _make_param_synthesized_handler(tool: OutcomeTool, toolsets: frozenset[str])
         **{
             name: {k: v for k, v in spec.items() if k != LEVEL1_INPUT_KEY}
             for name, spec in tool.input_schema.get("properties", {}).items()
-            if name in level1_inputs(tool.input_schema) and name not in properties
+            if name in _accepted_level1_inputs(tool) and name not in properties
         },
         **{
             name: tool.input_schema.get("properties", {}).get(name, {})
@@ -1692,6 +1717,63 @@ def as_one_item_lists(tool_name: str, args: Any) -> Any:
         if isinstance(value, str) and value.strip() and not value.lstrip().startswith("["):
             out[name] = [value]
     return out
+
+
+def with_argument_synonyms(tool_name: str, args: Any) -> tuple[Any, dict[str, Any] | None]:
+    """``args`` with each ``_toolsets.ARGUMENT_SYNONYMS`` name read as the input it means and each
+    ``_toolsets.VALUE_SYNONYMS`` value as the listed value: ``(args, None)``. When a synonym and its input both arrive
+    with different values, ``(args as sent, refusal)``: the usage refusal naming both, whose next call is the same
+    call with the input left to fill. Nothing else is renamed or guessed; an unlisted name reaches validation as
+    sent and is refused there as unexpected (agent-surface-quality D1, D2)."""
+    names = ARGUMENT_SYNONYMS.get(tool_name) or {}
+    values = VALUE_SYNONYMS.get(tool_name) or {}
+    if not isinstance(args, dict) or not (names or values):
+        return args, None
+    out = dict(args)
+    for sent, published in names.items():
+        if sent not in out:
+            continue
+        value = out.pop(sent)
+        if value is None:
+            continue
+        held = out.get(published)
+        if held is not None and held != value:
+            out.pop(published, None)
+            return args, _synonym_conflict(tool_name, sent, published, value, held, out)
+        out[published] = value
+    for name, listed in values.items():
+        value = out.get(name)
+        if isinstance(value, str) and value.strip().lower() in listed:
+            out[name] = listed[value.strip().lower()]
+    return out, None
+
+
+def _synonym_conflict(
+    tool_name: str, sent: str, published: str, value: Any, held: Any, rest: dict[str, Any]
+) -> dict[str, Any]:
+    """The usage refusal of a call that sent ``sent`` and ``published`` (one input) with two different values."""
+    from keel.hosting import record_outcome
+
+    record_outcome(is_error=True)
+    reason = f"`{tool_name}` takes one `{published}`."
+    return refusal_shape(
+        envelope_error(
+            code="usage_error",
+            message=(
+                f"Invalid arguments to {tool_name}: `{sent}` and `{published}` are one input and arrived with "
+                f"different values ({json.dumps(value, default=str)} and {json.dumps(held, default=str)})."
+            ),
+            what_was_expected=f"One value for `{published}` (`{sent}` is read as `{published}`).",
+            example={published: held},
+            suggested_next_action={
+                "tool": tool_name,
+                "args": {**rest, published: None},
+                "reason": reason,
+            },
+        ),
+        tool=tool_name,
+        args={**rest, published: None},
+    )
 
 
 def _union_branches(schema: Any) -> list[dict]:
@@ -1906,6 +1988,13 @@ def _wrap_fastmcp_validation_errors(tool_obj: Any, outcome: OutcomeTool) -> None
     original_run = tool_obj.run
 
     async def run_with_keel_validation(arguments: dict[str, Any]):
+        # Agent-surface-quality D1/D2: an enumerated synonym (`run_id` for `backtest_id`, `month` for `monthly`) is
+        # read as the input it means before FastMCP's signature, which publishes one name, refuses it as unknown.
+        arguments, conflict = with_argument_synonyms(outcome.name, arguments)
+        if conflict is not None:
+            return result_for_mode(
+                registration_mode(outcome.name), json.dumps(conflict, default=str), outcome.name
+            )
         try:
             # Before FastMCP validates (Q-8739): its signature types these
             # parameters `list`, so a bare item never reached the handler.

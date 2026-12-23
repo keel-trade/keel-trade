@@ -28,8 +28,9 @@ they move. ``drop`` rows leave in both states (they are duplicates). The
 other two probe-gated changes — non-view tools as one text block with no
 ``structuredContent`` (:data:`NONVIEW_TEXT_ENV`) and retiring the ``card:``
 line (:data:`CARD_LINE_RETIRED_ENV`) — are flags here too, each fully built and
-tested both ways. The first defaults OFF; the card line's arm defaults ON since
-R10A item 3 (the instructions head already says its fact once).
+tested both ways. Both default OFF: the card line is served (it was retired by
+default from R10A item 3, 2026-12-16, until agent-surface-quality restored it on
+2026-12-21: claude.ai drops the server instructions that carried its fact).
 """
 
 from __future__ import annotations
@@ -97,18 +98,17 @@ def nonview_text_only() -> bool:
     return _flag(NONVIEW_TEXT_ENV)
 
 
-_FALSE = frozenset({"0", "false", "no", "off"})
-
-
 def card_line_retired() -> bool:
-    """Probe arm 2 — default ON since R10A item 3 (QD-117; guidelines audit P3, the 2026-12-16 claude.ai walk).
+    """Probe arm 2 — default OFF: ``CARD_SHOWN_LINE`` opens every card answer.
 
-    ``CARD_SHOWN_LINE`` opened every card answer, about 40 tokens a call, to say what the head of the server
-    instructions already says once ("When a result carries `view`, the card the host draws already shows names, ids
-    and links — explain it rather than repeat it."). ``KEEL_CARD_LINE_RETIRED=0`` serves the line again (the probe's
-    other arm). The dry run's own line (``DRAFT_CHECK_LINE``) is not this arm: it says what THAT answer's card leaves
-    out, which no instruction can."""
-    return os.environ.get(CARD_LINE_RETIRED_ENV, "").strip().lower() not in _FALSE
+    R10A item 3 (QD-117, 2026-12-16) retired the line by default because the head of the server instructions says
+    its fact once ("When a result carries `view`, the card the host draws already shows names, ids and links").
+    The usage review of 2026-12-21 (report H) found claude.ai drops the server instructions, so on that host the
+    fact arrived nowhere the model reads; agent-surface-quality (spec 01 §4 K, ASQ-10) restored the line, as a
+    fact about the card and nothing about the reply. ``KEEL_CARD_LINE_RETIRED=1`` retires it again (the probe's
+    other arm). The dry run's own line (``DRAFT_CHECK_LINE``) is not this arm: it says what THAT answer's card
+    leaves out."""
+    return _flag(CARD_LINE_RETIRED_ENV)
 
 
 @dataclass(frozen=True)
@@ -710,7 +710,8 @@ _STATUS = ChannelSpec(
     ),
     # Round 3b (lane R3b-H, item 32): the backtest allowance and the paper slots, in keel_plan_usage's own words.
     # Q-10634: `left_off`, the overview read a return visit opens with.
-    level1_structured=frozenset({"limits", "left_off"}),
+    # agent-surface-quality (lane K1): `first_step`, the library read for an account with no paper strategy running.
+    level1_structured=frozenset({"limits", "left_off", "first_step"}),
 )
 
 _LIVE = ChannelSpec(
@@ -1183,6 +1184,9 @@ LEVEL1_TEXT_LINES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("series", "series", None),
     ),
     "comparison": (
+        # agent-surface-quality (lane K2, spec 01 §3): where the comparison's conclusion is kept, with its call, is
+        # the first level 1 line, not the last (report I §2.3: character 5,808 of 13,747). Fix round 3 (Q-9758).
+        ("decision_home", "decision", None),
         ("comparable", "comparable", None),
         ("lined_up", "lined up", None),
         ("by_source_by_run", "by source", None),
@@ -1198,8 +1202,6 @@ LEVEL1_TEXT_LINES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("comparability_superseded", "superseded", "comparable"),
         # Round L2 (integrator, I-1): the optional reads (L2-57).
         ("more", "more", None),
-        # Fix round 3 (lane P3, Q-9758).
-        ("decision_home", "decision", None),
     ),
     # Round 3b item 27 (RW-60): the strategy kind's level 1 keys. A config diff's verdict and its settings that
     # differ (`summary_text`, only beside `level`: see LEVEL1_TEXT_ONLY_WITH), a save of settings' change
@@ -1243,6 +1245,8 @@ LEVEL1_TEXT_LINES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
     # Round 3b (lane R3b-H, item 32): the allowance and the paper slots.
     "status": (
         ("limits", "limits", None),
+        # agent-surface-quality (lane K1): the first step of an account with no paper strategy running.
+        ("first_step", "first step", None),
         # Q-10634: where things stood, the overview read a return visit opens with.
         ("left_off", "left off", None),
     ),
@@ -1319,11 +1323,30 @@ def _similar_text(value: Any) -> str | None:
     return "; ".join(rows) + (f"; {scope}." if scope else ".")
 
 
+def _more_text(value: Any) -> str | None:
+    """agent-surface-quality (lane K2): a run's, a summary's or a compare's ``more`` as calls and what each adds
+    (``_backtest_steps.more_text``), in place of compact JSON; a value it cannot word falls back to the block."""
+    from ._backtest_steps import more_text
+
+    return more_text(value)
+
+
+def _volatility_text(value: Any) -> str | None:
+    """agent-surface-quality (lane K2): a summary's realised volatility as its figure, measure and days
+    (``_backtest_steps.volatility_text``), in place of compact JSON."""
+    from ._backtest_steps import volatility_text
+
+    return volatility_text(value)
+
+
 #: ``(kind, key) → renderer``: a level 1 block said in a sentence of its own served members, where the block has no
 #: words member of its own (L1-45).
 LEVEL1_TEXT_RENDER: dict[tuple[str, str], Any] = {
     ("strategy", "variation"): _variation_text,
     ("strategy", "similar"): _similar_text,
+    ("backtest", "more"): _more_text,
+    ("comparison", "more"): _more_text,
+    ("backtest", "volatility"): _volatility_text,
 }
 
 

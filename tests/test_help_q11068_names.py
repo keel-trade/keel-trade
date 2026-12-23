@@ -111,8 +111,10 @@ def _ask_empty() -> dict:
     ],
 )
 def test_a_name_a_skill_covers_reads_the_first_served(topic, full, listed, profile, level1):
+    """The listed profile withholds ``deploy-and-monitor`` only from a caller whose level 1 is off: a level 1 caller
+    is served its level 1 text there too (agent-surface-quality F4), so it answers as on the full profile."""
     extra = _ask(topic)
-    served = full if profile == "full" else listed
+    served = full if profile == "full" or level1 == "on" else listed
     assert extra["topic"] == served and extra["body"]
     assert extra["note"] == f"No topic is named {topic!r}; this is the nearest, {served}."
 

@@ -71,7 +71,6 @@ API = f"https://{API_HOST}"
 _PINNED_ENV = {
     "KEEL_SERVER_PROFILE": "listed",
     "KEEL_EXECUTION_MODE": "hosted",
-    "KEEL_ANON_AUTO": "0",
 }
 _CLEARED_ENV = (
     "KEEL_TOOLSETS",

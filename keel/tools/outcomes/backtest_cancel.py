@@ -66,15 +66,18 @@ TOOL = register(
         cli_path=("backtest", "cancel"),
         toolset="backtest",
         # The hosted copy (Q-11050): the same facts in fewer words, for the hosted description budget.
+        # agent-surface-quality (spec 01 §3, lane K2): the same facts with when to use it (both directories ask for it).
         listed_description=(
-            "Stop an unfinished backtest. Queued: cancelled at once, nothing ran. Running: it stops at its next "
-            "phase boundary, or completes if asked after its last checkpoint. A finished run is refused; "
-            "asking twice answers the same."
+            "Stops a backtest that is queued or running, before it finishes. Use this when the person asks to "
+            "stop a run. Queued: cancelled at once, nothing ran. Running: it stops at its next phase boundary, "
+            "or completes if asked after its last checkpoint. A finished run is refused; asking twice answers "
+            "the same."
         ),
         description=(
-            "Stop a backtest that has not finished. Queued: cancelled at once, nothing ran. Running: the worker "
-            "stops at its next phase boundary, or completes if the ask came after its last checkpoint. A finished "
-            "run is refused (`BACKTEST_ALREADY_TERMINAL`). Asking twice answers the same."
+            "Stops a backtest that is queued or running, before it finishes. Use this when the person asks to stop "
+            "a run. Queued: cancelled at once, nothing ran. Running: the worker stops at its next phase boundary, "
+            "or completes if the ask came after its last checkpoint. A finished run is refused "
+            "(`BACKTEST_ALREADY_TERMINAL`). Asking twice answers the same."
         ),
         input_schema={
             "type": "object",
@@ -83,14 +86,20 @@ TOOL = register(
                 "backtest_id": {
                     "type": "string",
                     "x-cli-positional": True,
-                    "description": "The run to stop: the `run_id` keel_backtest_run returned.",
+                    "description": "The run to stop: the `run_id` that `keel_backtest_run` returned.",
                 },
             },
         },
         listed_input_schema={
             "type": "object",
             "required": ["backtest_id"],
-            "properties": {"backtest_id": {"type": "string", "x-cli-positional": True}},
+            "properties": {
+                "backtest_id": {
+                    "type": "string",
+                    "x-cli-positional": True,
+                    "description": "The run to stop: the `run_id` that `keel_backtest_run` returned.",
+                }
+            },
         },
         annotations={
             "title": "Cancel Backtest",

@@ -46,6 +46,7 @@ from ._base import (
     listed_schema,
     present_choice,
     present_param_schema,
+    with_edits,
 )
 from ._plan_fit import NARROW_PARAM, apply_narrow_recovery, narrowed_fields
 
@@ -2183,14 +2184,41 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                     else {}
                 )
                 seq = head.get("sequence_number")
-                e.recovery_tool = "keel_strategy_get"
-                e.recovery_tool_args = {"strategy_id": strategy_id, "include_source": True}
-                e.suggestion = (
-                    f"`parent_version` {parent_version} is not HEAD"
-                    + (f" (HEAD is v{seq})" if seq is not None else "")
-                    + "; nothing was saved. keel_strategy_get returns HEAD's source to base the "
-                    "change on."
+                stale = f"`parent_version` {parent_version} is not HEAD" + (
+                    f" (HEAD is v{seq})" if seq is not None else ""
                 )
+                # Q-11193: keel-api says what HEAD changed since the version this save named
+                # (`changed_since_expected`, computed from the two commits). When neither the source nor
+                # the pins moved, the change applies to HEAD as written: the next call is this same save
+                # on v{seq}, the agent's to make (never retried here, Q-2227). Anything else, or an answer
+                # that does not say, is a read of HEAD's source to re-base on.
+                changed = detail.get("changed_since_expected")
+                unchanged = (
+                    isinstance(changed, dict)
+                    and changed.get("source") is False
+                    and changed.get("lock") is False
+                )
+                if unchanged and isinstance(seq, int):
+                    e.recovery_tool = "keel_strategy_compose"
+                    e.recovery_tool_args = {"strategy_id": strategy_id, "parent_version": f"v{seq}"}
+                    e.suggestion = (
+                        f"{stale}; nothing was saved. HEAD's source and component pins are the "
+                        f"ones this save was based on, so send this same save again with "
+                        f'`parent_version="v{seq}"`.'
+                    )
+                else:
+                    e.recovery_tool = "keel_strategy_get"
+                    e.recovery_tool_args = {"strategy_id": strategy_id, "include_source": True}
+                    if isinstance(seq, int):
+                        e.recovery_tool_args["version"] = f"v{seq}"
+                    e.suggestion = (
+                        f"{stale}; nothing was saved. keel_strategy_get returns HEAD's source: "
+                        "re-apply the change to it and save with `parent_version` set to HEAD's "
+                        "version."
+                        if isinstance(changed, dict) and changed.get("source")
+                        else f"{stale}; nothing was saved. keel_strategy_get returns HEAD's source "
+                        "to base the change on."
+                    )
             raise
         except Exception as e:  # noqa: BLE001
             from ._toolsets import local_tools_registered
@@ -2838,9 +2866,13 @@ _LISTED_LEVEL1_EDITS = (
             "(`strategy_id`); components come from `keel_components_search` and "
             "`keel_components_get_many`."
         ),
+        # agent-surface-quality (spec 01 §3, lane K1): one sentence says when it applies. It names no other tool
+        # and no handling of the answer (the 2026-09-23 flag was on this description, Q-1804).
         (
-            "Saves a strategy from Keel DSL source, new or as its next version "
-            "(`strategy_id`); components: `keel_components_search`, `keel_components_get_many`."
+            "Builds or changes a strategy from Keel DSL source, saved new or as its next version "
+            "(`strategy_id`); components: `keel_components_search`, `keel_components_get_many`. Use this when "
+            "the person describes a trading idea to build or asks for a change to a strategy they have: a change "
+            "saves as its next version."
         ),
     ),
     # Q-11050: the same facts in fewer words (room for keel_backtest_cancel and keel_shares_list on hosted).
@@ -2866,13 +2898,15 @@ STRATEGY_COMPOSE = register(
         listed_level1_description=_LISTED_LEVEL1_EDITS,
         # Level 1, the CLI and the local server only (RW-44, round 3b item 24): where the addresses `settings` takes
         # are read. Never the hosted copy (QD-85: no hosted description text is added).
-        level1_description=(
+        # The hosted text's edits apply here too (ASQ-18: one text per consumer), then the two local paragraphs.
+        level1_description=with_edits(
             _DESCRIPTION_BASE
             + "\n\n"
             + SCREEN_PARAGRAPH
             + "\n\n"
             + "A same-machine local checkout is written back (`workspace_sync`) unless it "
-            "has local edits; server HEAD is the source of truth." + "\n\n" + ADDRESSES_SENTENCE
+            "has local edits; server HEAD is the source of truth." + "\n\n" + ADDRESSES_SENTENCE,
+            _LISTED_LEVEL1_EDITS,
         ),
         required_action="strategy.create",
         rate_tier="mutation",

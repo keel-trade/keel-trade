@@ -45,11 +45,16 @@ def test_a_guessed_name_is_answered_with_the_real_one():
         assert out[name]["suggestion"].startswith(f"'{name}' is a pattern, not a component")
         assert "EWMA(window=8)" in out[name]["suggestion"]
         assert "Crossover()" in out[name]["suggestion"]
-    assert out["rsi"]["suggestion"].startswith("Did you mean: RSI?")
-    assert out["StochasticOscillator"]["suggestion"].startswith("Did you mean: Stochastic?")
-    assert out["RateOfChange"]["suggestion"].startswith("Did you mean: ROC?")
+    # agent-surface-quality Q4: a sure near-match is served under its real name, saying what was asked (it answered
+    # not_found with the name in its hint, a second call to read what it already knew)
+    for name, real in (
+        ("rsi", "RSI"),
+        ("StochasticOscillator", "Stochastic"),
+        ("RateOfChange", "ROC"),
+    ):
+        assert out[name]["name"] == real and out[name]["asked"] == name and "error" not in out[name]
     assert out["Zzqx"]["suggestion"].startswith("No close match for 'Zzqx'.")
-    for name in asked:
+    for name in ("EWMAC", "MACrossover", "Zzqx"):
         assert out[name]["error_code"] == "not_found"
 
 

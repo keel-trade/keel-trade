@@ -541,9 +541,21 @@ def _fork_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     )
 
 
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
+_LISTED_LEVEL1_LIBRARY_LIST = (
+    "Lists the Keel Library's verified strategies (the caller's own are `keel_strategy_search`), each with "
+    "slug, name, category, risk band and its backtest's headline metrics. Use this when the person wants a "
+    "tested strategy to begin with or asks what Keel offers, or when the account holds no strategy yet. "
+    '`sort: "sharpe"` puts the highest published Sharpe first; `limit` keeps the first N. One entry\'s facts '
+    "are `keel_library_get`; starting from one is `keel_library_fork`."
+)
+
 LIBRARY_LIST = register(
     OutcomeTool(
         name="keel_library_list",
+        listed_level1_description=_LISTED_LEVEL1_LIBRARY_LIST,
+        # The CLI and the local server, level 1 on: the same text (ASQ-18).
+        level1_description=_LISTED_LEVEL1_LIBRARY_LIST,
         required_action="strategy.read",
         cli_path=("library", "list"),
         toolset="read-only",
@@ -577,16 +589,20 @@ LIBRARY_LIST = register(
 
 #: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
 #: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
 _LISTED_LEVEL1_LIBRARY_GET = (
     "Reads one Keel Library entry's verified facts; the entry or one of its variants is forked with "
-    "`keel_library_fork`. Headline metrics, backtest window, data freshness and published variants "
-    "(parameter presets with their own metrics), from the library's verified run."
+    "`keel_library_fork`. Use this when the person asks about a library strategy before copying it. Headline "
+    "metrics, backtest window, data freshness and published variants (parameter presets with their own "
+    "metrics), from the library's verified run."
 )
 
 LIBRARY_GET = register(
     OutcomeTool(
         name="keel_library_get",
         listed_level1_description=_LISTED_LEVEL1_LIBRARY_GET,
+        # The CLI and the local server, level 1 on: the same text (ASQ-18).
+        level1_description=_LISTED_LEVEL1_LIBRARY_GET,
         required_action="strategy.read",
         cli_path=("library", "get"),
         toolset="read-only",
@@ -629,16 +645,21 @@ LIBRARY_GET = register(
 
 #: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
 #: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
 _LISTED_LEVEL1_LIBRARY_FORK = (
-    "Copies a verified Keel Library strategy into this account as an editable strategy — a copy of a "
-    "Keel strategy or a share link is `keel_strategy_fork`. The fork is a full copy with its own "
-    "history; the entry's published metrics stay the entry's. A `variant_id` from `keel_library_get` selects a published preset."
+    "Copies a verified Keel Library strategy into this account as an editable strategy — a copy of a Keel "
+    "strategy or a share link is `keel_strategy_fork`. Use this when the person wants a library strategy as "
+    "their own: the copy is theirs to test, change and run on paper. It has its own "
+    "history; the entry's published metrics stay the entry's. A `variant_id` from `keel_library_get` selects "
+    "a published preset."
 )
 
 LIBRARY_FORK = register(
     OutcomeTool(
         name="keel_library_fork",
         listed_level1_description=_LISTED_LEVEL1_LIBRARY_FORK,
+        # The CLI and the local server, level 1 on: the same text (ASQ-18).
+        level1_description=_LISTED_LEVEL1_LIBRARY_FORK,
         required_action="strategy.create",
         rate_tier="mutation",
         cli_path=("library", "fork"),

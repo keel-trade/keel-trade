@@ -41,6 +41,9 @@ EXPECTED_HINTS: dict[str, tuple[bool, bool]] = {
     "keel_get": (True, False),
     "keel_overview": (True, False),
     "keel_markets": (True, False),
+    "keel_indicator_screen": (True, False),
+    "keel_work_list": (True, False),
+    "keel_paper_renew": (False, False),
     "keel_series": (True, False),
     "keel_shares_list": (True, False),
     "keel_record": (False, False),  # append-only: a correction is a new record
@@ -83,6 +86,10 @@ EXPECTED_HINTS: dict[str, tuple[bool, bool]] = {
     # is load-bearing here: the sibling unhalt POST is deliberately not
     # on this surface, so nothing in the catalog can release a halt.
     "keel_accounts_safety": (True, False),
+    "keel_accounts_connect": (
+        False,
+        True,
+    ),  # a new approval may replace an agent the wallet has (local only)
     "keel_audit_list_last": (True, False),
     "keel_backtest_compare": (True, False),
     "keel_backtest_positions": (True, False),
@@ -161,7 +168,9 @@ def test_catalog_size_matches_expectations():
     # + keel_screener_describe (screeners fix batch); + Research's 24 (07 §2.2); + level 1's nine
     # (quant-direction-and-plans: find, get, overview, markets, record, series, backtest_cancel, shares_list, and round
     # 3b's shares_end)
-    assert len(OUTCOMES) == 69 + 24 + 9 + 1  # L1-25's keel screener save (CLI-only)
+    # L1-25's keel screener save (CLI-only), then agentic-finance's keel_indicator_screen, keel_work_list,
+    # keel_accounts_connect and keel_paper_renew
+    assert len(OUTCOMES) == 69 + 24 + 9 + 1 + 4
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED_HINTS))
@@ -333,6 +342,9 @@ EXPECTED_BEHAVIOUR_HINTS: dict[str, tuple[bool, bool, str]] = {
     "keel_get": (True, False, "read; reads the Keel API"),
     "keel_overview": (True, False, "read; reads the Keel API"),
     "keel_markets": (True, False, "read; reads the Keel API"),
+    "keel_indicator_screen": (True, False, "read; reads the Keel API"),
+    "keel_work_list": (True, False, "read; reads the Keel API"),
+    "keel_paper_renew": (False, False, "a later call buys the month after; Keel API only"),
     "keel_series": (True, False, "read; reads the Keel API"),
     "keel_shares_list": (True, False, "read; reads the Keel API"),
     "keel_record": (False, False, "every call appends a NEW record"),
@@ -493,6 +505,11 @@ EXPECTED_BEHAVIOUR_HINTS: dict[str, tuple[bool, bool, str]] = {
     # stated above the table.
     "keel_accounts_list": (True, False, "read; reads the Keel API"),
     "keel_accounts_safety": (True, False, "read of the HALT rail; reads the Keel API"),
+    "keel_accounts_connect": (
+        False,
+        True,
+        "each `sign` makes a new agent and approval; the approvals are sent to Hyperliquid",
+    ),
     "keel_audit_list_last": (True, False, "read; reads the Keel API"),
     "keel_auth_login": (
         True,
@@ -662,4 +679,6 @@ def test_all_four_hints_survive_the_mcp_annotation_object():
         assert ta["idempotentHint"] == tool.annotations["idempotentHint"], name
         assert ta["openWorldHint"] == tool.annotations["openWorldHint"], name
         checked += 1
-    assert checked == len(OUTCOMES) == 69 + 24 + 9 + 1  # Research's 24 (07 §2.2); level 1's nine; L1-25's save
+    # Research's 24 (07 §2.2); level 1's nine; L1-25's save; the indicator read `keel work`, accounts connect,
+    # paper renew
+    assert checked == len(OUTCOMES) == 69 + 24 + 9 + 1 + 4

@@ -145,6 +145,8 @@ from keel.cli.commands.arm import arm  # noqa: E402
 from keel.cli.commands.auth import auth  # noqa: E402
 from keel.cli.commands.connector import connector  # noqa: E402
 from keel.cli.commands.context import context  # noqa: E402
+from keel.cli.commands.live_owner import limits as live_limits  # noqa: E402
+from keel.cli.commands.live_owner import terms as live_terms  # noqa: E402
 from keel.cli.commands.mcp_cmd import mcp  # noqa: E402
 from keel.cli.commands.open_cmd import open_cmd  # noqa: E402
 from keel.cli.commands.project import project  # noqa: E402
@@ -153,6 +155,8 @@ from keel.cli.commands.universe import universe  # noqa: E402
 
 
 cli.add_command(auth)
+# `keel login` is `keel auth login`: the first command a new person tries.
+cli.add_command(auth.commands["login"], "login")
 cli.add_command(mcp)
 cli.add_command(universe)
 cli.add_command(skills)
@@ -161,6 +165,8 @@ cli.add_command(context)
 cli.add_command(project)
 cli.add_command(open_cmd)
 cli.add_command(connector)
+for _name, _command in (("limits", live_limits), ("terms", live_terms)):
+    cli.commands["live"].add_command(_command, _name)
 
 
 # ── L2-44: the global --dry-run on the hand-written commands ────────────
@@ -172,7 +178,7 @@ cli.add_command(connector)
 
 #: The top-level names of the hand-written commands (everything added above).
 _DRY_RUN_HAND_WRITTEN = frozenset(
-    {"auth", "mcp", "universe", "skills", "arm", "context", "project", "open", "connector"}
+    {"auth", "login", "mcp", "universe", "skills", "arm", "context", "project", "open", "connector"}
 )
 #: The hand-written commands that only read (they write no file, setting or request that changes anything).
 _DRY_RUN_READS = frozenset(
@@ -188,6 +194,8 @@ _DRY_RUN_READS = frozenset(
         ("universe", "instruments"),
         ("universe", "classes"),
         ("project", "hooks"),
+        ("live", "limits", "show"),
+        ("live", "terms", "show"),
         ("open",),
     }
 )
@@ -222,3 +230,5 @@ def _guard_dry_run(command: click.Command, path: tuple[str, ...]) -> None:
 
 for _name in sorted(_DRY_RUN_HAND_WRITTEN):
     _guard_dry_run(cli.commands[_name], (_name,))
+_guard_dry_run(live_limits, ("live", "limits"))
+_guard_dry_run(live_terms, ("live", "terms"))

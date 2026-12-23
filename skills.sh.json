@@ -13,10 +13,11 @@
       ]
     },
     {
-      "title": "Screen perps and review your books",
-      "description": "Rank Hyperliquid perps on a measure right now, read the strategies and paper runs you have, and get past an error.",
+      "title": "Screen perps, run paper and review your books",
+      "description": "Rank Hyperliquid perps on a measure right now, start and watch a simulated paper run, read the strategies and paper runs you have, and get past an error.",
       "skills": [
         "keel-screen-creation",
+        "keel-deploy-and-monitor",
         "keel-portfolio-review",
         "keel-recover-from-error"
       ]

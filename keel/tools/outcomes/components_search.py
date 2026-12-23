@@ -7,8 +7,7 @@ Per spec §4 (lines 280-281): collapses
 outcome.
 
 The handler tries the server's `GET /v1/components` (it exists; it needs
-`component.list`, which the anonymous tier has since Q-2494) and falls back
-to the bundled `keel/data/registry.json` on failure. The bundle is the
+`component.list`) and falls back to the bundled `keel/data/registry.json` on failure. The bundle is the
 snapshot this wheel shipped with, so it can trail the server's current
 component versions (Q-2500); the server answer is the current one.
 
@@ -22,6 +21,7 @@ import re
 from typing import Any
 
 from keel.errors import KeelError
+from keel.hosting import record_measured, record_outcome
 
 from . import register
 from ._base import OutcomeResult, OutcomeTool, ToolContext
@@ -311,8 +311,7 @@ def _search_via_api(ctx: ToolContext, args: dict) -> list[dict] | None:
     except Exception:  # noqa: BLE001
         return None
     if not client.has_credentials:
-        # Q-2494: a lookup the bundle answers never mints an anonymous
-        # workspace (each mint spends the network's daily allowance).
+        # Signed out, the call would only be refused: the bundle answers.
         return None
 
     # `GET /v1/components` takes `category` only; `limit` is applied by
@@ -353,13 +352,56 @@ def _search_via_api(ctx: ToolContext, args: dict) -> list[dict] | None:
     ]
 
 
+#: The inputs that filter a component search without any words (``query_class`` ``facet``).
+_FILTER_INPUTS = (
+    "category",
+    "sub_category",
+    "input_type",
+    "output_type",
+    "clock_direction",
+    "after",
+    "before",
+)
+
+
+def query_class_of(args: dict) -> str:
+    """How a component search read what it was sent, as the audit fact names it (``keel.hosting.
+    OUTCOME_QUERY_CLASSES``): ``words`` for a ``query`` (ranked word by word), ``name`` for a ``keyword`` alone (one
+    substring of a name or description), ``facet`` for filters alone, ``none`` for none of them."""
+    if str(args.get("query") or "").strip():
+        return "words"
+    if str(args.get("keyword") or "").strip():
+        return "name"
+    return "facet" if any(args.get(key) for key in _FILTER_INPUTS) else "none"
+
+
+def record_search_outcome(asked: dict, extra: dict[str, Any]) -> None:
+    """Agent-surface-quality M3 (wired by lane K1): the audit row's closed-set facts of one component search: how many
+    components it answered (stored as a band), how the call was read, and whether the search was widened to find
+    them (a word corrected at one edit, or a keyword widened to its words). Never the text sent. A no-op outside a
+    hosted request; the answer is not read or changed."""
+    note = extra.get("note")
+    keyword_widened = isinstance(note, str) and note == KEYWORD_WIDENED.format(
+        keyword=str(asked.get("keyword") or "").strip()
+    )
+    record_outcome(
+        result_count=len(extra.get("results") or ()),
+        query_class=query_class_of(asked),
+        widened=bool(extra.get("corrected")) or keyword_widened,
+    )
+
+
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     limit = int(args.get("limit") or 20)
+    asked = args  # as sent: a corrected retry below replaces `args`
 
     # Future-proof structure: try API first, fall back to bundled.
     results = _search_via_api(ctx, args)
     if results is None:
         results = _search_bundled(args)
+    corrected = _corrected_retry(args) if not results else None
+    if corrected is not None:
+        args, results, corrected = corrected
     # ONE place applies `limit`, whichever source answered: the bundled
     # search already stops at it, the API returns its whole list (Q-2270).
     results = [_with_branches(r) if isinstance(r, dict) else r for r in results[:limit]]
@@ -371,12 +413,19 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     extra: dict[str, Any] = {**answer, "results": results, "total": len(results), "limit": limit}
     if more:
         extra["more"] = more
-    if not results:
+    if corrected:
+        extra["corrected"] = corrected
+        extra["note"] = CORRECTED_NOTE.format(
+            asked=", ".join(repr(a) for a in corrected),
+            used=", ".join(repr(u) for u in corrected.values()),
+        )
+    elif not results:
         extra.update(_empty_guidance(args))
     elif _keyword_widened(args, results):
         extra["note"] = KEYWORD_WIDENED.format(keyword=str(args["keyword"]).strip())
     elif args.get("query") and _weak_match(args, results):
         extra["note"] = NEAREST_NOTE
+    record_measured(record_search_outcome, asked, extra)
     return OutcomeResult(
         run_id=None,
         hero_url=f"{ctx.app_url}/components",
@@ -600,6 +649,32 @@ def _passes(comp: dict, args: dict) -> bool:
     return True
 
 
+#: Q4: a search that found nothing whose word is one edit from one component name answers that name, saying so.
+CORRECTED_NOTE = "No component matched {asked}; these are for {used}, one letter away."
+
+
+def _corrected_retry(args: dict) -> tuple[dict, list[dict], dict[str, str]] | None:
+    """Q4 (report N: "rsii" found nothing in either mode): a ``query`` or ``keyword`` that found nothing is searched
+    again with each word the index holds nowhere replaced by the one component name (or indexed word) one edit
+    away (:func:`keel.search.score.correct`). ``(args, results, {asked: used})`` when that finds components, else
+    None (the empty answer stands)."""
+    from keel.search.score import correct
+
+    for key in ("query", "keyword"):
+        text = str(args.get(key) or "").strip()
+        if not text:
+            continue
+        fixes = correct(text)
+        if not fixes:
+            continue
+        fixed = " ".join(fixes.get(w.lower(), w) for w in text.split())
+        retried = {**args, key: fixed}
+        results = _search_bundled(retried)
+        if results:
+            return retried, results, fixes
+    return None
+
+
 #: Level 1: a ``keyword`` no component's name or description contains is answered by its words' ranking, saying so.
 KEYWORD_WIDENED = (
     "No component's name or description contains {keyword!r}; these rank highest for its words."
@@ -689,20 +764,23 @@ def _empty_guidance(args: dict) -> dict[str, Any]:
 
 #: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
 #: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
 _LISTED_LEVEL1_COMPONENTS_SEARCH = (
-    "Searches Keel's pipeline components by keyword, question, category, type or "
-    "pipeline position; full contracts, types and slots verified, are `keel_components_get_many` "
-    "(several). `keyword` narrows, a natural-language `query` ranks; `category`, "
-    "`input_type` / `output_type`, `after` / `before`; "
-    "`clock_direction` filters to one re-clocking direction (resample raw data fine → coarse, project"
-    " signals coarse → fine). Domain concepts (beta hedge, regime) are components. Entries: name, "
-    "category, description, input/output type; one in full is `keel_components_get`."
+    "Finds Keel's building blocks for a strategy or screen by keyword, question, category, type or pipeline "
+    "position; full contracts, types and slots verified, are `keel_components_get_many` (several). Use this "
+    "when building or changing a strategy and looking for the part that does something; domain concepts (beta "
+    "hedge, regime) are components. `keyword` narrows, `query` ranks; `category`, `input_type` / "
+    "`output_type`, `after` / `before`; `clock_direction` filters to one re-clocking direction. Entries: name, "
+    "category, description, input/output type; one in full is `keel_components_get`. Not for how the language "
+    "works or worked patterns (`keel_help`)."
 )
 
 COMPONENTS_SEARCH = register(
     OutcomeTool(
         name="keel_components_search",
         listed_level1_description=_LISTED_LEVEL1_COMPONENTS_SEARCH,
+        # The CLI and the local server, level 1 on: the same text (ASQ-18).
+        level1_description=_LISTED_LEVEL1_COMPONENTS_SEARCH,
         required_action="component.list",
         cli_path=("components", "search"),
         toolset="read-only",

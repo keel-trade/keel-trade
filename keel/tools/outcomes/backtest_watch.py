@@ -11,7 +11,6 @@ from keel.errors import KeelError, NotFoundError
 from . import register
 from ._backtest_view import (
     attach_run_config,
-    backtest_next,
     build_backtest_view,
     fetch_curve_and_reference,
     is_success,
@@ -154,13 +153,28 @@ def _snapshot_envelope(
         attach_run_config(extra, view, ctx.get_client(), view_detail)
     extra["render"] = card_render_block("backtest", fallback_url=hero_url, ctx=ctx)
 
-    line = backtest_next(
-        ctx.get_client(),
-        view_detail,
-        view,
-        strategy_id=detail.get("strategy_id"),
-        few_fills=False,
-    )
+    # agent-surface-quality (lane K2, spec 01 §4 K): a watch that finds the run finished IS that run's result, so
+    # with level 1 on it carries the finished run's next step (`_backtest_steps.run_next`: the dollar line of a run
+    # fees destroyed, the compare call for runs of one strategy or of several, a first backtest's Check, later half
+    # and paper start), first among the answer's own keys. Off, today's compare hint, from the same one listing read.
+    from . import _backtest_steps as steps
+
+    line, recent = steps.run_listing_read(ctx.get_client(), view_detail, detail.get("strategy_id"))
+    if line is None:
+        # A watch holds no submit answer, so no `serving_floor`: the paper start is named only on the clock every
+        # plan runs on paper.
+        config = view.get("config") if isinstance(view, dict) else None
+        clock = config.get("clock") if isinstance(config, dict) else None
+        line = steps.finished_run_next(
+            extra,
+            recent=recent,
+            metrics=summary_metrics,
+            backtest_id=backtest_id,
+            strategy_id=detail.get("strategy_id"),
+            sequence=detail.get("sequence_number"),
+            floor=None if clock == steps.PAPER_CLOCK_OF_EVERY_PLAN else "clock",
+            varied=detail.get("variation"),
+        )
     if line:
         extra["next"] = line
 
@@ -170,7 +184,7 @@ def _snapshot_envelope(
         share_url=None,
         summary_metrics=summary_metrics,
         resource_uri=resource_uri,
-        extra=extra,
+        extra=steps.answered(extra),
     )
 
 
@@ -232,19 +246,25 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         time.sleep(min(interval_s, max(0.0, deadline - now)))
 
 
-#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
-#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+#: Level 1, every host (agent-surface-quality spec 01 §3, lane K2; ASQ-7, ASQ-18): what it does with the tools it is
+#: not for in the first line (Q-1798), then when to use it, then what comes back. One text for the hosted connector's
+#: new definitions and for the CLI and local server with level 1 on. Sources: the backtest-and-analyze skill, step 2
+#: ("if the run is still active, or metrics are absent, `keel_backtest_watch`, not an ad hoc polling loop"), and the
+#: reviewed copy's facts, every one kept.
 _LISTED_LEVEL1_BACKTEST_WATCH = (
-    "Waits on a running backtest until it succeeds, fails or is cancelled, or the timeout elapses; "
-    "the run comes from `keel_backtest_run`, and a finished run in full is `keel_backtest_summarize`. "
-    "Returns the latest snapshot either way (`terminal=false` while it runs): the status and, "
-    "when complete, the final metrics and the tearsheet link `hero_url`."
+    "Waits for a running backtest until it finishes or the timeout elapses; not for starting one "
+    "(`keel_backtest_run`) or reading a finished one in full (`keel_backtest_summarize`). Use this when "
+    "`keel_backtest_run` returned before the run finished (a `status_url` and no metrics) or was called with "
+    "`wait=false`. The latest snapshot comes back either "
+    "way (`terminal=false` while it runs): the status and, when complete, the final metrics and the tearsheet "
+    "link `hero_url`."
 )
 
 BACKTEST_WATCH = register(
     OutcomeTool(
         name="keel_backtest_watch",
         listed_level1_description=_LISTED_LEVEL1_BACKTEST_WATCH,
+        level1_description=_LISTED_LEVEL1_BACKTEST_WATCH,
         required_action="backtest.read",
         cli_path=("backtest", "watch"),
         toolset="backtest",

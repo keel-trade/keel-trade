@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from unittest.mock import MagicMock, call
+from unittest.mock import MagicMock
 
 import pytest
 from keel.errors import EntitlementError, KeelError, translate_http_error
@@ -31,6 +31,7 @@ from keel.tools.outcomes._handoff import (
 )
 
 from . import _plan_catalog as cat
+from ._live_server import DEPLOY, DIRECT_PREVIEW, PREVIEW, live_server, posted
 
 
 @pytest.fixture(autouse=True)
@@ -305,15 +306,9 @@ def test_live_deploy_account_not_found_at_deploy_returns_handoff(tmp_path, monke
 
     write_arm(account_id="acct_gone")
 
-    client = MagicMock()
-    client.post.side_effect = [
-        {"strategy_name": "S", "derived_schedule": "0 0 * * *"},  # preview
-        {},  # deploy-intent mint during preview (no handoff_url)
-        translate_http_error(
-            404, '{"detail": "account not found: acct_gone"}'
-        ),  # POST /v1/deployments
-        {},  # deploy-intent mint inside the handoff builder (no handoff_url)
-    ]
+    client = live_server(
+        {DEPLOY: translate_http_error(404, '{"detail": "account not found: acct_gone"}')}
+    )
     tool = get("keel_live_deploy")
     token = tool.handler(
         {"strategy_id": "strat_u", "account_id": "acct_gone", "preview": True, "direct": True},
@@ -348,12 +343,9 @@ def test_live_deploy_strategy_not_found_stays_plain_not_found(tmp_path, monkeypa
 
     write_arm(account_id="acct_1")
 
-    client = MagicMock()
-    client.post.side_effect = [
-        {"strategy_name": "S", "derived_schedule": "0 0 * * *"},
-        {},
-        translate_http_error(404, '{"detail": "strategy not found: strat_x"}'),
-    ]
+    client = live_server(
+        {DEPLOY: translate_http_error(404, '{"detail": "strategy not found: strat_x"}')}
+    )
     tool = get("keel_live_deploy")
     token = tool.handler(
         {"strategy_id": "strat_x", "account_id": "acct_1", "preview": True, "direct": True},
@@ -436,8 +428,7 @@ def test_listed_profile_preview_carries_no_handoff_url(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("KEEL_SERVER_PROFILE", "listed")
-    client = MagicMock()
-    client.post.return_value = {"derived_schedule": "0 0 * * *"}
+    client = live_server()
 
     env = (
         get("keel_live_deploy")
@@ -449,10 +440,8 @@ def test_listed_profile_preview_carries_no_handoff_url(tmp_path, monkeypatch):
     )
     assert "handoff_url" not in env
     assert "deploy_intent" not in env
-    # Only the preview POST happened — no deploy-intents call at all.
-    assert client.post.call_args_list == [
-        call("/v1/deployments/preview", json={"strategy_id": "strat_l"})
-    ]
+    # Only the preview POSTs happened — no deploy-intents call at all.
+    assert posted(client) == [DIRECT_PREVIEW, PREVIEW]
 
 
 def test_listed_profile_unlinked_wall_falls_back_to_owned_url(monkeypatch):

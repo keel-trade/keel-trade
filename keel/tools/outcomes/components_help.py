@@ -24,7 +24,7 @@ from keel.errors import KeelError, NotFoundError
 from . import register
 from ._base import OutcomeResult, OutcomeTool, ToolContext
 from ._param_range import RANGE_NOTE, param_range
-from ._surface_hints import usage_hint
+from ._surface_hints import tool_ref, usage_hint
 
 
 def _extract_examples(detail: dict) -> list[str]:
@@ -395,8 +395,7 @@ def deprecation_record(detail: dict) -> dict:
 def _detail_via_api(ctx: ToolContext, name: str) -> dict | None:
     """Try `GET /v1/components/{name}`; return None on any failure.
 
-    The endpoint exists (it needs `component.read`, which the anonymous tier
-    has since Q-2494) and returns the server's CURRENT record; on None the
+    The endpoint exists (it needs `component.read`) and returns the server's CURRENT record; on None the
     bundled registry answers, which is this wheel's release snapshot and can
     trail the server's versions (Q-2500). Offline callers keep working.
     """
@@ -405,8 +404,7 @@ def _detail_via_api(ctx: ToolContext, name: str) -> dict | None:
     except Exception:  # noqa: BLE001
         return None
     if not client.has_credentials:
-        # Q-2494: a lookup the bundle answers never mints an anonymous
-        # workspace (each mint spends the network's daily allowance).
+        # Signed out, the call would only be refused: the bundle answers.
         return None
 
     try:
@@ -421,6 +419,57 @@ def _detail_via_api(ctx: ToolContext, name: str) -> dict | None:
     if isinstance(resp, dict) and resp.get("name"):
         return resp
     return None
+
+
+#: Q4: the line a read served under another name carries (the name to write in the DSL is the served one).
+SERVED_NOTE = "There is no component {asked!r}; this is {name}, the name to write."
+#: F2 (review of Q4): the line a read served at one edit carries. One letter can be another indicator (``VWMA`` is
+#: not ``EWMA``), so it states the distance and that it may differ, never that this is the component asked for.
+NEAR_NOTE = (
+    "There is no component {asked!r}. The nearest name is {name}, one letter away; it may be a different "
+    "indicator. {search} finds components by what they do."
+)
+#: The shortest asked name read at one edit. Four- and five-letter names one letter from a registered one are often
+#: other indicators (``VWMA``/``EWMA``, ``ATRP``/``ATR``, ``ROCP``/``ROCR``/``ROC``), so they are not served: they
+#: answer not_found, whose suggestion names the search.
+ONE_EDIT_MIN = 6
+
+
+def served_name(name: str) -> tuple[str, str] | None:
+    """:func:`confident_name` with how it was found: ``(name, how)``, ``how`` one of ``registered``, ``case``,
+    ``alias`` or ``one_edit``; None when no one component is sure."""
+    from keel.data.registry import get_components_dump
+    from keel.search.score import alias_map, one_edit
+    from pipeline_engine.dsl.component_names import COMPONENT_NAME_HINTS
+
+    names = [c["name"] for c in get_components_dump()]
+    if name in names:
+        return name, "registered"
+    folded = name.strip().lower()
+    for reg in names:
+        if reg.lower() == folded:
+            return reg, "case"
+    if folded in {k.lower() for k, hint in COMPONENT_NAME_HINTS.items() if hint.pattern}:
+        return None  # a pattern name is a recipe, never one component (its not_found carries the recipe)
+    targets = alias_map().get(folded, ())
+    if len(targets) == 1 and targets[0] in names:
+        return targets[0], "alias"
+    if len(folded) < ONE_EDIT_MIN:
+        return None
+    near = [reg for reg in names if one_edit(folded, reg.lower())]
+    return (near[0], "one_edit") if len(near) == 1 else None
+
+
+def confident_name(name: str) -> str | None:
+    """Q4 (report N: ``keel_components_get ema`` answered not_found with "Did you mean: EWMA?", a second call to read
+    the answer it already knew): the one registered component an unknown ``name`` surely means, else None. Sure is:
+    the same name in another case (``rsi``); a curated hint with one target and no recipe (``EMA`` is ``EWMA``,
+    ``RateOfChange`` is ``ROC``; a pattern name such as ``EWMAC`` is a recipe, not a component, and stays not found);
+    an abbreviation of the search's (``fvg``); or, for a name of at least :data:`ONE_EDIT_MIN` letters, exactly one
+    registered name one edit away (``SuperTrnd``). A name the bundled registry holds is returned as is. The DSL is
+    unchanged: a hint never resolves a name in a strategy."""
+    found = served_name(name)
+    return found[0] if found is not None else None
 
 
 def _detail_bundled(name: str) -> dict:
@@ -571,11 +620,29 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     if declaration is not None:
         return OutcomeResult(run_id=None, hero_url=None, share_url=None, extra=declaration)
 
+    asked = name
+    how = "registered"
     detail = _detail_via_api(ctx, name)
     if detail is None:
-        detail = _detail_bundled(name)
+        found = served_name(name)
+        if found is not None and found[0] != name:
+            name, how = found
+            detail = _detail_via_api(ctx, name)
+        if detail is None:
+            detail = _detail_bundled(name)
 
     shaped: dict[str, Any] = _shape_detail(detail)
+    if name != asked:
+        shaped = {
+            "asked": asked,
+            "served": name,
+            "note": (
+                NEAR_NOTE.format(asked=asked, name=name, search=tool_ref("keel_components_search"))
+                if how == "one_edit"
+                else SERVED_NOTE.format(asked=asked, name=name)
+            ),
+            **shaped,
+        }
 
     return OutcomeResult(
         run_id=None,
@@ -586,9 +653,21 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     )
 
 
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
+_LISTED_LEVEL1_COMPONENTS_GET = (
+    "Reads one known pipeline component in full; several at once are `keel_components_get_many`. Use this "
+    "when one part's exact settings, types or slots are needed. Its parameters, types, slots, examples and "
+    "pitfalls: the exact names a `ComponentRef(...)` passed to `keel_strategy_compose` has to match. A `name` in another case, a known alias, or one "
+    "letter off a name of six letters or more is answered with the registered name, the one to write, and the "
+    "answer says so. Not for finding a component by concept (`keel_components_search`)."
+)
+
 COMPONENTS_COMPOSE_HELP = register(
     OutcomeTool(
         name="keel_components_get",
+        listed_level1_description=_LISTED_LEVEL1_COMPONENTS_GET,
+        # The CLI and the local server, level 1 on: the same text (ASQ-18).
+        level1_description=_LISTED_LEVEL1_COMPONENTS_GET,
         required_action="component.read",
         cli_path=("components", "compose-help"),
         toolset="read-only",

@@ -869,7 +869,15 @@ def top_plan_line(info: dict[str, Any]) -> str | None:
     Q-10662 (L4-11p Sonnet, both builds): the paper cap on Pro said only the count and how a slot frees, and the
     agent offered "upgrading the plan". Plan usage on the top plan already says it (Q-10611); the cap refusal is
     where the person meets the limit, so it states the same fact. The 403 ``message`` stays the server's wall (G1);
-    this rides the talking points, which every host's model reads. No card draws it (QD-104)."""
+    this rides the talking points, which every host's model reads. No card draws it (QD-104).
+
+    On ChatGPT (``keel.plans_link.plans_shown`` false) → ``None``: there ``more_plans`` is emptied whatever the server
+    said (``keel.errors.more_plan_names``), so an empty list is no evidence of the top plan, and the line is a fact
+    about other plans, which a ChatGPT limit answer does not state (ASQ-9)."""
+    from keel.plans_link import plans_shown
+
+    if not plans_shown():
+        return None
     said = [info.get(key) for key in ("more_plans", "higher_plans") if key in info]
     if not said or any(not isinstance(v, list) or v for v in said):
         return None

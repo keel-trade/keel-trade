@@ -51,7 +51,12 @@ def _get(books: list[dict] | None, *, read_fails: bool = False) -> tuple[dict, l
         if path == f"/v1/strategies/{SID}":
             row = dict(RECORDED["metadata"])
             # keel-api's real-capital-only fields, as L4-09's answer served them.
-            row.update(status="DRAFT", deployed_sequence=None, deployed_version_string=None, deployed_at=None)
+            row.update(
+                status="DRAFT",
+                deployed_sequence=None,
+                deployed_version_string=None,
+                deployed_at=None,
+            )
             return row
         if path.endswith("/source"):
             return {"source": HEAD_SOURCE, "sequence_number": HEAD}
@@ -78,13 +83,20 @@ def _text(envelope: dict) -> str:
 
 def test_a_strategy_on_paper_says_so_in_every_channel():
     env, asked = _get([_book("dep_paper1", f"v{HEAD}")])
-    # One read, of paper books only.
-    assert asked == [{"capital_class": "practice", "limit": 100}]
+    # One read, of this strategy's paper books only (S2: narrowed by its id; the rows are still kept to it).
+    assert asked == [{"capital_class": "practice", "limit": 100, "strategy_id": SID}]
     assert env["paper"]["books"] == [
-        {"book": "dep_paper1", "version": f"v{HEAD}", "state": "running", "since": "2026-12-16T02:54:00Z"}
+        {
+            "book": "dep_paper1",
+            "version": f"v{HEAD}",
+            "state": "running",
+            "since": "2026-12-16T02:54:00Z",
+        }
     ]
     words = env["paper"]["words"]
-    assert words.startswith(f"On paper (simulated): book dep_paper1 (v{HEAD}, running, since Dec 16).")
+    assert words.startswith(
+        f"On paper (simulated): book dep_paper1 (v{HEAD}, running, since Dec 16)."
+    )
     assert "real-capital deployments only" in words
     view = env["view"]
     assert view["paper_line"] in view["markdown"]
@@ -118,5 +130,8 @@ def test_no_paper_book_leaves_the_answer_as_it_was():
 
 def test_a_failed_read_is_said_and_the_read_stands():
     env, _ = _get(None, read_fails=True)
-    assert env["paper"] == {"books": [], "error": "This strategy's paper books were not read (deployments down)."}
+    assert env["paper"] == {
+        "books": [],
+        "error": "This strategy's paper books were not read (deployments down).",
+    }
     assert env["view"]["version"] == HEAD

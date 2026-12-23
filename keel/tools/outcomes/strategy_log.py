@@ -156,9 +156,24 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     )
 
 
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
+_LISTED_LEVEL1_STRATEGY_HISTORY = (
+    "Lists a strategy's versions, newest first; a commit id is the ref `keel_backtest_run` pins and "
+    "`keel_strategy_diff` compares. Use this when the person asks what versions a strategy has, what changed "
+    "when, or which version to go back to. Each has its sequence number, commit id, parent, message, "
+    "timestamp and tags; `limit` defaults to 50. One commit's source is "
+    "`keel_strategy_get` with `version` and `include_source=true`."
+)
+
 STRATEGY_LOG = register(
     OutcomeTool(
         name="keel_strategy_history",
+        listed_level1_description=_LISTED_LEVEL1_STRATEGY_HISTORY,
+        # The CLI and the local server, level 1 on: the same text (ASQ-18), then the two entry fields the hosted answer leaves out.
+        level1_description=(
+            _LISTED_LEVEL1_STRATEGY_HISTORY
+            + " Each entry also has its source hash and the client that made it (`modified_via`)."
+        ),
         required_action="strategy.read",
         cli_path=("strategy", "log"),
         toolset="read-only",

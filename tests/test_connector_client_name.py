@@ -44,14 +44,19 @@ def test_the_name_is_fixed_and_is_no_assistants_name():
 
 @pytest.mark.parametrize("tool", sorted(plans_link.READ_TRIGGERS))
 def test_a_keys_session_reads_no_plans_link(tool):
+    """Since ASQ-9 (2026-12-21) a keys session reads the plans link like every client but ChatGPT and Codex (the name
+    is kept for history): it is not claude.ai's connector, and it is not an OpenAI host."""
     with plans_link.client_context(CONNECTOR_NAME):
         assert plans_link.serving_claude() is False
+        assert plans_link.plans_shown() is True
+        assert plans_link.plan_read_line(tool) is not None
+    with plans_link.client_context("ChatGPT"):
         assert plans_link.plan_read_line(tool) is None
     # Control: the same read on claude.ai's connector carries the line.
     with plans_link.client_context(plans_link.CLAUDE_CLIENT_NAME):
         assert plans_link.serving_claude() is True
         line = plans_link.plan_read_line(tool)
-    assert line is not None and plans_link.PLANS_PAGE in line
+    assert line is not None and plans_link.plans_page() in line
 
 
 def test_a_keys_result_gains_nothing_at_the_boundary():

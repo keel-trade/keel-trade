@@ -1,34 +1,38 @@
-"""The LISTED profile's Research answers hide nothing and name another plan only where the rules already name one: a
-limit, and the served study-count line (research spec 14 SC-5, SC-6 as amended; Q-8791. It amends value-and-pricing
-spec 02 §C3.2 / §C5.8's "MCP listed profile: none", MC D-12, Q-2080).
+"""Research answers per host: every host but ChatGPT reads the plans a row, a step or a count names, as keel-api
+serves them; ChatGPT (and Codex) reads the same answer with no plan named but the account's own (ASQ-9, ASQ-18 and
+O-2, agent-surface-quality review C M1 and C4, 2026-12-21; it replaces research spec 14 SC-6's "the listed profile
+names no other plan outside a limit", Q-8791, which was the over-wide reading ASQ-7 and ASQ-9 replaced).
 
 keel-api serves an agent's plan and study read with the reader's locked rows, each naming the plans that include it
-("Nearby settings: included on Trader, Quant and Pro.", ``locked[].more``), and the plan's ``words.runs_without``.
-On the full profile (the CLI, ``keel mcp serve``) those reach the agent and the card as served (D-422). On the listed
-profile (the Claude and ChatGPT directories) ``_research_commands.call`` passes the answer through
-:func:`strip_other_plans` before any tool reads it. Until Q-8791 that removed every locked row, locked step and the
-runs-without words, so a Free Check's answer did not say it runs without re-picking. It now KEEPS every row and
-removes only what names another plan on an answer that is not a limit: ``more``, the "included on …" in a row's
-words, and the sentences that name plans. A ready plan says what it runs without in one line, by step label. A
-finding (a limit met before the run) still names the plans, in its served clause. The served study-count line
-(``words.allowance``, D-14's one clause beside a count: "… Pro includes more. Plans are changed in the Keel web
-app.") reaches the agent exactly as keel-api serves it, as it ships today.
+("Nearby settings: included on Trader, Quant and Pro.", ``locked[].more``), the plan's ``words.runs_without``, the
+count line's more clause at or near the limit, and a finding's wall. ``_research_commands.call`` passes every answer
+through ONE boundary, :func:`answer_for_host`, keyed on ``keel.plans_link.plans_shown`` (never on the profile):
+
+* claude.ai, Claude Code, the local server and the CLI: the answer as served, on the listed profile and the full one.
+* ChatGPT and Codex: every row, step and finding stays (nothing is hidden, spec 14 SC-5), no field names another
+  plan or carries the plans link, and every fact OpenAI's rule allows stays in ``plans_link``'s owned words (founder
+  2026-12-21): ``more`` leaves a locked row and its words say "not included in this account's plan"; the count line
+  keeps its count and reset and says "Other plans include more."; a finding's wall and ``what`` say "… not included
+  in this account's plan. Other plans include it." and what the account's plan runs; "Plans are changed in the Keel
+  web app." reads "Plans are managed in the Keel web app."; every ``more_plans`` is empty, with
+  ``other_plans_include_more: true`` beside one the server had filled.
 
 Each arm drives the real server (``create_server().call_tool``: the handler, the envelope, the channel reducer, the
 adapter) over a served body, and reads everything the result carries: the text, ``structuredContent`` and ``_meta``
 (the card's).
 
-SEEDS (each applied and reversed by exact edit, md5 checked, 2026-12-03):
-  * ``_row_without_plan_names`` returning the row as served (the plan name restored on a ready answer) -> the two
-    listed arms and the finding control red on "included on Trader, Quant and Pro" (3 red); the full-profile control
-    and the other five stay green. The same seed runs in this file:
-    ``test_seeded_a_restored_plan_name_reds_the_ready_arm``.
-  * ``_strip`` emptying ``locked[]`` again (the tree before) -> the two nothing-is-hidden arms red (2 red, 7 green).
-  * ``strip_other_plans`` reading ``words.card_allowance`` into ``words.allowance`` again (what lane S shipped and
-    the coordinator ruled out, 2026-12-03) -> ``test_the_count_line_reaches_the_agent_as_served`` red on the missing
-    "Pro includes more"; the other eight stay green.
-Non-vacuity: the served bodies carry three locked plan steps, two locked check rows, their plans and the
-runs-without line, and the full profile shows them.
+SEEDS (each applied and reversed by exact edit, md5 checked, 2026-12-21; ``PYTHONDONTWRITEBYTECODE=1``):
+  * ``answer_for_host`` keyed on the listed profile again (``strip_other_plans(env) if is_listed_profile() else env``,
+    the tree before) -> 18 red here: every listed arm of the hosts that read plans (their plans gone: the rows, the
+    finding, the count line) and every ``full`` + ChatGPT arm (its plans back); the listed ChatGPT arms stay green.
+  * ``_strip`` returning a string as served (the text rule off) -> 13 red here: every ChatGPT count-line and finding
+    arm (the more clause, the wall's plans and "Plans are changed in the Keel web app." are back) and the document
+    arm; the row arms, which the row rule covers, and every shown arm stay green.
+  * ``answer_for_host`` returning its input on every host -> 21 red here: every ChatGPT arm; every shown arm green.
+  * ``_row_without_plan_names`` returning the row as served: in this file,
+    ``test_seeded_a_restored_plan_name_reds_the_chatgpt_arm``.
+Non-vacuity: the served bodies carry three locked plan steps, two locked check rows, their plans, the runs-without
+line and a count line with its clause, and every host but ChatGPT shows them (the control arms).
 """
 
 from __future__ import annotations
@@ -37,10 +41,12 @@ import asyncio
 import copy
 import json
 import os
+import re
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from keel import plans_link
 
 
 SHAPES = json.loads(
@@ -155,23 +161,29 @@ def _everything(result) -> str:
     )
 
 
-def _plan(profile: str):
-    return _call(profile, "keel_research_plan", {"template": "check"}, _plan_body())
+def _plan(profile: str, client: str | None = None):
+    with plans_link.client_context(client):
+        return _call(profile, "keel_research_plan", {"template": "check"}, _plan_body())
 
 
-def _study(profile: str):
-    return _call(
-        profile, "keel_research_get", {"study_id": "stu_chkv3000000000000000000000"}, _study_body()
-    )
+def _study(profile: str, client: str | None = None):
+    with plans_link.client_context(client):
+        return _call(
+            profile,
+            "keel_research_get",
+            {"study_id": "stu_chkv3000000000000000000000"},
+            _study_body(),
+        )
 
 
-#: What names another plan in the served bodies (the rows' plans, and the runs-without sentence's two halves).
+#: What names another plan in the served bodies (the rows' plans, and the runs-without sentence).
 OTHER_PLAN_MARKS = (
     f"included on {NAMES}",
     NAMES,
-    "runs on Free",
+    "Plans are changed",
 )
-#: The one line a ready plan gains: what it runs without, by the served step labels, no plan named.
+#: The one line a ready plan gains where the served runs-without sentence is not shown: what it runs without, by the
+#: served step labels, no plan named.
 RUNS_WITHOUT_LINE = "This account's plan runs this Check without: Every setting, Re-picking the settings as you go, Nearby settings."
 SCOPE = {
     "study_types": {"included": ["check"], "not_included": ["map", "entries", "signal", "compare"]},
@@ -180,6 +192,23 @@ SCOPE = {
     "studies": {"used": 1, "limit": 2, "resets_at": "2026-12-30"},
     "days": {"first": "2023-05-12", "last": "2026-12-02"},
 }
+#: keel-api's runs-without sentence (``RUNS_WITHOUT``) as ChatGPT reads it: the same facts in ``plans_link``'s owned
+#: words, no plan named but the account's own.
+RUNS_WITHOUT_PLAIN = (
+    "Nearby settings and re-pick are not included in this account's plan. Other plans include it. The rest of the "
+    "Check runs on Free. Plans are managed in the Keel web app."
+)
+#: The hosts that read plans (``plans_link.plans_shown``), each on the profile it is served: the CLI and the local
+#: server (full, nothing bound), a hosted session with no claim, claude.ai and Claude Code (listed).
+SHOWN = (("full", None), ("listed", None), ("listed", "Claude"), ("listed", "Claude Code"))
+#: The hosts that read none (OpenAI's directory, O1 §5.1), on the listed profile and, were one ever bound there, the
+#: full one: the boundary reads the host, never the profile.
+WITHHELD = (
+    ("listed", "ChatGPT"),
+    ("listed", "Codex"),
+    ("listed", " chatgpt "),
+    ("full", "ChatGPT"),
+)
 
 
 def _text(result) -> list[str]:
@@ -190,22 +219,23 @@ def _text(result) -> list[str]:
     return text.removeprefix(CARD_SHOWN_LINE).lstrip("\n").splitlines()
 
 
-def _paid_names(said: str) -> list[str]:
-    """Every place ``said`` names a paid plan (the policy scan's own reader, ``PAID_PLAN_NAME_RE``)."""
-    from ._surface_fixtures import PAID_PLAN_NAME_RE
+def _plan_names(said: str, own: str = "Free") -> list[str]:
+    """Every catalogue plan ``said`` names other than ``own`` (the names from plans.yaml, never a literal)."""
+    from . import _plan_catalog as cat
 
-    return sorted({m.group(0) for m in PAID_PLAN_NAME_RE.finditer(said)})
+    names = [n for n in cat.all_plan_names() if n != own]
+    return sorted({m.group(0) for m in re.finditer(r"\b(?:" + "|".join(names) + r")\b", said)})
 
 
-def test_listed_plan_keeps_every_row_and_names_no_other_plan() -> None:
+@pytest.mark.parametrize("profile,client", WITHHELD, ids=repr)
+def test_chatgpt_plan_keeps_every_row_and_names_no_other_plan(profile, client) -> None:
     body = {**_plan_body(), "scope": SCOPE, "ready": True}
-    result = _call("listed", "keel_research_plan", {"template": "check"}, body)
+    with plans_link.client_context(client):
+        result = _call(profile, "keel_research_plan", {"template": "check"}, body)
     said = _everything(result)
     for mark in OTHER_PLAN_MARKS:
         assert mark not in said, mark
-    # SC-6: this fixture's count line names no plan ("Counts as 1 of your 400 studies …"), so nothing the answer
-    # carries names a paid plan; the count line that does name them is the arm below
-    assert not _paid_names(said)
+    assert _plan_names(said) == []
     # SC-5: nothing is hidden. The three steps the plan runs without are in the data, each with its plain words ...
     structured = result.structured_content
     # `scope` passes through (the channel leaves out a null: `map_max_settings` on a plan with no Settings map)
@@ -221,22 +251,28 @@ def test_listed_plan_keeps_every_row_and_names_no_other_plan() -> None:
     assert all("more" not in row for row in structured["locked"])
     # ... and in the text: the Steps line names them once, and exactly one line says what the plan runs without
     lines = _text(result)
-    assert lines.count(RUNS_WITHOUT_LINE) == 1
+    # the served runs-without sentence stays, its plans withheld: what is not in the plan, that other plans include
+    # it, what the plan runs, and where plans are managed (founder 2026-12-21: every allowed fact)
+    assert lines.count(RUNS_WITHOUT_PLAIN) == 1 and RUNS_WITHOUT_LINE not in lines
     steps = next(line for line in lines if line.startswith("Steps ("))
     assert (
         "Every setting, Re-picking the settings as you go, Nearby settings: not included in this account's plan"
         in steps
     )
-    assert lines.index(RUNS_WITHOUT_LINE) == lines.index(steps) + 1
-    assert lines[-2].endswith("runs this plan.")
+    assert lines.index(RUNS_WITHOUT_PLAIN) == lines.index(steps) + 1
+    assert structured["words"]["runs_without"] == RUNS_WITHOUT_PLAIN
+    assert any(line.endswith("runs this plan.") for line in lines[-3:])
+    # the issue that says a step is not included stays, in its own words
+    assert "Re-picking the settings as you go: not included in this account's plan." in said
 
 
-def test_listed_study_read_keeps_its_locked_check_rows_and_names_no_plan() -> None:
-    result = _study("listed")
+@pytest.mark.parametrize("profile,client", WITHHELD, ids=repr)
+def test_chatgpt_study_read_keeps_its_locked_check_rows_and_names_no_plan(profile, client) -> None:
+    result = _study(profile, client)
     said = _everything(result)
     assert f"included on {NAMES}" not in said and NAMES not in said
-    assert not _paid_names(said)
-    # the locked check row is there (it was removed), and its locked row says the plain fact
+    assert _plan_names(said) == []
+    # the locked check row is there, and its locked row says the plain fact
     assert "Sharpe re-picking the settings every 30 days" in said
     assert "Sharpe a day late" in said  # not vacuous: the rows the reader's plan runs stay
     rows = result.structured_content.get("locked") or []
@@ -247,13 +283,18 @@ def test_listed_study_read_keeps_its_locked_check_rows_and_names_no_plan() -> No
     assert all("more" not in row for row in rows)
 
 
-def test_control_full_profile_keeps_them() -> None:
-    """Control (green through the seeds): the full profile is the D-422 surface, so the rows and their plans reach
-    the agent and the card as served; the arms above test what the listed profile changes, not an absence in the
-    served bodies."""
-    plan = _everything(_plan("full"))
+@pytest.mark.parametrize("profile,client", SHOWN, ids=repr)
+def test_every_other_host_keeps_the_rows_and_their_plans(profile, client) -> None:
+    """ASQ-9 (review C4): claude.ai on the listed profile reads what the CLI reads: the rows and their plans as
+    served (D-422). Until 2026-12-21 the strip keyed on the listed profile, so claude.ai lost "included on Trader,
+    Quant and Pro" on a ready plan's steps and a study read's locked rows while the CLI kept them. Also the control
+    of the ChatGPT arms above: they test what that host changes, not an absence in the served bodies."""
+    plan = _everything(_plan(profile, client))
     assert RUNS_WITHOUT in plan and "Every setting" in plan and RUNS_WITHOUT_LINE not in plan
-    study = _everything(_study("full"))
+    assert f"Nearby settings: included on {NAMES}." in plan
+    structured = _plan(profile, client).structured_content
+    assert {row["more"] for row in structured["locked"]} == {NAMES}
+    study = _everything(_study(profile, client))
     assert (
         f"included on {NAMES}" in study and "Sharpe re-picking the settings every 30 days" in study
     )
@@ -282,76 +323,160 @@ def _finding_body() -> tuple[dict, str]:
     return body, wall
 
 
-def test_control_a_finding_still_names_the_plans_in_the_served_clause() -> None:
-    """MC D-14, R6: a limit the person reaches names the plans on every client, the listed one included: the served
-    wall leads the text, and ``plan_fit`` rides as served with its ``more_plans``. The rows' own plans still leave:
-    a finding names plans in the served clause and nowhere else."""
+#: The same wall where plans are not shown: the fact, and what the account's own plan runs.
+FINDING_PLAIN = (
+    "Signal studies are not included in this account's plan. Other plans include it. Free runs the Check, which "
+    "covers costs, delay and chance. Plans are managed in the Keel web app."
+)
+
+
+@pytest.mark.parametrize("profile,client", SHOWN, ids=repr)
+def test_a_finding_names_the_plans_in_the_served_clause(profile, client) -> None:
+    """MC D-14, R6: a limit the person reaches names the plans on every host that reads plans: the served wall leads
+    the text, and ``plan_fit`` rides as served with its ``more_plans``."""
     body, wall = _finding_body()
-    result = _call("listed", "keel_research_plan", {"template": "signal"}, body)
+    with plans_link.client_context(client):
+        result = _call(profile, "keel_research_plan", {"template": "signal"}, body)
     said = _everything(result)
     assert _text(result)[0] == wall  # the finding leads
     assert "Start a Check" in said  # the remedy rides beside it
     structured = result.structured_content
+    assert structured["plan_fit"]["findings"][0]["what"] == wall
     assert structured["plan_fit"]["findings"][0]["more_plans"] == ["Quant", "Pro"]
     assert structured["ready"] is False
-    assert f"included on {NAMES}" not in said and NAMES not in said  # the locked rows name none
-    # outside the served clause, the one place a plan is named is the finding's own `more_plans`
-    rest = said.replace(wall, "").replace(json.dumps(wall)[1:-1], "")
-    assert _paid_names(rest) == []
 
 
-def test_more_plans_outside_a_finding_is_not_served() -> None:
-    """A ready answer names no other plan even if a ``plan_fit`` rode it: ``more_plans`` leaves with the rest."""
+@pytest.mark.parametrize("profile,client", WITHHELD, ids=repr)
+def test_a_finding_on_chatgpt_says_the_fact_and_names_no_plan(profile, client) -> None:
+    """Review C M1 (a): the finding's ``what`` (and ``way``) reached ChatGPT as served, "Signal studies are included
+    on Quant and Pro. … Plans are changed in the Keel web app.", because only ``words.*`` was cleaned. Now the wall,
+    the finding and the card's copy say the fact, the account's own plan's alternative stays, and the remedy rides."""
+    body, wall = _finding_body()
+    body["plan_fit"]["findings"][0]["way"] = {
+        "words": "A Check of the same strategy runs on your plan now. Quant and Pro include it.",
+        "call": {"tool": "keel_research_plan", "args": {"template": "check"}},
+    }
+    with plans_link.client_context(client):
+        result = _call(profile, "keel_research_plan", {"template": "signal"}, body)
+    said = _everything(result)
+    assert _text(result)[0] == FINDING_PLAIN  # the finding leads, the fact kept
+    assert "Start a Check" in said
+    structured = result.structured_content
+    finding = structured["plan_fit"]["findings"][0]
+    assert finding["what"] == FINDING_PLAIN and finding["more_plans"] == []
+    assert finding["other_plans_include_more"] is True  # the fact its emptied names stood for
+    assert finding["way"]["words"] == (
+        "A Check of the same strategy runs on your plan now. Other plans include it."
+    )
+    assert structured["words"]["limit"] == FINDING_PLAIN
+    assert structured["ready"] is False
+    assert _plan_names(said) == [] and "Plans are changed" not in said and "included on" not in said
+    assert _text(result)[0].count("Other plans include it.") == 1  # said once in the wall
+    assert (
+        "Free runs the Check" in said
+    )  # the account's own plan, in a sentence about itself, stays
+
+
+def test_more_plans_is_emptied_wherever_it_is_served() -> None:
+    """The names list keeps its key and loses its names (as every other limit answer's ``more_plans`` on ChatGPT),
+    on a ready answer and on a finding alike; ``higher_plans`` (names with their numbers) leaves whole."""
     from keel.tools.outcomes._research_commands import strip_other_plans
 
-    body = {**_plan_body(), "plan_fit": {"fits": True, "findings": [{"more_plans": ["Pro"]}]}}
-    assert strip_other_plans(body)["plan_fit"] == {"fits": True, "findings": [{}]}
+    body = {
+        **_plan_body(),
+        "plan_fit": {"fits": True, "findings": [{"more_plans": ["Pro"]}]},
+        "limits": [{"unit": "research_studies", "more_plans": ["Pro"], "higher_plans": [{"plan": "pro"}]}],
+    }  # fmt: skip
+    out = strip_other_plans(body)
+    kept = {"more_plans": [], "other_plans_include_more": True}
+    assert out["plan_fit"] == {"fits": True, "findings": [kept]}
+    assert out["limits"] == [{"unit": "research_studies", **kept}]
+    # an empty served list is the top plan's: nothing is added
+    assert strip_other_plans({"limits": [{"more_plans": []}]}) == {"limits": [{"more_plans": []}]}
 
 
-def test_the_count_line_reaches_the_agent_as_served() -> None:
-    """Spec 14 SC-6 as amended (D-14, D-321): keel-api's count line names the plans that include more ("Used 0 of 40
-    studies; resets Dec 18. Pro includes more. Plans are changed in the Keel web app.") and the listed profile
-    serves it byte for byte, as it ships today. The no-plan form beside it (``words.card_allowance``, D-381) is the
-    card's and is never read in its place. On a ready answer that line is the ONE place a paid plan is named."""
-    from keel.tools.outcomes._research_commands import strip_other_plans
+#: keel-api's count line at or near the limit (``research.words.agent_study_status`` with its more clause, D-321),
+#: and an older form of it; ``plain`` is each with the clause off.
+COUNT_LINES = (
+    (
+        "1 of 2 studies left; resets Jan 14. Trader, Quant and Pro include more. Planning, reading, saving and runs "
+        "that reuse every result do not count.",
+        "1 of 2 studies left; resets Jan 14. Other plans include more. Planning, reading, saving and runs that "
+        "reuse every result do not count.",
+    ),
+    (
+        "Used 0 of 40 studies; resets Dec 18. Pro includes more. Plans are changed in the Keel web app.",
+        "Used 0 of 40 studies; resets Dec 18. Other plans include more. Plans are managed in the Keel web app.",
+    ),
+)
 
-    named = "Used 0 of 40 studies; resets Dec 18. Pro includes more. Plans are changed in the Keel web app."
-    plain = "Used 0 of 40 studies; resets Dec 18."
+
+@pytest.mark.parametrize("named,plain", COUNT_LINES)
+@pytest.mark.parametrize("profile,client", SHOWN, ids=repr)
+def test_the_count_line_reaches_every_other_host_as_served(profile, client, named, plain) -> None:
+    """Spec 14 SC-6 as amended (D-14, D-321): keel-api's count line names the plans that include more at or near the
+    limit, and every host that reads plans is served it byte for byte. The no-plan form beside it
+    (``words.card_allowance``, D-381) is the card's and is never read in its place."""
     body = _plan_body()
     body["words"] = {**body["words"], "allowance": named, "card_allowance": plain}
-    result = _call("listed", "keel_research_plan", {"template": "check"}, body)
+    with plans_link.client_context(client):
+        result = _call(profile, "keel_research_plan", {"template": "check"}, body)
     assert _text(result).count(named) == 1  # the text's count line, as served
     assert result.structured_content["words"]["allowance"] == named
+    assert _plan_names(named)  # not vacuous: the reader finds the clause's plan
+
+
+@pytest.mark.parametrize("named,plain", COUNT_LINES)
+@pytest.mark.parametrize("profile,client", WITHHELD, ids=repr)
+def test_the_count_line_on_chatgpt_keeps_the_count_and_the_reset(
+    profile, client, named, plain
+) -> None:
+    """Review C M1 (b): a READY plan serves no finding and no ``limits[]`` entry, so the strip that waited for one to
+    name plans never fired, and ChatGPT read "Pro includes more. Plans are changed in the Keel web app." on every
+    plan near its limit. The clause now leaves by the catalogue's names; the count, the reset and what does not
+    count are the served words."""
+    body = _plan_body()
+    body["words"] = {**body["words"], "allowance": named, "card_allowance": plain}
+    with plans_link.client_context(client):
+        result = _call(profile, "keel_research_plan", {"template": "check"}, body)
+    assert _text(result).count(plain) == 1 and named not in "\n".join(_text(result))
+    assert result.structured_content["words"]["allowance"] == plain
     said = _everything(result)
-    assert _paid_names(named)  # not vacuous: the reader finds the clause's plan
-    assert (
-        _paid_names(said.replace(named, "")) == []
-    )  # and it is named nowhere else on a ready answer
-    # a finding too: the count line beside its wall is the served one
-    found, _ = _finding_body()
-    found["words"] = {**found["words"], "allowance": named, "card_allowance": plain}
-    assert strip_other_plans(found)["words"]["allowance"] == named
-    assert strip_other_plans(found)["words"]["card_allowance"] == plain
-    # control: with no card form served the line is the same
-    del body["words"]["card_allowance"]
-    assert strip_other_plans(body)["words"]["allowance"] == named
+    assert _plan_names(said) == [] and "Plans are changed" not in said
+    assert "Other plans include more." in said  # the fact the clause stood for, no plan named
 
 
-def test_seeded_a_restored_plan_name_reds_the_ready_arm(monkeypatch) -> None:
-    """Proof the ready arm can fail: with the rows left as served (their plans restored), the same reading finds
+def test_seeded_a_restored_plan_name_reds_the_chatgpt_arm(monkeypatch) -> None:
+    """Proof the ChatGPT row arm can fail: with the rows left as served (``more`` restored), the same reading finds
     the plan names the arm above asserts absent."""
     from keel.tools.outcomes import _research_commands as rc
 
     monkeypatch.setattr(rc, "_row_without_plan_names", lambda row: row)
-    said = _everything(_plan("listed"))
-    assert f"included on {NAMES}" in said and _paid_names(said)
+    said = _everything(_plan("listed", "ChatGPT"))
+    assert NAMES in said and _plan_names(said)
 
 
-@pytest.mark.parametrize("profile", ("full", "listed"))
-def test_the_strip_never_changes_the_served_body(profile: str) -> None:
-    from keel.tools.outcomes._research_commands import strip_other_plans
+@pytest.mark.parametrize("client", (None, "Claude", "ChatGPT"))
+def test_the_boundary_never_changes_the_served_body(client) -> None:
+    from keel.tools.outcomes._research_commands import answer_for_host
 
     body = _plan_body()
     before = json.dumps(body, sort_keys=True)
-    strip_other_plans(body)
+    with plans_link.client_context(client):
+        out = answer_for_host(body)
     assert json.dumps(body, sort_keys=True) == before
+    assert (out is body) is (
+        client != "ChatGPT"
+    )  # as served, the same object, wherever plans are shown
+
+
+def test_the_document_a_plan_was_built_from_is_never_rewritten() -> None:
+    """``source`` is sent back byte for byte as an edit's base, so the text rule never reads it."""
+    from keel.tools.outcomes._research_commands import strip_other_plans
+
+    source = "study/1\n# Plans are changed in the Keel web app. Trader and Pro include more.\n"
+    out = strip_other_plans({"source": source, "words": {"limit": f"A wall. {source}"}})
+    assert out["source"] == source
+    assert out["words"]["limit"] == (
+        "A wall. study/1\n# Plans are managed in the Keel web app. Other plans include more.\n"
+    )

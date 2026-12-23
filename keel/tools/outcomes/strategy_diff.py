@@ -718,6 +718,7 @@ INPUT_SCHEMA: dict = {
 LEVEL1_DESCRIPTION = (
     "What changed between two strategies or two versions of one (versions: "
     "`keel_strategy_history`; several runs' results: `keel_backtest_compare`). "
+    "Use this when the person asks what an edit changed or how two versions or two strategies differ. "
     "Two saved configs (versions with `strategy_id`, or references `str_…@n` of one strategy or "
     "two, each optionally with settings) answer the level at which they are the same (text, "
     "program, computation, form, shape), what changed by class, and one table of every setting "
@@ -728,12 +729,13 @@ LEVEL1_DESCRIPTION = (
 
 #: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
 #: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
 _LISTED_LEVEL1_STRATEGY_DIFF = (
-    "Shows what changed between two strategies or two versions of one (versions: "
-    "`keel_strategy_history`; several runs' results: `keel_backtest_compare`). Added, removed and modified "
-    "steps, parameter and declaration changes (`ROC.period 20→42`) and reordering, as a diff card. With `strategy_id` "
-    "the refs are versions; without it each is DSL source, so two strategies diff by their sources "
-    "(from `keel_strategy_get`)."
+    "Shows what changed between two strategies or two versions of one (versions: `keel_strategy_history`; "
+    "several runs' results: `keel_backtest_compare`). Use this when the person asks what an edit changed or "
+    "how two versions or two strategies differ. Added, removed and modified steps, parameter and declaration "
+    "changes (`ROC.period 20→42`) and reordering, as a diff card. With `strategy_id` the refs are versions; "
+    "without it each is DSL source, so two strategies diff by their sources (from `keel_strategy_get`)."
 )
 
 STRATEGY_DIFF = register(
@@ -772,7 +774,7 @@ STRATEGY_DIFF = register(
         ),
         listed_input_schema=LISTED_INPUT_SCHEMA,
         input_schema=INPUT_SCHEMA,
-        level1_description=LEVEL1_DESCRIPTION,
+        level1_description=LEVEL1_DESCRIPTION,  # carries the hosted copy's "Use this when" sentence (ASQ-18)
         annotations={
             "title": "Compare Strategy Versions",
             "readOnlyHint": True,

@@ -156,7 +156,7 @@ _CHILD = textwrap.dedent(
 def _spawn(home, rendezvous, tag: str) -> subprocess.Popen:
     env = {k: v for k, v in os.environ.items() if not k.startswith("KEEL_")}
     env.pop("PYTHONPATH", None)
-    env.update({"HOME": str(home), "KEEL_ANON_AUTO": "0"})
+    env.update({"HOME": str(home)})
     return subprocess.Popen(
         [sys.executable, "-c", _CHILD, tag, str(rendezvous)],
         env=env,

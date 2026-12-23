@@ -428,6 +428,8 @@ def create_server() -> FastMCP:
     # bundled knowledge sections + per-skill workflow body.
 
     _register_skill_prompts(mcp)
+    # The prompts this caller is not served leave prompts/list and prompts/get per request (caller_excluded_skills).
+    mcp.add_middleware(_skill_prompts_fence())
 
     # ── Skills over MCP (QD-95; keel/mcp/skills_over_mcp.py) ──────────
     from keel.mcp.skills_over_mcp import register_skills_over_mcp
@@ -490,7 +492,7 @@ def instructions_for(*, research_served: bool, xyz_active: bool = False) -> str:
     listed host answers for its caller); only the research line varies. Research off is the string
     ``create_server`` builds for the hosted server, byte for byte.
 
-    ``xyz_active`` is whether xyz is active for the caller's org (hip3-markets S00 §3.8, its ``/v1/me``): in the
+    ``xyz_active`` is whether xyz is on (hip3-markets S00 §3.8, the caller's ``/v1/me``; one global switch): in the
     ``live`` claims text the head opens with the identity claim alone (S06 §5.3). False, the default, is the
     ``crypto_only`` text, the string above byte for byte.
 
@@ -699,17 +701,24 @@ def ownership_resource_payload(strategy_id: str) -> str:
 #
 # A rule, not a rollout switch: ``deploy-and-monitor``'s level 1 off text
 # walks into a live deployment (``keel_live_deploy``, the wallet, going live),
-# and live trading is app-only on listed hosts. Prompts are registered once
-# for every caller and ``keel_help`` serves an off caller that text, so both
-# keep withholding it on listed.
+# and live trading is app-only on listed hosts, so a listed caller whose level 1
+# is off is never served it, through any door. A level 1 caller is served its
+# level 1 text (:data:`LISTED_LEVEL1_ADMITTED_SKILLS`) through all three:
+# ``keel_help`` (``skill:<name>`` and ``skills``), the MCP prompts and the Skills
+# extension. Prompts are registered once for every caller, so the listed
+# server registers the admitted skill and :func:`_skill_prompts_fence` drops it
+# per request for an off caller (agent-surface-quality F4: until then prompts
+# and ``keel_help`` withheld it from every caller while the public index and
+# ``skills/list`` served it, so the doors disagreed).
 LISTED_EXCLUDED_SKILLS: frozenset[str] = frozenset({"deploy-and-monitor"})
 
 #: Excluded skills whose LEVEL 1 text the listed profile serves (Q-11033):
 #: the text is paper and monitoring, and hands real money to the Keel web app
 #: through ``keel_app_link`` with no live tool named
 #: (``tests/test_skills_level1_edits.py`` holds it to the listed tools and the
-#: method-only scan). Only a reader served the level 1 text is admitted: the
-#: Skills extension (``keel.mcp.skills_over_mcp``) serves level 1 callers only.
+#: method-only scan). Only a reader served the level 1 text is admitted: every
+#: door reads :func:`listed_excluded_skills` with the caller's own level 1 state
+#: (``keel_help``, the prompts' per-request fence, the Skills extension).
 LISTED_LEVEL1_ADMITTED_SKILLS: frozenset[str] = frozenset({"deploy-and-monitor"})
 
 #: Skills the listed screens flag admits (screeners L13): served on listed
@@ -730,6 +739,43 @@ def listed_excluded_skills(*, level1: bool = False) -> frozenset[str]:
     if listed_screens_enabled():
         return excluded
     return excluded | LISTED_SCREEN_SKILLS
+
+
+def caller_excluded_skills() -> frozenset[str]:
+    """The bundled skills withheld from the CURRENT caller on this server: on the listed profile
+    :func:`listed_excluded_skills` read with the caller's own level 1 state (bound per request on the hosted
+    server; off for an unbound listed read), nothing on the full profile. The one answer ``keel_help`` and the
+    prompts' fence share, so ``skills``, ``skill:<name>``, ``prompts/list`` and ``prompts/get`` always agree."""
+    from keel.tools.outcomes._toolsets import is_listed_profile, level1_on
+
+    if not is_listed_profile():
+        return frozenset()
+    return listed_excluded_skills(level1=level1_on())
+
+
+def _skill_prompts_fence() -> Any:
+    from fastmcp.exceptions import NotFoundError
+    from fastmcp.server.middleware import Middleware
+
+    class SkillPromptsFence(Middleware):
+        """``prompts/list`` without, and ``prompts/get`` refusing, the skills this caller is not served
+        (:func:`caller_excluded_skills`). The refusal is fastmcp's own unknown-prompt answer, so a withheld
+        skill reads exactly like one that does not exist."""
+
+        async def on_list_prompts(self, context: Any, call_next: Any) -> Any:
+            prompts = await call_next(context)
+            withheld = caller_excluded_skills()
+            if not withheld:
+                return prompts
+            return [p for p in prompts if getattr(p, "name", None) not in withheld]
+
+        async def on_get_prompt(self, context: Any, call_next: Any) -> Any:
+            name = getattr(context.message, "name", None)
+            if name in caller_excluded_skills():
+                raise NotFoundError(f"Unknown prompt: {name!r}")
+            return await call_next(context)
+
+    return SkillPromptsFence()
 
 
 def _register_skill_prompts(mcp: "FastMCP") -> None:
@@ -756,10 +802,10 @@ def _register_skill_prompts(mcp: "FastMCP") -> None:
 
     for name in BUNDLED_SKILLS:
         sk = skills_map[name]
-        if is_listed_profile() and name in listed_excluded_skills():
-            # The listed registration exposes no deploy workflow —
-            # its guidance would route to tools absent from the
-            # surface (spec 01 R3, research/08).
+        if is_listed_profile() and name in listed_excluded_skills(level1=True):
+            # The listed registration exposes no skill that no caller is served: its guidance would route to tools
+            # absent from the surface (spec 01 R3, research/08). A skill only a level 1 caller is served is registered,
+            # and _skill_prompts_fence withholds it per request from every other caller.
             continue
 
         # Closure capture: bind `name` per iteration so each prompt
@@ -783,9 +829,17 @@ def _register_skill_prompts(mcp: "FastMCP") -> None:
             )
             return _handler
 
+        # A listed skill served only to a level 1 reader (the fence withholds it from every other caller) is described
+        # by its level 1 text: the off description walks into a live deployment the listed surface does not serve, and
+        # the Skills extension already describes it that way (render_store -> for_reader).
+        described = (
+            sk.for_reader(True)
+            if is_listed_profile() and name in LISTED_LEVEL1_ADMITTED_SKILLS
+            else sk
+        )
         mcp.prompt(
             name=name,
-            description=_one_line(sk.description),
+            description=_one_line(described.description),
             tags={"keel-skill"},
         )(_make_handler(name))
 

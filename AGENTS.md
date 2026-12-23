@@ -21,7 +21,7 @@ on an explicit `KEEL_TOOLSETS` opt-in (Current MCP Tools, below).
 <!-- agent-surface:begin -->
 <!-- GENERATED from shared/agent-surface.json + LISTED_PROFILE_TOOLS — edit there, then run
      python packages/keel-trade/keel-sdk/scripts/check_surface_routing.py --write -->
-- **Hosted endpoint (default)** — `https://mcp.usekeel.io/mcp`: one endpoint, a 35-tool research/backtest/read surface with simulated paper runs, nothing to install. Add Keel from its official listing in Claude (https://claude.ai/directory/connectors/keel) or ChatGPT (https://chatgpt.com/plugins/plugin_asdk_app_6abdbe58e6a481919a03773b4c124fe0); in Cursor, VS Code, goose, Zed or any remote-MCP client that supports Client ID Metadata Documents, paste the URL and sign in or sign up when prompted; Claude Code: `claude mcp add --transport http --scope user keel https://mcp.usekeel.io/mcp`; Codex: `codex mcp add keel --url https://mcp.usekeel.io/mcp`. Devin Desktop, OpenClaw, Gemini CLI, Cline and LibreChat run the local server with an API key instead (below). The agent builds, tests and reads. When you want to run a strategy on your account, it hands it to the Keel app and you take it from there. Per-client steps: https://usekeel.io/agents
+- **Hosted endpoint (default)** — `https://mcp.usekeel.io/mcp`: one endpoint, a 43-tool research/backtest/read surface with simulated paper runs, nothing to install. Add Keel from its official listing in Claude (https://claude.ai/directory/connectors/keel) or ChatGPT (https://chatgpt.com/plugins/plugin_asdk_app_6abdbe58e6a481919a03773b4c124fe0); in Cursor, VS Code, goose, Zed or any remote-MCP client that supports Client ID Metadata Documents, paste the URL and sign in or sign up when prompted; Claude Code: `claude mcp add --transport http --scope user keel https://mcp.usekeel.io/mcp`; Codex: `codex mcp add keel --url https://mcp.usekeel.io/mcp`. Devin Desktop, OpenClaw, Gemini CLI, Cline and LibreChat run the local server with an API key instead (below). The agent builds, tests and reads. When you want to run a strategy on your account, it hands it to the Keel app and you take it from there. Per-client steps: https://usekeel.io/agents
 <!-- agent-surface:end -->
 
 <!-- agent-hosts:begin -->
@@ -265,6 +265,9 @@ Read-only:
 - `keel_strategy_workspaces`
 - `keel_screener_list` (screens you own or follow, and listed community screens)
 - `keel_screener_view` (one screen's latest ranking, as a card)
+- `keel_find` (level 1: one read across strategies, runs, records and markets)
+- `keel_shares_list` (level 1: the links you have shared)
+- `keel_indicator_screen` (level 1: one indicator across up to 200 markets, now or over time)
 
 Research and backtest:
 
@@ -283,11 +286,19 @@ Research and backtest:
 - `keel_backtest_watch`
 - `keel_backtest_summarize`
 - `keel_backtest_compare`
+- `keel_backtest_cancel` (level 1: stop a queued or running backtest)
 - `keel_backtest_positions` (one run's positions, each entry to exit: a
   summary by default, one page per `asset` / `start`–`end` scope; CLI
   `keel backtest positions`, alias `keel backtest trades`)
 - `keel_screener_run` (run a screen now)
 - `keel_screener_view_set` (change a screen's saved view: show, colour, conditions)
+- `keel_record` (level 1: keep a finding, decision or note that `keel_find` returns later)
+
+Research studies (while Research is served to the account):
+
+- `keel_research_plan`
+- `keel_research_run`
+- `keel_research_get`
 
 Paper, simulated (no real orders, no real capital; on the hosted endpoint too):
 

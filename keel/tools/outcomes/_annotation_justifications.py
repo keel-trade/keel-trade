@@ -428,6 +428,11 @@ LISTED_LEVEL1_ANNOTATION_JUSTIFICATIONS: dict[str, AnnotationJustification] = {
         _NO_WRITE,
         _OWN_WORKSPACE,
     ),
+    "keel_indicator_screen": AnnotationJustification(
+        "Computes one indicator from market data and returns its values; saves and changes nothing.",
+        _NO_WRITE,
+        "Reads Keel's own market data; contacts no outside service.",
+    ),
 }
 
 

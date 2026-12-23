@@ -54,8 +54,12 @@ def test_the_fixture_reads_the_catalog() -> None:
 
 def test_the_sentence_for_a_free_caller() -> None:
     assert template_field_words(["check"]) == "This account's plan includes: check."
+    # Agent-surface-quality (lane K3): the field also says what each study type measures (``_PLAN_WORDS_MORE``), after
+    # the words chat-api shares and before this account's sentence.
     assert template_description_for(BASE, ["check"]) == (
-        "The template form: which study to plan. Send it with subjects. This account's plan includes: check."
+        "The template form: which study to plan. Goes with `subjects`. check: costs, delay and chance. map: "
+        "settings over `axes`. compare: two to eight side by side. signal: how a signal ranks coins. entries: "
+        "returns around entries and exits. This account's plan includes: check."
     )
 
 

@@ -68,7 +68,10 @@ def test_strategy_get_reads_a_library_signals_id_with_level1_on():
     assert out["block"] == LIB and out["scope"] == "library" and out["kind"] == "signal"
     assert "carry_7d" in out["source"]
     assert "Keel library signal" in out["words"] and "keel_blocks_get" in out["words"]
-    assert [c[1] for c in client.calls] == [f"/v1/strategies/{LIB}", f"/v1/blocks/{LIB}"]
+    # keel_strategy_get starts its other reads beside the strategy read (lane S2), on threads, so their order is not
+    # the answer's; the library read is made once, after the strategy read was not found.
+    paths = [c[1] for c in client.calls]
+    assert f"/v1/strategies/{LIB}" in paths and paths.count(f"/v1/blocks/{LIB}") == 1
 
 
 def test_strategy_get_with_level1_off_refuses_as_today():
@@ -78,7 +81,11 @@ def test_strategy_get_with_level1_off_refuses_as_today():
     client = _LibraryClient()
     with pytest.raises(NotFoundError, match=f"Strategy not found: {LIB}"):
         OUTCOMES["keel_strategy_get"].handler({"strategy_id": LIB}, _ctx(client))
-    assert [c[1] for c in client.calls] == [f"/v1/strategies/{LIB}"]  # no second read
+    paths = [c[1] for c in client.calls]
+    assert f"/v1/strategies/{LIB}" in paths
+    assert (
+        f"/v1/blocks/{LIB}" not in paths
+    )  # no library read with level 1 off (the reads S2 starts together aside)
 
 
 def test_an_unknown_id_is_still_not_found_with_level1_on():

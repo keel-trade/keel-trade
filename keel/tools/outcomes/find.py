@@ -20,6 +20,7 @@ answers what ``keel_overview``, ``keel_get`` and ``keel_markets`` answer. ``ques
 ``tried``      ``ref``, ``limit``, ``cursor``               ``POST /v1/find``, question ``tried`` (lane C3's block)
 ``runs``       ``ref``, ``limit``, ``cursor``               ``POST /v1/find``, question ``runs`` (L2-16, Q-10076)
 ``measures``   ``family``, ``limit``, ``cursor``            ``POST /v1/find``, question ``measures`` (lane B-4)
+``work``       ``where``, ``limit``, ``cursor``             ``POST /v1/find``, question ``work`` (``_work.py``)
 ``markets``    ``as_of``, ``pick``, ``asset_classes``, …    The universe routes (:func:`markets.read_markets`)
 =============  ===========================================  =====================================================
 
@@ -49,9 +50,11 @@ from __future__ import annotations
 from typing import Any
 
 from keel.errors import KeelError, UsageError
+from keel.hosting import record_measured, record_outcome
 
 from . import register
 from ._base import Level1, OutcomeResult, OutcomeTool, ToolContext
+from ._work import work_rows, work_supported, work_unsupported
 from .get_by_ref import FIND_CAPABILITY, misses_line, normalise_refs, read_cards
 from .markets import MARKETS_PROPERTIES, read_markets
 from .overview import OVERVIEW_CAPABILITY, SERVICE_TO_TOOL_QUESTION, check_since, read_overview
@@ -70,6 +73,8 @@ QUESTIONS = (
     "runs",
     "measures",
     "markets",
+    "strategies",
+    "work",
 )
 #: The tool's names for the service's ``POST /v1/find`` questions (only ``exists`` differs).
 SERVICE_QUESTIONS = {
@@ -82,14 +87,19 @@ SERVICE_QUESTIONS = {
     # L2-16 (Q-10076): one version's own backtests, newest first, paged (never a variation's or Keel's own).
     "runs": "runs",
     "measures": "measures",
+    # agentic-finance: jobs in progress and finished, whoever started them, and paper runs about to end.
+    "work": "work",
 }
-#: The inputs passed to ``POST /v1/find`` as given; the service decides which a question takes.
-FIND_INPUTS = ("where", "ref", "since", "config", "on", "family", "limit", "cursor")
+#: The inputs passed to ``POST /v1/find`` as given; the service decides which a question takes (``refs``: ``runs`` and
+#: ``tried`` take several references in one call, Q5).
+FIND_INPUTS = ("where", "ref", "refs", "since", "config", "on", "family", "limit", "cursor")
 #: What each question this tool answers itself takes.
 OWN_INPUTS = {
     "overview": frozenset({"since"}),
     "get": frozenset({"refs"}),
     "markets": frozenset({*MARKETS_PROPERTIES, "limit", "cursor"}),
+    "strategies": frozenset({"where", "limit", "cursor"}),
+    "work": frozenset({"where", "limit", "cursor"}),
 }
 #: Cards a page holds at most (``POST /v1/find``'s bound; a markets page through this tool too).
 PAGE_MAX = 25
@@ -156,8 +166,23 @@ def _refuse_extra(
     return UsageError(
         f'question="{question}" does not take {said} (it takes {named}); nothing was read.',
         suggestion=f'keel_find with question="{question}" without {said}.',
-        input={k: args[k] for k in extra},
+        input=valid_example(question, args, takes),
     )
+
+
+def valid_example(question: str, args: dict[str, Any], takes: Any) -> dict[str, Any]:
+    """Q5 (report J §2(c): the refusal's ``example`` repeated the wrong value): the call that works, from what was sent.
+    The inputs the question takes are kept; ``ref`` sent to ``get`` is ``refs`` (a list) and ``refs`` sent to a
+    one-reference question is its first ``ref``."""
+    call: dict[str, Any] = {"question": question}
+    for key, value in _given(args).items():
+        if key in takes:
+            call[key] = value
+        elif key == "ref" and "refs" in takes and isinstance(value, str):
+            call["refs"] = [value]
+        elif key == "refs" and "ref" in takes and isinstance(value, list) and value:
+            call["ref"] = value[0]
+    return call
 
 
 def _with_next(answer: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
@@ -168,11 +193,18 @@ def _with_next(answer: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
     return answer
 
 
+#: The service questions that take ``refs`` (Q5); any other refuses it here, before a request.
+REFS_QUESTIONS = frozenset({"runs", "tried"})
+
+
 def _ask_service(client: Any, question: str, args: dict[str, Any]) -> dict[str, Any]:
     unknown = sorted(set(_given(args)) - set(FIND_INPUTS))
+    if args.get("refs") is not None and question not in REFS_QUESTIONS:
+        unknown = sorted({*unknown, "refs"})
     if unknown:
         # The service checks which of FIND_INPUTS a question takes; anything outside them is refused here.
-        raise _refuse_extra(question, unknown, args, FIND_INPUTS)
+        takes = set(FIND_INPUTS) - (set() if question in REFS_QUESTIONS else {"refs"})
+        raise _refuse_extra(question, unknown, args, frozenset(takes))
     body: dict[str, Any] = {"question": SERVICE_QUESTIONS[question]}
     for key in FIND_INPUTS:
         if args.get(key) is not None:
@@ -214,7 +246,7 @@ def answer_question(client: Any, args: dict[str, Any]) -> dict[str, Any]:
         raise UsageError(
             f"`question` is one of {', '.join(QUESTIONS)}; {question!r} is not. Nothing was read.",
             suggestion='keel_find with question="overview".',
-            input={"question": question},
+            input={"question": "overview"},
         )
     if question in OWN_INPUTS:
         extra = sorted(set(_given(args)) - OWN_INPUTS[question])
@@ -238,6 +270,14 @@ def answer_question(client: Any, args: dict[str, Any]) -> dict[str, Any]:
             call = {**_given(args), "question": "markets", "cursor": body["next_cursor"]}
             body["next"] = {"tool": "keel_find", "args": call}
         return {"question": "markets", **body}
+    if question == "strategies":
+        return _strategies(client, args)
+    if question == "work":
+        if not work_supported():
+            raise work_unsupported('question="work"', {"question": "overview"})
+        answer = _ask_service(client, question, args)
+        answer["cards"] = work_rows(answer["cards"])
+        return _with_next(answer, args)
     if question == "measures" and not _given(args):
         from ._toolsets import level1_on
 
@@ -245,6 +285,54 @@ def answer_question(client: Any, args: dict[str, Any]) -> dict[str, Any]:
             # L2-92: every id, its unit and what it reads, in one page; with a family, today's full definitions
             return measures_index(client)
     return _with_next(_ask_service(client, question, args), args)
+
+
+def _strategies(client: Any, args: dict[str, Any]) -> dict[str, Any]:
+    """Q5 (report J §2(g): an agent read the overview, then walked 281 strategies one call at a time): the account's
+    strategies as one flat list, 25 a page, each card with its stage, clock, coin rule, components, run count and
+    newest runs. The service's ``facets`` with ``kind: strategy`` (and any other ``where`` given); its counts ride
+    beside the cards."""
+    where = args.get("where")
+    if where is not None and not isinstance(where, dict):
+        raise UsageError(
+            "`where` is an object of facets; nothing was read.",
+            suggestion='keel_find with question="strategies" and where={"stage": "tested"}.',
+            input={"question": "strategies", "where": {"stage": "tested"}},
+        )
+    asked = {**args, "question": "facets", "where": {**(where or {}), "kind": "strategy"}}
+    answer = _ask_service(client, "facets", asked)
+    answer["question"] = "strategies"
+    return _with_next(answer, args)
+
+
+#: Q5: words a free-text ``question`` uses for the flat list of strategies (report J §2(c): ``question: "list"`` and
+#: ``"strategies"`` were refused with the eleven names).
+STRATEGY_LIST_WORDS = frozenset(
+    {"list", "strategy", "my strategies", "all strategies", "list strategies", "all", "everything"}
+)
+#: What a free-text question answering the overview says (``{asked}`` is the text sent).
+FREE_TEXT_WORDS = (
+    "{asked!r} is not one of keel_find's questions, so this is the overview. keel_find's questions: {questions}. "
+    "A strategy by its words is keel_strategy_search(query={asked!r})."
+)
+
+
+def routed_question(args: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """Q5: ``args`` with a ``question`` the tool answers: one of :data:`QUESTIONS` in any case as itself; words for the
+    strategies list (:data:`STRATEGY_LIST_WORDS`, with nothing sent that ``strategies`` does not take) as
+    ``strategies``; any other text, or none, as ``overview`` when
+    nothing else was sent but ``since`` (an input is never dropped: with others the call stands and is refused with
+    a valid example). Returns the args and the text asked when it was rerouted, else None."""
+    question = args.get("question")
+    if isinstance(question, str) and question.strip().lower() in QUESTIONS:
+        return {**args, "question": question.strip().lower()}, None
+    text = question.strip() if isinstance(question, str) else ""
+    if text.lower() in STRATEGY_LIST_WORDS and set(_given(args)) <= OWN_INPUTS["strategies"]:
+        return {**args, "question": "strategies"}, text
+    others = set(_given(args)) - {"since"}
+    if others or question is not None and not isinstance(question, str):
+        return args, None
+    return {**args, "question": "overview"}, text or None
 
 
 #: A card's kind (``kind``, or ``what`` on a since card) that is a record or an old note, and their ids' prefixes.
@@ -284,8 +372,8 @@ INPUT_SCHEMA: dict[str, Any] = {
             "type": "string",
             "enum": list(QUESTIONS),
             "description": (
-                "overview (`since`); get (`refs`); facets (`where`); like, near, tried, runs (`ref`); since (`since`); "
-                "exists (`config`, `on`); measures (`family`); markets (`as_of`, `pick`, …)."
+                "overview (`since`); get (`refs`); facets, strategies, work (`where`); like, near, tried, runs (`ref`); "
+                "since (`since`); exists (`config`, `on`); measures (`family`); markets (`as_of`, `pick`, …)."
             ),
         },
         "refs": {
@@ -293,25 +381,26 @@ INPUT_SCHEMA: dict[str, Any] = {
             "items": {"type": "string"},
             "minItems": 1,
             "maxItems": 25,
-            "description": "get: 1 to 25 references, each as an answer returned it.",
+            "description": "get, tried, runs: references as answers gave them.",
         },
         "ref": {
             "type": "string",
             "description": (
-                "like, near, tried, runs: the reference asked about (a strategy or version for like, runs)."
+                "like, near, tried, runs: one reference (a strategy or version for like, runs)."
             ),
         },
         "where": {
             "type": "object",
             "description": (
                 "facets: any of kind (strategy, signal, screen, book, study, record, project), stage, sitting, "
-                "clock, coin_rule, components, project, family, shape, had_book, record_kind, choice."
+                "clock, coin_rule, components, project, family, shape, had_book, record_kind, choice. work: "
+                "state (open, recent), type."
             ),
         },
         "since": {
             "type": "string",
             "description": (
-                "overview, since: a time with its zone or any reference. Without it, the account's last write."
+                "overview, since: a time with its zone or a reference. Without it, the last write."
             ),
         },
         "config": {
@@ -337,7 +426,7 @@ INPUT_SCHEMA: dict[str, Any] = {
             "type": "integer",
             "minimum": 1,
             "maximum": PAGE_MAX,
-            "description": "Cards a page (default 25).",
+            "description": "Cards a page.",
         },
         "cursor": {
             "type": "string",
@@ -346,26 +435,21 @@ INPUT_SCHEMA: dict[str, Any] = {
     },
 }
 
-DESCRIPTION = (
-    "One question about the account's things, chosen by `question`: `overview` (the account in one 8 KB read: "
-    "running strategies first (paper or live), those that once ran, the rest grouped, open records, preferences, "
-    "what is left of each allowance, what changed); "
-    "`get` (1 to 25 `refs`, one card each); `facets` (things by kind, stage, work session, timeframe, coin rule, component, "
-    "project, family, shape, with a count per value); `like` (same shape, or one part different); `near` (what a "
-    "thing came from, what derives from it, rests on it, uses it, follows it); `since` (saves, runs, starts, "
-    "stops and records in order); `exists` (a config's results on given conditions, by grade); `tried` (the tries "
-    "behind a config or a choice); `runs` (a version's own backtests, newest first); `measures` (each measure's id, definition and the minimum data it needs); `markets` (volume and "
-    "listing day; the coins a rule picks as of a day). 25 cards a page with `cursor`. A read: it stores nothing."
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
+LISTED_DESCRIPTION = (
+    "Finds what this Keel account already holds: strategies, backtests, studies, paper and live runs, and the "
+    "records kept about them. Use this when the person asks what they have, where they left off or what "
+    'changed, or wants to continue earlier work: `question="overview"` answers that in one read. Also: jobs still '
+    "open and paper runs about to end (`work`), every strategy as one flat list (`strategies`), one thing or up to 25 by `refs` (`get`), things by kind or "
+    "stage (`facets`), similar strategies (`like`), what a result came from and rests on (`near`), events in "
+    "order (`since`), whether a setup was already run (`exists`, `tried`), a version's backtests (`runs`), "
+    "measure definitions (`measures`), and markets with the coins a rule picks on a day (`markets`). Not for "
+    "Keel's building blocks (`keel_components_search`) or how Keel works (`keel_help`). Reads only, 25 a "
+    "page."
 )
 
-LISTED_DESCRIPTION = (
-    "Reads this account, 25 a page; stores nothing. Questions: overview (running strategies, paper or live, "
-    "first; the rest grouped; open records; preferences; allowances left; changes since `since`); get (up to 25 "
-    "`refs`); facets (counts by kind, stage, work session, timeframe, coin rule, component, project, family, "
-    "shape); like (same shape or one part different); near (what a thing came from, rests on, uses); since (events "
-    "in order); exists (a config's results on given conditions); tried (the attempts behind one), runs; measures "
-    "(ids, minimum data); markets (volume, listing day, a rule's coins on a day)."
-)
+#: The CLI and the local server read the same text (ASQ-18: one text per consumer).
+DESCRIPTION = LISTED_DESCRIPTION
 
 TOOL = register(
     OutcomeTool(
@@ -389,3 +473,56 @@ TOOL = register(
         level1=Level1(FIND_CAPABILITY),
     )
 )
+
+
+#: The lists a find answer holds, first found: what ``result_count`` counts (an overview is one object, not a list,
+#: so it records no count).
+_ANSWER_LISTS = ("cards", "markets", "coins", "measures")
+#: The inputs that name a thing by reference (``query_class`` ``id``) and those that filter (``facet``).
+_REFERENCE_INPUTS = ("ref", "refs", "config")
+_FILTER_INPUTS = ("where", "family", "pick", "on", "asset_classes")
+
+
+def record_find_outcome(args: dict[str, Any], extra: dict[str, Any], asked: str | None) -> None:
+    """Agent-surface-quality M3 (wired by lane K1): the audit row's closed-set facts of one find: how many things a
+    listing answer holds (stored as a band), how the call was read (``words``: free text rerouted to the overview or
+    the strategies list; ``id``: a reference; ``facet``: a filter; else ``none``) and whether free text was rerouted
+    (``widened``). Never the text sent. A no-op outside a hosted request; the answer is not read or changed."""
+    count = next(
+        (len(extra[key]) for key in _ANSWER_LISTS if isinstance(extra.get(key), list)), None
+    )
+    if asked is not None:
+        query_class = "words"
+    elif any(args.get(key) for key in _REFERENCE_INPUTS):
+        query_class = "id"
+    elif any(args.get(key) for key in _FILTER_INPUTS):
+        query_class = "facet"
+    else:
+        query_class = "none"
+    record_outcome(result_count=count, query_class=query_class, widened=asked is not None)
+
+
+def _free_text_entry(checked: Any) -> Any:
+    """Q5: route the ``question`` (:func:`routed_question`) before the declared-enum check, so free text answers the
+    overview (or the strategies list) instead of a refusal; the answer says what was asked and which questions
+    exist. Every other call reaches the checked handler unchanged."""
+    import functools
+
+    @functools.wraps(checked)
+    def entry(args: dict, ctx: ToolContext) -> OutcomeResult:
+        routed, asked = routed_question(args or {})
+        result = checked(routed, ctx)
+        if asked is not None and isinstance(result, OutcomeResult):
+            result.extra["asked"] = asked
+            if routed["question"] == "overview":
+                line = FREE_TEXT_WORDS.format(asked=asked, questions=", ".join(QUESTIONS))
+                kept = result.extra.get("words")
+                result.extra["words"] = f"{line} {kept}" if isinstance(kept, str) and kept else line
+        if isinstance(result, OutcomeResult) and isinstance(result.extra, dict):
+            record_measured(record_find_outcome, routed, result.extra, asked)
+        return result
+
+    return entry
+
+
+object.__setattr__(TOOL, "handler", _free_text_entry(TOOL.handler))

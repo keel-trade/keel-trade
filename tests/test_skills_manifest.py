@@ -212,18 +212,15 @@ def test_skills_manifest_validates_against_schema():
     site = _load_build_script().published_site_skills()
     assert len(manifest.skills) == len(BUNDLED_SKILLS) + len(site)
     assert [s.name for s in manifest.skills if isinstance(s, SiteSkillEntry)] == site
-    # the hosted block partitions the bundled set (served + excluded), and
-    # `deploy-and-monitor` — the one skill the listed profile hides — is on
-    # the excluded side, so a reviewer reading this file sees the same set
-    # keel_help serves (Q-1467)
+    # the hosted block partitions the bundled set (served + excluded), so a
+    # reviewer reading this file sees the same set keel_help serves (Q-1467)
     assert sorted(manifest.hosted.served + manifest.hosted.excluded) == sorted(BUNDLED_SKILLS)
     assert not set(manifest.hosted.served) & set(manifest.hosted.excluded)
-    assert manifest.hosted.excluded and manifest.hosted.served
-    from keel.mcp.server import LISTED_EXCLUDED_SKILLS, LISTED_SCREEN_SKILLS
-
-    # The hosted endpoint as prod serves every caller: screen-creation is
-    # withheld until the listed screens flag is flipped (screeners L13).
-    assert set(manifest.hosted.excluded) == set(LISTED_EXCLUDED_SKILLS | LISTED_SCREEN_SKILLS)
+    assert manifest.hosted.served
+    # The hosted endpoint as prod serves every caller, from the split's one owner (agent-surface-quality D6: level 1
+    # admits deploy-and-monitor and prod serves screens to every host, so all nine; the old block said seven).
+    served, excluded = _load_build_script().hosted_skill_split()
+    assert (manifest.hosted.served, manifest.hosted.excluded) == (served, excluded)
 
 
 @monorepo_only
@@ -297,6 +294,10 @@ def test_site_skills_are_served_exactly_when_published():
 
 
 @monorepo_only
+def _served(name: str) -> str:
+    return f"services/keel-site/public/.well-known/skills/{name}/SKILL.md"
+
+
 def test_site_skill_publishes_exactly_when_its_prod_values_exist(tmp_path, monkeypatch):
     """Point the skill's prod values at a temp path: present lists and serves
     it, absent (the control) does neither, and the bundled entries are
@@ -309,7 +310,11 @@ def test_site_skill_publishes_exactly_when_its_prod_values_exist(tmp_path, monke
     assert not build.deployed_in_prod(str(values))
     absent = build.build_manifest()
     assert name not in [s["name"] for s in absent["skills"]]
-    assert build.render_site_skill_files() == {}
+    # The other site skills keep the prod values they have: only this one's moved.
+    others = {
+        n for n, path in build.SITE_SKILLS.items() if n != name and build.deployed_in_prod(path)
+    }
+    assert set(build.render_site_skill_files()) == {_served(n) for n in others}
 
     values.write_text("replicaCount: 1\n", encoding="utf-8")
     assert build.deployed_in_prod(str(values))
@@ -317,11 +322,12 @@ def test_site_skill_publishes_exactly_when_its_prod_values_exist(tmp_path, monke
     entry = SiteSkillEntry.model_validate(_one_entry(present["skills"], name))
     assert str(entry.url) == f"https://usekeel.io/.well-known/skills/{name}/SKILL.md"
     assert entry.files == ["SKILL.md"]
+    # The note explains an entry with no mcp_prompt, so it goes only when no site skill is published.
     assert "`mcp_prompt`" in present["description"]
-    assert "`mcp_prompt`" not in absent["description"]
+    assert ("`mcp_prompt`" in absent["description"]) is bool(others)
     files = build.render_site_skill_files()
-    assert list(files) == [f"services/keel-site/public/.well-known/skills/{name}/SKILL.md"]
-    assert files[next(iter(files))] == build.site_skill_source(name)
+    assert set(files) == {_served(n) for n in (name, *others)}
+    assert files[_served(name)] == build.site_skill_source(name)
     # the bundled entries are identical whether or not the skill is published
     assert [s for s in present["skills"] if s["name"] != name] == absent["skills"]
 
@@ -366,17 +372,23 @@ def test_kit_skills_are_listed_and_served_byte_identical():
     build = _load_build_script()
     kit = tuple(map(build.kit_public_name, build.kit_skills()))
     data = json.loads(SKILLS_MANIFEST.read_text(encoding="utf-8"))
-    # Non-vacuity: the kit publishes the listed set (deploy-and-monitor stays
-    # out), every one of its generated copies is served, and the guard saw them.
-    assert len(kit) == 8, kit
-    assert "keel-deploy-and-monitor" not in kit and "keel-strategy-creation" in kit
+    # Non-vacuity: the kit publishes the listed set (deploy-and-monitor only while
+    # level 1 is on for every org, its level 1 text: lane D6), every one of its
+    # generated copies is served, and the guard saw them.
+    level1 = build.level1_every_org()
+    assert len(kit) == (9 if level1 else 8), kit
+    assert ("keel-deploy-and-monitor" in kit) is level1 and "keel-strategy-creation" in kit
     assert sorted(kit) == sorted(p.name for p in KIT_SKILLS.iterdir() if p.is_dir())
     assert len(build.render_kit_skill_files()) == len(kit)
     assert _served_problems(data, SERVED_SKILLS, KIT_SKILLS, kit) == []
-    # the bundled skill the kit leaves out is listed without a served file
-    left_out = [e for e in data["skills"] if e["name"] == "deploy-and-monitor"]
-    assert left_out and "url" not in left_out[0] and "files" not in left_out[0]
-    assert not (SERVED_SKILLS / "deploy-and-monitor").exists()
+    if level1:
+        # Lane D6: the kit publishes every bundled skill, so none is listed without a served file.
+        assert not [e for e in data["skills"] if "url" not in e]
+    else:
+        # the bundled skill the kit leaves out is listed without a served file
+        left_out = [e for e in data["skills"] if e["name"] == "deploy-and-monitor"]
+        assert left_out and "url" not in left_out[0] and "files" not in left_out[0]
+        assert not (SERVED_SKILLS / "deploy-and-monitor").exists()
     # nothing is served that no skill accounts for
     assert build.orphan_served_skill_files() == []
 

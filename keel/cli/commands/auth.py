@@ -1,4 +1,4 @@
-"""Auth commands — login, logout, whoami, status."""
+"""Auth commands — login, wallet, use, logout, whoami, status."""
 
 from __future__ import annotations
 
@@ -55,15 +55,21 @@ def _login_summary(info: dict) -> dict:
     return summary
 
 
+_PAIR_NEVER_LIVE = "Signing in with a code never grants live trading. Sign in with --scope live on a machine with a browser."
+
+
 @click.group(cls=HandWrittenCardGroup)
 def auth() -> None:
     """Authenticate with the Keel platform.
 
-    Where no browser opens (SSH, CI, a cloud agent), sign in with a key from
-    the Keel app's Settings, API keys tab:
+    Where no browser opens (SSH, a cloud agent), sign in with a code you
+    approve on another device, or with a key from the Keel app's Settings, API
+    keys tab. An agent with its own wallet signs in with that instead:
 
     \b
+        keel auth login --pair
         keel auth login --key <your-api-key>
+        keel auth wallet
     """
 
 
@@ -93,6 +99,17 @@ def auth() -> None:
         "pending, resolves it directly — no browser flow."
     ),
 )
+@click.option(
+    "--pair",
+    "--no-browser",
+    "pair",
+    is_flag=True,
+    default=False,
+    help=(
+        "Sign in with a short code approved on another device. The default where no browser "
+        "can open (SSH, no display). Never grants live trading."
+    ),
+)
 @click.pass_context
 def login(
     ctx: click.Context,
@@ -100,14 +117,22 @@ def login(
     scope: str,
     api_url: str | None,
     attach_anon: bool | None,
+    pair: bool,
 ) -> None:
     """Log in to Keel.
 
     Default: opens a browser, runs the OAuth flow, persists tokens locally.
-    For CI / SSH / remote dev environments: use --key with a token from
+    Over SSH, or with no display, it shows a code to approve on another device
+    instead (--pair). For CI: use --key with a token from
     https://app.usekeel.io/settings?tab=api-keys.
     """
-    from keel.auth import browser_login
+    from keel.auth import browser_login, pair_login
+    from keel.browser_login import browser_can_open
+
+    if pair and key:
+        raise click.UsageError("Use --pair or --key, not both.")
+    if pair and scope == "live":
+        raise click.UsageError(_PAIR_NEVER_LIVE)
 
     # Spec 09 CL-8: a deferred claim resolves WITHOUT re-running OAuth when
     # the flag is explicit and credentials already exist.
@@ -128,7 +153,7 @@ def login(
         return
 
     # Agent mode without --key: legacy stdin paste path (back-compat).
-    if is_agent_mode():
+    if is_agent_mode() and not pair:
         import sys
 
         stdin_key = sys.stdin.readline().strip()
@@ -163,13 +188,21 @@ def login(
     import sys as _sys
 
     interactive = _sys.stdin.isatty() and _sys.stderr.isatty()
+    confirm = _confirm_attach if (interactive and attach_anon is None) else None
+    if not pair and not browser_can_open():
+        if scope == "live":
+            raise click.UsageError(f"No browser can open here. {_PAIR_NEVER_LIVE}")
+        pair = True
     try:
-        info = browser_login(
-            api_url=api_url,
-            include_live=(scope == "live"),
-            attach_decision=attach_anon,
-            confirm_attach=_confirm_attach if (interactive and attach_anon is None) else None,
-        )
+        if pair:
+            info = pair_login(api_url=api_url, attach_decision=attach_anon, confirm_attach=confirm)
+        else:
+            info = browser_login(
+                api_url=api_url,
+                include_live=(scope == "live"),
+                attach_decision=attach_anon,
+                confirm_attach=confirm,
+            )
         emit(_login_summary(info), _get_format(ctx))
     except KeelError as e:
         emit_error(e, _get_format(ctx))
@@ -195,9 +228,67 @@ def _do_api_key_login(ctx: click.Context, key: str, api_url: str | None) -> None
 
 
 @auth.command()
+@click.option("--api-url", help="Override Keel API URL (e.g. staging, self-hosted).")
+@click.pass_context
+def wallet(ctx: click.Context, api_url: str | None) -> None:
+    """Sign in with the configured wallet.
+
+    Reads the key from the file KEEL_WALLET_KEY_FILE names, or from
+    KEEL_WALLET_KEY. The key is never an argument, and it stays on this
+    machine: only a signature is sent. The wallet owns its own workspace,
+    separate from any account you are logged in to.
+    """
+    from keel.auth import credential_view, wallet_login
+    from keel.signer import mask_address
+
+    try:
+        session = wallet_login(api_url)
+        view = credential_view()
+        chain, address = session["account"].rsplit(":", 1)
+        answer = {
+            "signed_in": True,
+            "owner": "wallet",
+            "address": mask_address(address),
+            "network": chain,
+            "org_id": session["org_id"],
+            "expires_at": session["expires_at"],
+            "selected": view["owner"] == "wallet",
+        }
+        if view["owner"] != "wallet":
+            answer["next"] = (
+                "keel auth use wallet    # act as this wallet; your account login stays stored"
+            )
+        emit(answer, _get_format(ctx))
+    except KeelError as e:
+        emit_error(e, _get_format(ctx))
+        ctx.exit(e.exit_code)
+
+
+@auth.command()
+@click.argument("owner", type=click.Choice(["account", "wallet"]))
+@click.pass_context
+def use(ctx: click.Context, owner: str) -> None:
+    """Choose which workspace commands act for: your account's or the wallet's.
+
+    KEEL_OWNER overrides this choice for one process.
+    """
+    import os
+
+    from keel.auth import use_owner
+    from keel.config import OWNER_ENV
+
+    use_owner(owner)
+    answer = {"owner": owner}
+    stated = os.environ.get(OWNER_ENV, "").strip().lower()
+    if stated and stated != owner:
+        answer["note"] = f"{OWNER_ENV}={stated} is set here and still decides for this shell."
+    emit(answer, _get_format(ctx))
+
+
+@auth.command()
 @click.pass_context
 def logout(ctx: click.Context) -> None:
-    """Clear stored credentials."""
+    """Clear stored credentials: the login and the wallet session."""
     from keel.auth import clear_credentials
 
     clear_credentials()
@@ -221,7 +312,7 @@ def whoami(ctx: click.Context) -> None:
 @auth.command()
 @click.pass_context
 def status(ctx: click.Context) -> None:
-    """Show entitlement balances and active deployments."""
+    """Show the owner and credential in use, the wallet, and entitlement balances."""
     from keel.auth import get_status
 
     try:

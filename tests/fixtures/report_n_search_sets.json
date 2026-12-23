@@ -1,0 +1,876 @@
+{
+  "_about": "Report N (agent-usage-review 2026-12-21) appendix A: the component search query sets with each query's accepted components and the verdict the report measured on staging (rank 1 / in first 5 / miss / empty).",
+  "query": [
+    {
+      "query": "RSI",
+      "accepted": ["RSI"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "relative strength index",
+      "accepted": ["RSI"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "moving average crossover",
+      "accepted": ["Crossover", "CrossoverCombinator", "EWMA", "SMA"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "exponential moving average",
+      "accepted": ["EWMA", "EWMATransform"],
+      "report_verdict": "in first 5"
+    },
+    {
+      "query": "ema",
+      "accepted": ["EWMA", "EWMATransform"],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "bollinger",
+      "accepted": ["BollingerBands"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "bolinger bands",
+      "accepted": ["BollingerBands"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "stop loss",
+      "accepted": [
+        "LevelStop",
+        "MaxDrawdownStopLoss",
+        "StopLoss",
+        "ValueStopExitFilter"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "trailing stop",
+      "accepted": ["TrailingStop", "TrailingStopExit"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "take profit",
+      "accepted": ["LevelTakeProfit", "TakeProfit", "TakeProfitExit"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "volatility targeting",
+      "accepted": [
+        "RealizedVolCap",
+        "VolTargetWeightConverter",
+        "VolWeightSizer"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "vol target",
+      "accepted": ["VolTargetWeightConverter"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "how do I size positions",
+      "accepted": [
+        "EqualWeightSizer",
+        "FixedWeightSizer",
+        "RiskBudgetSizer",
+        "RiskSizer"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "risk per trade",
+      "accepted": ["RiskBudgetSizer", "RiskSizer", "StopDistanceRiskSizer"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "funding rate",
+      "accepted": [
+        "FundingDataLoader",
+        "FundingDispersionRegime",
+        "FundingLevelRegime",
+        "PredictedFundingLoader"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "mean reversion on funding",
+      "accepted": [
+        "FundingDataLoader",
+        "FundingDispersionRegime",
+        "FundingLevelRegime",
+        "PredictedFundingLoader"
+      ],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "open interest",
+      "accepted": ["OpenInterestLoader", "OpenInterestRegime"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "momentum",
+      "accepted": ["MOM", "ROC", "ResidualMomentum"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "rate of change",
+      "accepted": ["ROC", "SignalROC"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "breakout",
+      "accepted": ["BreakoutDistance", "DonchianChannel"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "donchian",
+      "accepted": ["DonchianChannel"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "supertrend",
+      "accepted": ["SuperTrend"],
+      "report_verdict": "empty"
+    },
+    {
+      "query": "macd",
+      "accepted": ["MACD"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "top 10 coins by volume",
+      "accepted": [
+        "DollarVolumeLoader",
+        "RollingDollarVolumeMask",
+        "RollingVolumeUniverseMask",
+        "TopNAssetSelector"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "rank coins",
+      "accepted": [
+        "CrossSectionalZScore",
+        "QuantileRankTransform",
+        "RankTransform",
+        "TopNAssetSelector"
+      ],
+      "report_verdict": "in first 5"
+    },
+    {
+      "query": "z score",
+      "accepted": [
+        "CrossSectionalZScore",
+        "RobustZScore",
+        "RollingZScoreTransform"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "zscore",
+      "accepted": [
+        "CrossSectionalZScore",
+        "RobustZScore",
+        "RollingZScoreTransform"
+      ],
+      "report_verdict": "in first 5"
+    },
+    {
+      "query": "regime filter",
+      "accepted": [
+        "MarketTrendRegimeFilter",
+        "MarketVolumeRegimeFilter",
+        "RegimeGate",
+        "RegimeScale"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "only trade when btc is above its 200 day average",
+      "accepted": ["MarketTrendRegimeFilter", "RegimeGate"],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "leverage cap",
+      "accepted": ["LeverageCap"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "max leverage",
+      "accepted": ["LeverageCap", "PortfolioMarginCap"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "equal weight",
+      "accepted": [
+        "DynamicEqualWeightAllocator",
+        "EqualWeightAllocator",
+        "EqualWeightRebalancer",
+        "EqualWeightSizer"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "risk parity",
+      "accepted": ["RiskParityAllocator"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "order block",
+      "accepted": ["OrderBlock", "OrderBlockEntry"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "fvg",
+      "accepted": ["FairValueGap", "FairValueGapEntry"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "session vwap",
+      "accepted": ["SessionVWAP"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "london session",
+      "accepted": ["SessionMask", "SessionRangeHigh", "SessionRangeLow"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "atr stop",
+      "accepted": ["ATR", "LevelStop", "StopLoss", "TrailingStop"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "long short",
+      "accepted": ["LongShortWeightConverter"],
+      "report_verdict": "in first 5"
+    },
+    {
+      "query": "rebalance weekly",
+      "accepted": [
+        "CalendarRebalance",
+        "EqualWeightRebalancer",
+        "WeightCadence"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "cooldown after a loss",
+      "accepted": ["Cooldown", "LossStreak"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "ichimoku",
+      "accepted": ["IchimokuCloud"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "liquidity sweep",
+      "accepted": ["LiquiditySweep", "SweepLevel"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "hedge beta to btc",
+      "accepted": ["BetaEstimator", "BetaHedgeAllocator", "RollingBeta"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "price data",
+      "accepted": ["PriceDataLoader"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "rsii",
+      "accepted": ["RSI"],
+      "report_verdict": "empty"
+    },
+    {
+      "query": "heikin ashi",
+      "accepted": ["HeikinAshi"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "dca",
+      "accepted": ["ScaleIn", "ScalingPositionManager"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "pyramid into winners",
+      "accepted": ["AddCount", "ScaleIn", "ScalingPositionManager"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "time stop",
+      "accepted": ["BarsHeld", "MaxHold", "TimeBasedExitFilter"],
+      "report_verdict": "in first 5"
+    }
+  ],
+  "keyword": [
+    {
+      "query": "RSI",
+      "accepted": ["RSI"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "relative strength index",
+      "accepted": ["RSI"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "moving average crossover",
+      "accepted": ["Crossover", "CrossoverCombinator", "EWMA", "SMA"],
+      "report_verdict": "in first 5"
+    },
+    {
+      "query": "exponential moving average",
+      "accepted": ["EWMA", "EWMATransform"],
+      "report_verdict": "in first 5"
+    },
+    {
+      "query": "ema",
+      "accepted": ["EWMA", "EWMATransform"],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "bollinger",
+      "accepted": ["BollingerBands"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "bolinger bands",
+      "accepted": ["BollingerBands"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "stop loss",
+      "accepted": [
+        "LevelStop",
+        "MaxDrawdownStopLoss",
+        "StopLoss",
+        "ValueStopExitFilter"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "trailing stop",
+      "accepted": ["TrailingStop", "TrailingStopExit"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "take profit",
+      "accepted": ["LevelTakeProfit", "TakeProfit", "TakeProfitExit"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "volatility targeting",
+      "accepted": [
+        "RealizedVolCap",
+        "VolTargetWeightConverter",
+        "VolWeightSizer"
+      ],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "vol target",
+      "accepted": ["VolTargetWeightConverter"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "how do I size positions",
+      "accepted": [
+        "EqualWeightSizer",
+        "FixedWeightSizer",
+        "RiskBudgetSizer",
+        "RiskSizer"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "risk per trade",
+      "accepted": ["RiskBudgetSizer", "RiskSizer", "StopDistanceRiskSizer"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "funding rate",
+      "accepted": [
+        "FundingDataLoader",
+        "FundingDispersionRegime",
+        "FundingLevelRegime",
+        "PredictedFundingLoader"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "mean reversion on funding",
+      "accepted": [
+        "FundingDataLoader",
+        "FundingDispersionRegime",
+        "FundingLevelRegime",
+        "PredictedFundingLoader"
+      ],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "open interest",
+      "accepted": ["OpenInterestLoader", "OpenInterestRegime"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "momentum",
+      "accepted": ["MOM", "ROC", "ResidualMomentum"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "rate of change",
+      "accepted": ["ROC", "SignalROC"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "breakout",
+      "accepted": ["BreakoutDistance", "DonchianChannel"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "donchian",
+      "accepted": ["DonchianChannel"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "supertrend",
+      "accepted": ["SuperTrend"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "macd",
+      "accepted": ["MACD"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "top 10 coins by volume",
+      "accepted": [
+        "DollarVolumeLoader",
+        "RollingDollarVolumeMask",
+        "RollingVolumeUniverseMask",
+        "TopNAssetSelector"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "rank coins",
+      "accepted": [
+        "CrossSectionalZScore",
+        "QuantileRankTransform",
+        "RankTransform",
+        "TopNAssetSelector"
+      ],
+      "report_verdict": "in first 5"
+    },
+    {
+      "query": "z score",
+      "accepted": [
+        "CrossSectionalZScore",
+        "RobustZScore",
+        "RollingZScoreTransform"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "zscore",
+      "accepted": [
+        "CrossSectionalZScore",
+        "RobustZScore",
+        "RollingZScoreTransform"
+      ],
+      "report_verdict": "in first 5"
+    },
+    {
+      "query": "regime filter",
+      "accepted": [
+        "MarketTrendRegimeFilter",
+        "MarketVolumeRegimeFilter",
+        "RegimeGate",
+        "RegimeScale"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "only trade when btc is above its 200 day average",
+      "accepted": ["MarketTrendRegimeFilter", "RegimeGate"],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "leverage cap",
+      "accepted": ["LeverageCap"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "max leverage",
+      "accepted": ["LeverageCap", "PortfolioMarginCap"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "equal weight",
+      "accepted": [
+        "DynamicEqualWeightAllocator",
+        "EqualWeightAllocator",
+        "EqualWeightRebalancer",
+        "EqualWeightSizer"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "risk parity",
+      "accepted": ["RiskParityAllocator"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "order block",
+      "accepted": ["OrderBlock", "OrderBlockEntry"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "fvg",
+      "accepted": ["FairValueGap", "FairValueGapEntry"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "session vwap",
+      "accepted": ["SessionVWAP"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "london session",
+      "accepted": ["SessionMask", "SessionRangeHigh", "SessionRangeLow"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "atr stop",
+      "accepted": ["ATR", "LevelStop", "StopLoss", "TrailingStop"],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "long short",
+      "accepted": ["LongShortWeightConverter"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "rebalance weekly",
+      "accepted": [
+        "CalendarRebalance",
+        "EqualWeightRebalancer",
+        "WeightCadence"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "cooldown after a loss",
+      "accepted": ["Cooldown", "LossStreak"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "ichimoku",
+      "accepted": ["IchimokuCloud"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "liquidity sweep",
+      "accepted": ["LiquiditySweep", "SweepLevel"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "hedge beta to btc",
+      "accepted": ["BetaEstimator", "BetaHedgeAllocator", "RollingBeta"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "price data",
+      "accepted": ["PriceDataLoader"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "rsii",
+      "accepted": ["RSI"],
+      "report_verdict": "empty"
+    },
+    {
+      "query": "heikin ashi",
+      "accepted": ["HeikinAshi"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "dca",
+      "accepted": ["ScaleIn", "ScalingPositionManager"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "pyramid into winners",
+      "accepted": ["AddCount", "ScaleIn", "ScalingPositionManager"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "time stop",
+      "accepted": ["BarsHeld", "MaxHold", "TimeBasedExitFilter"],
+      "report_verdict": "in first 5"
+    }
+  ],
+  "help": [
+    {
+      "query": "how do I size positions",
+      "accepted": [
+        "position_sizing",
+        "best_practices#position-sizing",
+        "risk_management"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "stop loss",
+      "accepted": ["entry_exit_patterns", "risk_management"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "dsl syntax",
+      "accepted": ["dsl_syntax"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "what timeframes are supported",
+      "accepted": [
+        "platform-operations",
+        "dsl_syntax",
+        "data_loading",
+        "capability_boundaries"
+      ],
+      "report_verdict": "in first 5"
+    },
+    {
+      "query": "fees and slippage",
+      "accepted": ["backtest_costs"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "how do I go live",
+      "accepted": [
+        "platform-operations",
+        "strategy_paths",
+        "skill:deploy-and-monitor",
+        "tool_usage"
+      ],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "paper trading",
+      "accepted": [
+        "platform-operations",
+        "strategy_paths",
+        "skill:deploy-and-monitor",
+        "tool_usage"
+      ],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "pick the top 10 coins by volume",
+      "accepted": ["universe_selection", "rank_select_patterns"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "what coins can I trade",
+      "accepted": ["markets", "universe_selection"],
+      "report_verdict": "in first 5"
+    },
+    {
+      "query": "funding rate data",
+      "accepted": ["data_loading"],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "is my strategy overfit",
+      "accepted": [
+        "best_practices",
+        "research_recipes",
+        "skill:overfit-check",
+        "research"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "why does my backtest start later than I asked",
+      "accepted": ["platform-operations", "data_loading"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "leverage",
+      "accepted": ["risk_management", "best_practices", "position_sizing"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "can I short",
+      "accepted": [
+        "trading_domain",
+        "strategy_patterns",
+        "entry_exit_patterns",
+        "position_sizing"
+      ],
+      "report_verdict": "in first 5"
+    },
+    {
+      "query": "1 minute bars",
+      "accepted": [
+        "capability_boundaries",
+        "data_loading",
+        "platform-operations"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "screener",
+      "accepted": ["screener", "screen_recipes"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "rebalance weekly",
+      "accepted": [
+        "position_sizing",
+        "rank_select_patterns",
+        "platform-operations"
+      ],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "how many backtests do I get",
+      "accepted": ["platform-operations", "tool_usage"],
+      "report_verdict": "in first 5"
+    },
+    {
+      "query": "share a strategy",
+      "accepted": ["shares"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "entry and exit rules",
+      "accepted": ["entry_exit_patterns"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "regime filter",
+      "accepted": ["regime_conditioning", "best_practices"],
+      "report_verdict": "in first 5"
+    },
+    {
+      "query": "combine two signals",
+      "accepted": ["combining_signals", "composition_patterns", "composition"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "UNIVERSE_NOTHING_TRADEABLE",
+      "accepted": ["rule:UNIVERSE_NOTHING_TRADEABLE", "rules"],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "gold and stocks",
+      "accepted": ["markets"],
+      "report_verdict": "empty"
+    },
+    {
+      "query": "minimum order size",
+      "accepted": [
+        "platform-operations",
+        "capability_boundaries",
+        "risk_management"
+      ],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "compare two backtests",
+      "accepted": ["tool_usage", "research_recipes", "research"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "mean reversion",
+      "accepted": ["strategy_patterns", "trading_domain"],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "momentum strategy example",
+      "accepted": [
+        "strategy_patterns",
+        "strategy_paths",
+        "rank_select_patterns"
+      ],
+      "report_verdict": "in first 5"
+    },
+    {
+      "query": "getting started",
+      "accepted": [
+        "strategy_paths",
+        "operating_core",
+        "tool_usage",
+        "skill:strategy-creation"
+      ],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "postion sizing",
+      "accepted": ["position_sizing"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "order blocks",
+      "accepted": ["session_and_structure_patterns", "capability_boundaries"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "walk forward",
+      "accepted": [
+        "best_practices",
+        "research_recipes",
+        "research_steps",
+        "research"
+      ],
+      "report_verdict": "in first 5"
+    },
+    {
+      "query": "volatility targeting",
+      "accepted": ["position_sizing", "best_practices", "risk_management"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "take profit and trailing stop",
+      "accepted": ["entry_exit_patterns"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "how do I save a note",
+      "accepted": ["tool_usage", "preferences"],
+      "report_verdict": "miss"
+    },
+    {
+      "query": "sizing",
+      "accepted": ["position_sizing"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "position_sizing",
+      "accepted": ["position_sizing"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "position sizing",
+      "accepted": ["position_sizing"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "dsl",
+      "accepted": ["dsl_syntax"],
+      "report_verdict": "rank 1"
+    },
+    {
+      "query": "syntax",
+      "accepted": ["dsl_syntax"],
+      "report_verdict": "rank 1"
+    }
+  ]
+}

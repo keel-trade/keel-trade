@@ -31,9 +31,12 @@ def isolated_env(tmp_path):
     """
     config_file = tmp_path / "config.yaml"
     config_dir = tmp_path
-    with patch("keel.config.CONFIG_FILE", config_file), \
-         patch("keel.config.CONFIG_DIR", config_dir), \
-         patch.dict(os.environ, {"KEEL_AGENT_MODE": "false"}, clear=True):
+    with (
+        patch("keel.config.CONFIG_FILE", config_file),
+        patch("keel.config.CONFIG_DIR", config_dir),
+        patch("keel.browser_login.browser_can_open", return_value=True),
+        patch.dict(os.environ, {"KEEL_AGENT_MODE": "false"}, clear=True),
+    ):
         yield config_file
 
 
@@ -64,11 +67,17 @@ def test_login_with_key_flag(runner, isolated_env):
 
 def test_login_with_key_and_api_url(runner, isolated_env):
     with patch("keel.auth.store_api_key", return_value=_ME_FIXTURE) as mock:
-        result = runner.invoke(cli, [
-            "auth", "login",
-            "--key", "sk_abc",
-            "--api-url", "https://staging-api.example.com",
-        ])
+        result = runner.invoke(
+            cli,
+            [
+                "auth",
+                "login",
+                "--key",
+                "sk_abc",
+                "--api-url",
+                "https://staging-api.example.com",
+            ],
+        )
     assert result.exit_code == 0
     mock.assert_called_once_with("sk_abc", api_url="https://staging-api.example.com")
 
@@ -119,10 +128,15 @@ def test_login_scope_live_propagates(runner, isolated_env):
 
 def test_login_browser_flow_with_api_url(runner, isolated_env):
     with patch("keel.auth.browser_login", return_value=_ME_FIXTURE) as mock:
-        result = runner.invoke(cli, [
-            "auth", "login",
-            "--api-url", "https://staging-api.example.com",
-        ])
+        result = runner.invoke(
+            cli,
+            [
+                "auth",
+                "login",
+                "--api-url",
+                "https://staging-api.example.com",
+            ],
+        )
     assert result.exit_code == 0
     assert mock.call_args.kwargs["api_url"] == "https://staging-api.example.com"
 
@@ -150,9 +164,11 @@ def test_login_invalid_scope_rejected_at_click_level(runner, isolated_env):
 
 def test_login_agent_mode_reads_stdin(runner, isolated_env):
     """In agent mode, no --key, stdin has a key → PAT path used."""
-    with patch.dict(os.environ, {"KEEL_AGENT_MODE": "true"}, clear=False), \
-         patch("keel.auth.store_api_key", return_value=_ME_FIXTURE) as mock, \
-         patch("keel.auth.browser_login") as browser_mock:
+    with (
+        patch.dict(os.environ, {"KEEL_AGENT_MODE": "true"}, clear=False),
+        patch("keel.auth.store_api_key", return_value=_ME_FIXTURE) as mock,
+        patch("keel.auth.browser_login") as browser_mock,
+    ):
         result = runner.invoke(cli, ["auth", "login"], input="sk_from_stdin\n")
     assert result.exit_code == 0
     mock.assert_called_once_with("sk_from_stdin", api_url=None)
@@ -162,16 +178,20 @@ def test_login_agent_mode_reads_stdin(runner, isolated_env):
 
 def test_login_agent_mode_empty_stdin_exits_usage_error(runner, isolated_env):
     """Agent mode + no --key + empty stdin → usage_error, no browser."""
-    with patch.dict(os.environ, {"KEEL_AGENT_MODE": "true"}, clear=False), \
-         patch("keel.auth.browser_login") as browser_mock:
+    with (
+        patch.dict(os.environ, {"KEEL_AGENT_MODE": "true"}, clear=False),
+        patch("keel.auth.browser_login") as browser_mock,
+    ):
         result = runner.invoke(cli, ["auth", "login"], input="")
     assert result.exit_code == 2  # usage_error
     browser_mock.assert_not_called()
 
 
 def test_login_agent_mode_with_explicit_key_bypasses_stdin(runner, isolated_env):
-    with patch.dict(os.environ, {"KEEL_AGENT_MODE": "true"}, clear=False), \
-         patch("keel.auth.store_api_key", return_value=_ME_FIXTURE) as mock:
+    with (
+        patch.dict(os.environ, {"KEEL_AGENT_MODE": "true"}, clear=False),
+        patch("keel.auth.store_api_key", return_value=_ME_FIXTURE) as mock,
+    ):
         result = runner.invoke(cli, ["auth", "login", "--key", "sk_explicit"])
     assert result.exit_code == 0
     mock.assert_called_once_with("sk_explicit", api_url=None)
@@ -186,12 +206,14 @@ def test_logout_clears_oauth_state(runner, isolated_env):
     from keel.config import KeelConfig, load_config, save_config
 
     # Pre-seed an OAuth session in the isolated config.
-    save_config(KeelConfig(
-        api_key="jwt.X",
-        refresh_token="krt_X",
-        token_expires_at=datetime(2026, 6, 1, tzinfo=timezone.utc),
-        client_name="Keel CLI/0.4.0",
-    ))
+    save_config(
+        KeelConfig(
+            api_key="jwt.X",
+            refresh_token="krt_X",
+            token_expires_at=datetime(2026, 6, 1, tzinfo=timezone.utc),
+            client_name="Keel CLI/0.4.0",
+        )
+    )
     result = runner.invoke(cli, ["auth", "logout"])
     assert result.exit_code == 0
     config = load_config()

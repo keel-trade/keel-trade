@@ -17,7 +17,8 @@ mechanisms on the listed profile, duplicate routing, and the imperative /
 directive register.
 
 Sizes: 2,048 BYTES per description is the host cut (HARD); the listed
-TOTAL ≤ 13,000 characters is the project ceiling the founder ratified on
+TOTAL ≤ 13,000 characters (19,000 since 2026-12-21, ASQ-10: test_listed_screens.LISTED_BASE_CEILING) is the project
+ceiling the founder ratified on
 2026-09-23 (GOAL "Done when") and is asserted with that citation; the
 1,200-character per-description aim stays reported only (decision #38).
 
@@ -38,6 +39,7 @@ from keel.tools.outcomes import OUTCOMES, _bootstrap
 from keel.tools.outcomes._toolsets import LISTED_PROFILE_TOOLS
 
 from pipeline_engine.reference.system import assemble
+from tests.test_listed_screens import LISTED_BASE_CEILING
 
 
 _bootstrap()
@@ -72,35 +74,76 @@ def _full_descriptions() -> dict[str, str]:
     return {f"{name} (full)": OUTCOMES[name].description for name in LISTED_PROFILE_TOOLS}
 
 
+def shape_violations(listed_descriptions: dict[str, str]) -> tuple[list[str], int]:
+    """The shape rule over the HOSTED descriptions: what this module asserts."""
+    return assemble.description_shape_violations(listed_descriptions, listed=True)
+
+
 def test_no_description_matches_a_forbidden_class(listed_descriptions, capsys):
     """# SEED (run 2026-09-23, lane L6a): append "The result renders as a
     one-line receipt." to `keel_backtest_watch`'s description in
     `keel/tools/outcomes/backtest_watch.py` — this reds naming
-    keel_backtest_watch on BOTH profiles. Revert by reversing that edit."""
-    listed, listed_sentences = assemble.description_shape_violations(
-        listed_descriptions, listed=True
-    )
-    full, full_sentences = assemble.description_shape_violations(_full_descriptions(), listed=False)
-    violations = listed + full
-    assert not violations, "descriptions outside the shape rule:\n" + "\n".join(violations)
-    # Non-vacuity, on quantities the seed cannot move: every listed tool on
-    # both profiles was read, and the scan split them into real sentences.
+    keel_backtest_watch (on the listed profile, where the shared text is the
+    hosted one). Revert by reversing that edit.
+
+    The rule reads the HOSTED descriptions only. Until 2026-12-21 it also read
+    every listed tool's shared `description` as the full profiles publish it
+    (the CLI's --help, a local server); agent-surface-quality spec 01 §4 R
+    item 3 lifted the hosted-copy bans from CLI text, so that arm left
+    (``test_cli_and_local_text_carry_no_hosted_copy_ban`` below is its
+    replacement). A tool with no listed override publishes its shared text on
+    the hosted list too, so that text is still read here."""
+    listed, listed_sentences = shape_violations(listed_descriptions)
+    assert not listed, "descriptions outside the shape rule:\n" + "\n".join(listed)
+    # Non-vacuity, on quantities the seed cannot move: every listed tool was
+    # read, and the scan split them into real sentences.
     assert set(listed_descriptions) == set(LISTED_PROFILE_TOOLS)
-    assert len(listed_descriptions) + len(_full_descriptions()) >= 40
-    assert listed_sentences >= 100 and full_sentences >= 100
+    assert len(listed_descriptions) >= 29
+    assert listed_sentences >= 100
+
+
+def test_cli_and_local_text_carry_no_hosted_copy_ban(listed_descriptions, monkeypatch):
+    """agent-surface-quality spec 01 §4 R item 3 (2026-12-21): the CLI's --help and a local server's descriptions are
+    read by an agent the person installed, not by a directory, so the hosted shape rule does not read them.
+
+    Proof: a tool whose hosted copy is its own (`listed_description`) gets a CLI-only description in the imperative
+    register, which the retired full arm would have refused; the rule this module asserts still passes, and the same
+    sentence on the hosted list still reds (the kept rule)."""
+    import dataclasses
+
+    routed = "Do NOT use to fork — call `keel_strategy_fork`."
+    overridden = sorted(
+        n
+        for n in LISTED_PROFILE_TOOLS
+        if OUTCOMES[n].listed_description is not None and OUTCOMES[n].level1 is None
+    )
+    assert overridden, "non-vacuity: some listed tools publish a hosted text of their own"
+    name = overridden[0]
+    tool = OUTCOMES[name]
+    monkeypatch.setitem(
+        OUTCOMES, name, dataclasses.replace(tool, description=tool.description + " " + routed)
+    )
+    # The retired arm's verdict on the CLI text (red), and the verdict this module asserts (green).
+    assert assemble.description_shape_violations(
+        {f"{name} (full)": OUTCOMES[name].description}, listed=False
+    )[0]
+    assert shape_violations(listed_descriptions)[0] == []
+    # The kept rule: the same sentence on the hosted list reds.
+    seeded = {**listed_descriptions, name: listed_descriptions[name] + " " + routed}
+    assert shape_violations(seeded)[0]
 
 
 def test_the_listed_total_fits_the_project_ceiling(listed_descriptions, capsys):
     """# SEED: pad `keel_help`'s description with 600 characters — the
-    listed total passes 13,000 and this reds. Revert by reversing it."""
+    listed total passes LISTED_BASE_CEILING and this reds. Revert by reversing it."""
     report = assemble.description_size_report(listed_descriptions)
     total = report["total_chars"]
     for name, size in sorted(report["sizes"].items()):
         print(f"AIM  listed[{name}]: {size['chars']} chars")
     print(f"AIM  listed total: {total} chars across {report['count']} tools")
-    assert total <= assemble.LISTED_TOTAL_CEILING_CHARS, (
+    assert total <= LISTED_BASE_CEILING, (
         f"the listed descriptions total {total} chars (> "
-        f"{assemble.LISTED_TOTAL_CEILING_CHARS}, the ceiling ratified 2026-09-23)"
+        f"{LISTED_BASE_CEILING}, the ceiling ratified 2026-09-23 and raised 2026-12-21, ASQ-10)"
     )
     # Q-10195 (05fd57f90c): the one failure list is the host's cut, `over_host_cut`.
     assert not report["over_host_cut"], report["over_host_cut"]

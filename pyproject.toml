@@ -56,7 +56,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.21", "respx>=0.20", "fastmcp-slim[client]>=4.2.9,<5"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.21", "respx>=0.20", "fastmcp-slim[client]>=4.2.9,<5", "eth-account>=0.13"]
+# A local key that signs in as a wallet, pays per run and approves a venue connection (keel.signer). Optional: the
+# default install signs nothing.
+wallet = ["eth-account>=0.13"]
 
 [project.urls]
 Homepage = "https://usekeel.io"

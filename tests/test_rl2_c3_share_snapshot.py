@@ -35,9 +35,13 @@ def test_the_listed_description_is_reworded_at_the_same_length():
     reviewed, new = _listed_description(None), _listed_description(NEW)
     assert "`expires_at` ends it later" in reviewed  # non-vacuous: today's wording is served
     assert "fixed and not editable" in new and "fixed and not editable" not in reviewed
-    assert len(new) == len(reviewed)
+    # Agent-surface-quality (lane K1 under lane R's ruled budget): the new text also says when the tool applies, so
+    # it is held to the per-description ceiling, not the reviewed length.
+    from tests.test_listed_screens import DESCRIPTION_MAX_CHARS
+
+    assert len(reviewed) < len(new) <= DESCRIPTION_MAX_CHARS
     names = re.compile(r"`([^`]+)`")
-    assert set(names.findall(reviewed)) == set(names.findall(new))
+    assert set(names.findall(reviewed)) <= set(names.findall(new))
 
 
 def test_the_local_copy_with_level1_on_and_off():
@@ -48,4 +52,8 @@ def test_the_local_copy_with_level1_on_and_off():
         on = _cli_description(tool)
     off = _cli_description(tool)
     assert "fixed and not editable" in on and "fixed and not editable" not in off
-    assert len(on) == len(off)
+    # The local copy reads the hosted text since lane K1 (ASQ-18), longer than today's off text by its "Use this
+    # when" sentence; both stay inside the per-description ceiling.
+    from tests.test_listed_screens import DESCRIPTION_MAX_CHARS
+
+    assert len(off) < len(on) <= DESCRIPTION_MAX_CHARS

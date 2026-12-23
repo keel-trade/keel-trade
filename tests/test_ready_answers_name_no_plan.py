@@ -45,7 +45,8 @@ HOSTS = (None, "ChatGPT", "Claude")
 
 #: Any plan Keel has sold or sells, by served name: the property under test, so it is typed here on purpose.
 PLAN_NAME_RE = re.compile(r"\b(?:Free|Starter|Trader|Quant|Pro)\b")
-PLANS_URL = "usekeel.io/pricing"
+#: The plans link's page (QD-120: the app's billing tab).
+PLANS_URL = "settings?tab=billing"
 
 
 def _wire(result) -> str:
@@ -60,9 +61,7 @@ def _names(text: str) -> list[str]:
 
 #: keel-api's agent plan answer for a Free org at 2 of 2 studies left, as it serves it with Q-9811's fix: the count
 #: names no plan (``words.agent_study_status(0, 2, "2027-01-14")``, keel-api's own test pins the plan answer to it).
-READY_ALLOWANCE = (
-    "2 of 2 studies left; resets Jan 14. Planning, reading, saving and runs that reuse every result do not count."
-)
+READY_ALLOWANCE = "2 of 2 studies left; resets Jan 14. Planning, reading, saving and runs that reuse every result do not count."
 
 
 def _ready_plan_body() -> dict:
@@ -158,14 +157,20 @@ def test_at_or_near_a_limit_every_host_reads_the_names_and_only_claude_the_link(
 ) -> None:
     envelope_json, result = scenarios.render(name, client)
     wired = scenarios.wire(result)
-    texts = wired.get("string") or " ".join(t for t in wired.get("content") or [] if isinstance(t, str))
+    texts = wired.get("string") or " ".join(
+        t for t in wired.get("content") or [] if isinstance(t, str)
+    )
+    # ASQ-9 / O-2 (2026-12-21): every host but ChatGPT (and Codex) reads the names and the link; ChatGPT reads neither.
+    shown = client != "ChatGPT"
     for plan in LIMIT_NAMES[name]:
-        assert plan in _names(texts), (name, client, texts)
+        assert (plan in _names(texts)) is shown, (name, client, texts)
     if name == "near_warn":
         # 16 of 20: the 80% notice, so the block carries the plans its notice names, in the data too
-        assert json.loads(envelope_json)["quota"][0]["more_plans"] == ["Trader", "Pro"]
+        assert json.loads(envelope_json)["quota"][0].get("more_plans", []) == (
+            ["Trader", "Pro"] if shown else []
+        )
     trigger = plans_link.handed_over(result)
-    if client == "Claude":
+    if shown:
         assert trigger in ("wall", "near"), (name, trigger)
     else:
         assert trigger is None and PLANS_URL not in _wire(result), (name, client)

@@ -273,7 +273,7 @@ _CHILD = textwrap.dedent(
 def _run_child(home, url: str, *, key: str | None) -> list[str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("KEEL_")}
     env.pop("PYTHONPATH", None)
-    env.update({"HOME": str(home), "KEEL_ANON_AUTO": "0", "KEEL_API_URL": url})
+    env.update({"HOME": str(home), "KEEL_API_URL": url})
     if key:
         env["KEEL_API_KEY"] = key
     done = subprocess.run(

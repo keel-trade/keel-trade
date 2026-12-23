@@ -95,6 +95,9 @@ LIST_INPUTS = frozenset(
 PICK_INPUTS = frozenset({"as_of", "pick"})
 
 
+#: Every class the list reads (``asset_classes``), for a ready call that lists every market.
+LIST_CLASSES = ("crypto", "stocks", "indices", "commodities", "fx", "preipo")
+
 #: A pick a rule takes, the example every pick refusal carries.
 _PICK_EXAMPLE = {"mode": "top_volume", "top_n": 20}
 
@@ -288,17 +291,135 @@ def read_pick(client: Any, args: dict[str, Any], *, tool: str) -> dict[str, Any]
     as_of = instant_of(args.get("as_of"), tool=tool)
     if as_of is not None:
         body["as_of"] = as_of
+    answer: dict[str, Any] | None = None
+    try:
+        answer = _resolve(client, body)
+    except KeelError as err:
+        # F4 (staging): a pick of names only ("gold", "bitcoin") is refused whole, UNIVERSE_NOTHING_TRADEABLE, with
+        # each name's did-you-mean in the refusal; when every name has one, the names are read as those markets
+        applied = _refusal_applicable(body, err)
+        if not applied:
+            raise _with_ready_call(err, body, args, tool=tool) from None
+    else:
+        applied = _applicable(body, answer)
+    if applied or answer is None:
+        # Q6 (report N §2.4: "gold", "bitcoin", "nvda" dropped with the right market in the warning): each named
+        # symbol with one did-you-mean is asked again as that market, once, and the answer says so. A name whose
+        # market is already named is read as it too, so the answer never says it dropped that name (F4).
+        answer = _resolve(client, {**body, "symbols": _applied_symbols(body["symbols"], applied)})
+    out: dict[str, Any] = {"form": "pick", "pick": pick, "coins": answer["resolved"]}
+    if applied:
+        out["applied"] = applied
+        # A fact about what was read, never an order to read it (agent-surface-quality spec 01 §3, lane K1).
+        (asked, used), *rest = applied.items()
+        out["applied_note"] = (
+            f"{asked!r} was read as {used}" + "".join(f", {a!r} as {u}" for a, u in rest) + "."
+        )
+    out.update({k: answer[k] for k in PICK_ANSWER_KEYS if answer.get(k) is not None})
+    if as_of is None:
+        out["as_of_applied"] = "now"
+    return out
+
+
+def _resolve(client: Any, body: dict[str, Any]) -> dict[str, Any]:
     answer = client.post("/v1/universe/resolve", json=body)
     if not isinstance(answer, dict) or not isinstance(answer.get("resolved"), list):
         raise KeelError(
             "The pick answer has an unsupported shape; nothing was read from it.",
             error_code="invalid_response",
         )
-    out: dict[str, Any] = {"form": "pick", "pick": pick, "coins": answer["resolved"]}
-    out.update({k: answer[k] for k in PICK_ANSWER_KEYS if answer.get(k) is not None})
-    if as_of is None:
-        out["as_of_applied"] = "now"
+    return answer
+
+
+def _applicable(body: dict[str, Any], answer: dict[str, Any]) -> dict[str, str]:
+    """``{named: market}`` for each symbol a pick named that the service dropped and gave one did-you-mean for
+    (``suggestions``: ``bitcoin`` is ``BTC``, ``gold`` is ``xyz:GOLD``). A name whose market is already named is
+    read as it too (F4): the pick asks for that market once, and the answer never says "dropped bitcoin, did you
+    mean BTC?" beside a BTC it holds."""
+    named = body.get("symbols")
+    hints = answer.get("suggestions")
+    if not isinstance(named, list) or not isinstance(hints, dict):
+        return {}
+    return {
+        sym: hints[sym]
+        for sym in named
+        if isinstance(sym, str) and isinstance(hints.get(sym), str) and hints[sym] != sym
+    }
+
+
+def _applied_symbols(named: list[Any], applied: dict[str, str]) -> list[Any]:
+    """The pick's symbols with each applied name read as its market, in order, each market once."""
+    return list(
+        dict.fromkeys(applied.get(sym, sym) if isinstance(sym, str) else sym for sym in named)
+    )
+
+
+#: The refusal a pick with nothing Keel trades answers (``universe_resolver.UniverseNothingTradeable``).
+NOTHING_TRADEABLE = "UNIVERSE_NOTHING_TRADEABLE"
+
+
+def _refusal_suggestions(body: dict[str, Any], err: KeelError) -> dict[str, str | None] | None:
+    """``{named: its one did-you-mean or None}`` for each symbol a NOTHING_TRADEABLE refusal of a named pick reads as
+    unknown (its ``symbols`` block: status and suggestion per symbol); None for any other refusal, or when a named
+    symbol is not unknown (a delisted or unserved market has no name to read it as)."""
+    named = body.get("symbols")
+    detail = getattr(err, "detail", None)
+    if err.error_code != NOTHING_TRADEABLE or not isinstance(named, list) or not named:
+        return None
+    listing = detail.get("symbols") if isinstance(detail, dict) else None
+    if not isinstance(listing, dict):
+        return None
+    out: dict[str, str | None] = {}
+    for sym in named:
+        row = listing.get(sym) if isinstance(sym, str) else None
+        if not isinstance(row, dict) or row.get("status") != "unknown":
+            return None
+        hint = row.get("suggestion")
+        out[sym] = hint if isinstance(hint, str) and hint and hint != sym else None
     return out
+
+
+def _refusal_applicable(body: dict[str, Any], err: KeelError) -> dict[str, str]:
+    """``{named: market}`` when EVERY symbol a refused named pick asked for is unknown and has one did-you-mean;
+    else ``{}`` (the refusal stands)."""
+    hints = _refusal_suggestions(body, err)
+    if not hints or any(h is None for h in hints.values()):
+        return {}
+    return {sym: hint for sym, hint in hints.items() if hint is not None}
+
+
+def _with_ready_call(
+    err: KeelError, body: dict[str, Any], args: dict[str, Any], *, tool: str
+) -> KeelError:
+    """``err`` (a NOTHING_TRADEABLE refusal of names, some without a did-you-mean) with the call that would work as
+    its ``next_call``: the same pick with each suggested market in place of its name and the names with none left
+    out; with no suggestion at all, the list of markets in every class, to pick the market from. Any other
+    refusal is returned as it is."""
+    hints = _refusal_suggestions(body, err)
+    if hints is None:
+        return err
+    lead = {"question": "markets"} if tool == "keel_find" else {}
+    as_of = {"as_of": args["as_of"]} if args.get("as_of") is not None else {}
+    named = [hint for hint in hints.values() if hint is not None]
+    unread = [sym for sym, hint in hints.items() if hint is None]
+    if named:
+        pick = {**args["pick"], "symbols": list(dict.fromkeys(named))}
+        said = ", ".join(f"{sym!r} as {hint}" for sym, hint in hints.items() if hint is not None)
+        err.next_call = {
+            "tool": tool,
+            "args": {**lead, "pick": pick, **as_of},
+            "reason": (
+                f"The same pick reading {said}; {', '.join(repr(s) for s in unread)} "
+                f"{'has' if len(unread) == 1 else 'have'} no market by that name."
+            ),
+        }
+    else:
+        err.next_call = {
+            "tool": tool,
+            "args": {**lead, "asset_classes": list(LIST_CLASSES), **as_of},
+            "reason": "No market is named like these; the list of markets in every class, to pick from.",
+        }
+    return err
 
 
 def read_markets(

@@ -105,8 +105,8 @@ def real_local_research_read(monkeypatch):
 # the canonical offender: `except Exception: return None`), so a test
 # that touches the network looks green while actually POSTing to prod.
 #
-# It did exactly that. `KeelClient._require_auth` mints an anonymous org
-# via `POST /v1/auth/anonymous` when no credentials exist — and the
+# It did exactly that. `KeelClient._require_auth` then minted an anonymous
+# org via `POST /v1/auth/anonymous` when no credentials exist — and the
 # autouse config isolation below guarantees no credentials exist. Between
 # 2026-07-26 and 2026-08-01 this suite created 16 real `plan='anon'` orgs
 # in the production `platform.orgs` table, in bursts that line up 1:1
@@ -188,8 +188,7 @@ class _NetGuard:
             f"│ request: {detail}\n"
             "│\n"
             "│ This suite must NEVER touch a real API. The SDK's default\n"
-            "│ api_url is PRODUCTION, and an unauthenticated call mints a\n"
-            "│ real anonymous org in prod's platform.orgs.\n"
+            "│ api_url is PRODUCTION.\n"
             "│\n"
             "│ Fix the test, not the guard: mock the call with respx\n"
             "│   with respx.mock(base_url=...) as m:\n"
@@ -363,43 +362,11 @@ def _isolate_user_config(tmp_path, monkeypatch):
     # Default every test to local execution mode — hosted-mode behavior
     # (keel.hosting) is opted into explicitly by the hosted-mode tests.
     monkeypatch.delenv("KEEL_EXECUTION_MODE", raising=False)
-    # Take the product's own CI opt-out for anonymous instant start
-    # (`keel/anon.py::anon_auto_enabled` — "CI environments that want a
-    # hard auth failure"). Combined with the deleted credentials above,
-    # a CLI-surface call that needs auth now refuses LOCALLY in
-    # `_require_auth` instead of POSTing `/v1/auth/anonymous` and
-    # minting a real prod org. This is defence in depth behind
-    # `_block_outbound_network`, at the product's own seam.
-    # `tests/test_anon.py` clears this var in its own autouse fixture, so
-    # the instant-start contract itself stays fully covered.
-    monkeypatch.setenv("KEEL_ANON_AUTO", "0")
     with (
         patch("keel.config.CONFIG_FILE", fake_config),
         patch("keel.config.CONFIG_DIR", fake_dir),
     ):
         yield fake_config
-
-
-@pytest.fixture(autouse=True)
-def _arm_direct_deploy(monkeypatch):
-    """Arm the in-terminal direct-deploy escape hatch for the test suite.
-
-    Going live is a web-app handoff on every surface (D7). The legacy
-    in-terminal `keel_live_deploy(direct=true)` path is an
-    advanced/headless escape hatch gated behind the
-    ``KEEL_ALLOW_DIRECT_DEPLOY`` env opt-in (D28, sdk-v0.7.0) so a caller
-    that merely guesses the param can never place real orders. Several
-    test files exercise that direct path (preview/deploy plumbing, handoff
-    walls, render cards), so the suite plays the role of the opted-in
-    operator and arms it here.
-
-    This never masks the DEFAULT behavior: the no-``direct`` web-handoff
-    tests don't pass ``direct`` and so never reach the gate. The gate
-    itself is locked by explicit tests in ``test_outcomes_live.py`` that
-    unset the var (disabled → ``direct_deploy_disabled``) and set it
-    (enabled → reaches the direct path).
-    """
-    monkeypatch.setenv("KEEL_ALLOW_DIRECT_DEPLOY", "1")
 
 
 @pytest.fixture(autouse=True)

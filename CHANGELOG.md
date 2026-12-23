@@ -6,6 +6,18 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- A wallet pays only on the chain the Keel server it calls settles on: Base for `api.usekeel.io`, Base Sepolia for a
+  staging or local server. A wallet set to another chain (by `KEEL_WALLET_CHAIN_ID` or a host wallet) is refused and
+  signs nothing, so a test server is never paid real money. `KEEL_WALLET_CHAIN_ID` still states the chain for any
+  other server.
+- `keel paper renew <deployment_id>` buys the next month of a paper run that a wallet pays for and says the new
+  paid-through date; `--dry-run` shows the price and the dates first.
+- A command with no sign-in is refused with the ways to sign in: `keel auth login` (browser), `keel auth login --pair`
+  (a code approved on another device), an API key, or `keel auth wallet` for a wallet that pays for each run. `keel
+doctor` names the shortest one that works on this machine. Before, the first command opened an anonymous workspace;
+  none is opened now, and `KEEL_ANON_AUTO` does nothing. A workspace an older version opened still works until it
+  expires, and signing in still moves its work to your account.
+
 ## [0.13.1] — 2026-12-20
 
 - keel-trade works with `mcp` 2.4: a client on the 2025-11-25 protocol sees the

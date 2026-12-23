@@ -17,9 +17,10 @@ from __future__ import annotations
 from typing import Any
 
 from keel.errors import KeelError
+from keel.hosting import record_measured, record_outcome
 
 from . import register
-from ._base import OutcomeResult, OutcomeTool, ToolContext
+from ._base import OutcomeResult, OutcomeTool, ToolContext, with_edits
 from ._surface_hints import tool_ref
 from .open_in_app import app_url_for
 from .strategy_get import study_ref
@@ -124,15 +125,63 @@ def _paper_books_by_strategy(client: Any) -> dict[str, list[dict[str, Any]]]:
     return by
 
 
-def empty_search_next(query: str | None) -> dict[str, Any]:
-    """Q-10943: what an empty first page says and the call it names (level 1 on; nothing off, today's answer).
+#: What a search reads, as the empty answer names it (keel-api ``services/strategy_search.py``, Q1).
+SEARCHED_FIELDS = "name, description, library entry, components, timeframe or coin rule"
 
-    An empty ``results`` list read as "no such strategy" or as nothing at all (L4-C4: a new account's first search
-    answered ``results: []`` and no next step). A search with ``query`` matches names only, so the next call is the
-    same search without it; a search without one found an account that holds no strategy yet, so the next call is the
-    library, whose entries fork into the account ready to backtest."""
+
+def _find_reason(args: dict[str, Any]) -> str:
+    """Why the ``keel_find`` call an empty search names answers it, in words of its own arguments."""
+    where = args.get("where") if isinstance(args.get("where"), dict) else {}
+    if where.get("components"):
+        return f"The strategies whose components include {where['components']}, with their stage and runs."
+    if where.get("clock"):
+        return f"The strategies on the {where['clock']} clock, with their stage and runs."
+    if where.get("stage"):
+        return f"The strategies at stage {where['stage']}, with their runs."
+    return "The account in one read: running strategies first, then the rest grouped by stage."
+
+
+def empty_search_next(query: str | None, searched: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Q-10943, Q3: what an empty first page says and the call it names (level 1 on; nothing off, today's answer).
+
+    An empty ``results`` list read as "no such strategy" or as nothing at all (L4-C4). Without ``query`` the account
+    holds no strategy yet, so the next call is the library. With one, keel-api's search (Q1) answers ``searched``:
+    how many strategies the account holds, the three nearest names and the ``keel_find`` call that reads the account
+    by the field a word names; the answer states those and names that call (``nearest`` carries the ids). A keel-api
+    that answers no ``searched`` matched names only, and the answer says so, as before."""
     from ._handoff import answer_next_call
 
+    if query and isinstance(searched, dict) and isinstance(searched.get("total"), int):
+        total = searched["total"]
+        nearest = [
+            n for n in searched.get("nearest") or () if isinstance(n, dict) and n.get("name")
+        ]
+        noun = "strategy" if total == 1 else "strategies"
+        hint = f"No strategy on this account matches {query!r} by {SEARCHED_FIELDS}. It holds {total} {noun}"
+        hint += (
+            "; the nearest names: " + ", ".join(str(n["name"]) for n in nearest) + "."
+            if nearest
+            else "."
+        )
+        find = searched.get("find") if isinstance(searched.get("find"), dict) else None
+        nxt = None
+        if find and find.get("question"):
+            from ._toolsets import level1_on
+
+            if level1_on("find") and (find["question"] != "overview" or level1_on("overview")):
+                nxt = answer_next_call("keel_find", find, _find_reason(find))
+        if nxt is None:
+            nxt = answer_next_call(
+                "keel_strategy_search", {}, "Lists every strategy on this account."
+            )
+        if nxt is None:
+            return {}
+        out: dict[str, Any] = {"hint": hint, "next_call": nxt}
+        if nearest:
+            out["nearest"] = [
+                {"strategy_id": n.get("strategy_id"), "name": n.get("name")} for n in nearest
+            ]
+        return out
     if query:
         hint = (
             f"No strategy name on this account contains {query!r}: the search matches names only, and without "
@@ -150,6 +199,70 @@ def empty_search_next(query: str | None) -> dict[str, Any]:
     if nxt is None:
         return {}
     return {"hint": hint, "next_call": nxt}
+
+
+def searched_note(query: str | None, searched: dict[str, Any] | None) -> str | None:
+    """Q1: one line when a search with rows read the words otherwise than as given: a word corrected at one edit
+    (``mcad`` read as ``macd``), or no strategy matching every word so the rows match some (``widened``)."""
+    if not query or not isinstance(searched, dict) or not searched.get("widened"):
+        return None
+    corrected = searched.get("corrected") if isinstance(searched.get("corrected"), dict) else {}
+    if corrected:
+        # A fact about what the rows match, never an order to read the word (agent-surface-quality spec 01 §3, K1).
+        used = ", ".join(repr(u) for u in corrected.values())
+        return (
+            f"No strategy on this account holds {', '.join(repr(a) for a in corrected)}; these match {used}, "
+            "one letter away."
+        )
+    return f"No strategy on this account matches every word of {query!r}; these match some of them."
+
+
+def outcome_fields(
+    query: str | None, extra: dict[str, Any], searched: dict[str, Any] | None
+) -> dict[str, Any]:
+    """The audit outcome fields of one search (report F's closed sets, for lane M): ``zero_result``, ``result_count``
+    (a bucket: 0, 1, 2-5, 6-20, 21+), ``query_class`` (none, name, words, id, filter) and ``widened``. Read from the
+    result's ``extra`` and keel-api's ``searched`` block; pure."""
+    count = len(extra.get("results") or ())
+    bucket = (
+        "0"
+        if count == 0
+        else "1"
+        if count == 1
+        else "2-5"
+        if count <= 5
+        else "6-20"
+        if count <= 20
+        else "21+"
+    )
+    searched = searched if isinstance(searched, dict) else {}
+    query_class = searched.get("query_class") or ("name" if query else "none")
+    return {
+        "zero_result": count == 0,
+        "result_count": bucket,
+        "query_class": query_class,
+        "widened": bool(searched.get("widened")),
+    }
+
+
+#: keel-api's search classes as the audit fact names them (``keel.hosting.OUTCOME_QUERY_CLASSES``): its ``filter`` is
+#: a state word read as a filter (running, on paper, never run, yesterday), the fact's ``state``.
+QUERY_CLASS_FACTS = {"filter": "state"}
+
+
+def record_search_outcome(
+    query: str | None, extra: dict[str, Any], searched: dict[str, Any] | None
+) -> None:
+    """Agent-surface-quality M3 (wired by lane K1): the audit row's closed-set facts of one search, from
+    :func:`outcome_fields`: how many rows it answered (stored as a band), how the query was read and whether it was
+    widened. Never the query's text. A no-op outside a hosted request; the answer is not read or changed."""
+    fields = outcome_fields(query, extra, searched)
+    query_class = fields["query_class"]
+    record_outcome(
+        result_count=len(extra.get("results") or ()),
+        query_class=QUERY_CLASS_FACTS.get(query_class, query_class),
+        widened=fields["widened"],
+    )
 
 
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
@@ -179,6 +292,9 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     from ._pagination import extract_paginated
 
     items_raw, next_cursor = extract_paginated(payload)
+    # Q1 to Q3: what keel-api's search did (query class, widened, and when nothing matched the count, the nearest names
+    # and the keel_find call); absent from a plain list and from a keel-api that matches names only.
+    searched = payload.get("search") if isinstance(payload, dict) else None
 
     from ._toolsets import is_listed_profile
 
@@ -219,19 +335,25 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             if local["strategy_id"] not in seen_ids:
                 results.append(local)
 
-    extra: dict[str, Any] = {"results": results}
-    if next_cursor:
-        extra["next_cursor"] = next_cursor
-    if not results and not cursor:
-        extra.update(empty_search_next(query))
+    # agent-surface-quality (lane K1; report H §3.3): `left_off` leads a first page, ahead of its rows, so the read
+    # a return visit needs is near the top of the text the model reads (the answer is one JSON text block).
+    extra: dict[str, Any] = {}
     if not cursor:
-        # Q-10634: the search is how a return visit often opens (10 of 40 day-2 sessions); the first page names the
-        # overview, which also carries the records kept with their reasons.
         from ._handoff import left_off_call
 
         left_off = left_off_call()
         if left_off is not None:
             extra["left_off"] = left_off
+    extra["results"] = results
+    if next_cursor:
+        extra["next_cursor"] = next_cursor
+    if not results and not cursor:
+        extra.update(empty_search_next(query, searched))
+    note = searched_note(query, searched) if results else None
+    if note:
+        extra["note"] = note
+    # Q-10634: the search is how a return visit often opens (10 of 40 day-2 sessions); the first page names the
+    # overview, which also carries the records kept with their reasons (`left_off`, set first, above).
     from ._toolsets import level1_on, research_served
 
     if (
@@ -246,6 +368,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         if held is not None:
             extra.update(held)
 
+    record_measured(record_search_outcome, query, extra, searched)
     return OutcomeResult(
         run_id=None,
         hero_url=f"{ctx.app_url}/strategies",
@@ -256,17 +379,33 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
 
 #: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
 #: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
 _LISTED_LEVEL1_STRATEGY_SEARCH = (
-    "Lists this account's strategies whose names contain a search, a page at a time; one in full is "
-    "`keel_strategy_get`. By `query`, `limit` and `cursor` (the prior result's `next_cursor`; none on "
-    "the last page). Rows: id, name, updated, newest run, paper books. Library entries are "
-    "`keel_library_list`; components are `keel_components_search`."
+    "Lists or searches the strategies saved on this account, newest first; one in full is "
+    "`keel_strategy_get`. Use this when the person refers to a strategy they already have or asks what "
+    "strategies exist. `query` matches words in the name, description, library entry, components, timeframe "
+    "and coin rule; `limit` and `cursor` page (the prior result's `next_cursor`; none on the last page). "
+    "Not for Keel's public library (`keel_library_list`), "
+    "building blocks (`keel_components_search`) or the account's studies, runs and records (`keel_find`)."
+)
+
+#: The local copy's "Not for" clause: the hosted one without `keel_find` (a level 1 tool a local caller may not have).
+_LOCAL_NOT_FOR_EDIT = (
+    "Keel's public library (`keel_library_list`), building blocks (`keel_components_search`) or the account's "
+    "studies, runs and records (`keel_find`).",
+    "Keel's public library (`keel_library_list`) or building blocks (`keel_components_search`).",
 )
 
 STRATEGY_SEARCH = register(
     OutcomeTool(
         name="keel_strategy_search",
         listed_level1_description=_LISTED_LEVEL1_STRATEGY_SEARCH,
+        # The CLI and the local server, level 1 on: the same text (ASQ-18), then the local workspaces a CLI call lists.
+        # It does not name `keel_find`, which a local caller may not be served (Q-9642, test_r3e_q9642_names.py).
+        level1_description=(
+            with_edits(_LISTED_LEVEL1_STRATEGY_SEARCH, (_LOCAL_NOT_FOR_EDIT,))
+            + " On CLI (TTY) calls with no query, locally checked-out workspaces are included."
+        ),
         required_action="strategy.read",
         cli_path=("strategy", "search"),
         toolset="read-only",
@@ -276,9 +415,9 @@ STRATEGY_SEARCH = register(
         # (state analysis — inspect the current pipeline before changing it).
         description=(
             "Lists this account's strategies, the entry point for an existing one before "
-            "`keel_strategy_get`. It matches `query` (name substring) and pages with "
-            "`limit` and `cursor` (the prior result's `next_cursor`; none on the "
-            "last page). Each result carries id, name, last-updated time, its newest "
+            "`keel_strategy_get`. It matches `query` (words in the name, description, library entry, "
+            "components, timeframe or coin rule) and pages with `limit` and `cursor` (the prior "
+            "result's `next_cursor`; none on the last page). Each result carries id, name, last-updated time, its newest "
             "backtest (`latest_run`) and its paper books. On "
             "CLI (TTY) calls with no query, locally checked-out workspaces are "
             "included. Library entries are `keel_library_list`; components are "
@@ -290,7 +429,7 @@ STRATEGY_SEARCH = register(
         # ceiling only because this description was tightened by as much as it added.
         listed_description=(
             "Lists this account's strategies, the entry point for an existing one before "
-            "`keel_strategy_get`. It matches `query` (name substring) and pages with "
+            "`keel_strategy_get`. It matches `query` (words across its fields) and pages with "
             "`limit` and `cursor` (the prior result's `next_cursor`; none on the "
             "last page). Each result carries id, name and last-updated time. "
             "Library entries are `keel_library_list`; components are "
@@ -299,7 +438,13 @@ STRATEGY_SEARCH = register(
         input_schema={
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Name substring filter."},
+                "query": {
+                    "type": "string",
+                    "description": (
+                        "Words to match in the name, description, library entry, components, timeframe or coin "
+                        "rule, or a state (running, on paper, never run, yesterday). Omitted: every strategy."
+                    ),
+                },
                 "limit": {
                     "type": "integer",
                     "default": 20,

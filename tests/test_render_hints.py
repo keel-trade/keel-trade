@@ -16,6 +16,8 @@ from keel.tools.outcomes import OUTCOMES, _bootstrap
 from keel.tools.outcomes._base import OutcomeResult, ToolContext
 from keel.tools.outcomes._render import SURFACE_HINTS, card_render_block
 
+from ._live_server import DIRECT_PREVIEW, INTENTS, PREVIEW, live_server, posted
+
 
 _bootstrap()
 
@@ -158,19 +160,15 @@ def test_live_deploy_preview_attaches_preflight_card(tmp_path, monkeypatch):
     URL line (it has no hero_url — the fallback is the handoff URL or
     the strategy overview)."""
     from pathlib import Path
-    from unittest.mock import MagicMock
 
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)
-    client = MagicMock()
-    client.post.side_effect = [
-        {"derived_schedule": "1h", "est_slippage": 0.001, "est_fees": 0.0004},
-        {
-            "handoff_url": "https://app.usekeel.io/deploy/di_1",
-            "intent_token": "di_1",
-            "suggested_config": {"sizing_usd": 1000, "sizing_basis": "drawdown"},
-        },
-    ]
+    minted = {
+        "handoff_url": "https://app.usekeel.io/deploy/di_1",
+        "intent_token": "di_1",
+        "suggested_config": {"sizing_usd": 1000, "sizing_basis": "drawdown"},
+    }
+    client = live_server({INTENTS: minted})
     live_ctx = ToolContext(api_client=client, app_url="https://app.usekeel.io")
     env = OUTCOMES["keel_live_deploy"].handler(
         {"strategy_id": "str_1", "account_id": "acc_1", "preview": True, "direct": True}, live_ctx
@@ -180,23 +178,18 @@ def test_live_deploy_preview_attaches_preflight_card(tmp_path, monkeypatch):
     assert envelope["render"]["fallback_url"] == "https://app.usekeel.io/deploy/di_1"
     assert envelope["url_line"] == "View in Keel: https://app.usekeel.io/deploy/di_1"
     assert "embed_url" not in envelope["render"]
-    # preview + deploy-intent mint only — the render block never posts.
-    assert client.post.call_count == 2
+    # the two previews + deploy-intent mint only — the render block never posts.
+    assert posted(client) == [DIRECT_PREVIEW, PREVIEW, INTENTS]
 
 
 def test_live_deploy_preview_falls_back_to_overview_url(tmp_path, monkeypatch):
     """No deploy-intent minted → the strategy overview is the fallback
     (same routing as keel_app_link — one URL source of truth)."""
     from pathlib import Path
-    from unittest.mock import MagicMock
 
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)
-    client = MagicMock()
-    client.post.side_effect = [
-        {"derived_schedule": "1h"},
-        {},  # mint response with no handoff_url → intent omitted
-    ]
+    client = live_server()  # the mint answers with no handoff_url → intent omitted
     live_ctx = ToolContext(api_client=client, app_url="https://app.usekeel.io")
     env = OUTCOMES["keel_live_deploy"].handler(
         {"strategy_id": "str_1", "account_id": "acc_1", "preview": True, "direct": True}, live_ctx

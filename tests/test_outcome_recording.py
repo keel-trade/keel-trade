@@ -21,11 +21,15 @@ import logging
 import pytest
 from keel.errors import KeelError
 from keel.hosting import (
+    OUTCOME_FACT_KEYS,
     OUTCOME_ID_RE,
+    OUTCOME_QUERY_CLASSES,
+    OUTCOME_RESULT_COUNT_BUCKETS,
     close_request_outcome,
     current_request_outcome,
     open_request_outcome,
     record_outcome,
+    result_count_bucket,
 )
 from keel.tools.outcomes._base import OutcomeResult, OutcomeTool
 from keel.tools.outcomes._mcp_adapter import _make_handler, outcome_ref_from_result
@@ -117,7 +121,63 @@ def test_the_key_set_is_the_one_keel_api_ingests():
         "doc_ref",
         "plan_limit",
         "plans_link",
+        # agent-surface-quality M3: the search and help facts. These ride the
+        # audit row's separate `facts` field (mcp-server
+        # `outcome_facts.split_facts`), never `outcome`, so `OutcomeRef` does
+        # not list them and an older keel-api ignores them instead of
+        # refusing the row.
+        *OUTCOME_FACT_KEYS,
     }
+
+
+# ── agent-surface-quality M3: the search and help facts ──────────────────
+#
+# Seeds (recorded in the lane M handoff): storing the raw count instead of
+# its band reds the band arm; dropping the membership check on query_class
+# reds the free-text arm.
+
+
+@pytest.mark.parametrize(
+    "count,band,zero",
+    [(0, "0", True), (1, "1", False), (5, "2-5", False), (20, "6-20", False), (21, "21+", False)],
+)
+def test_a_result_count_is_recorded_as_its_band(slot, count, band, zero):
+    record_outcome(result_count=count)
+    assert slot == {"result_count": band, "zero_result": zero}
+    assert band in OUTCOME_RESULT_COUNT_BUCKETS
+
+
+def test_the_search_facts_are_closed_sets(slot):
+    record_outcome(query_class="words", widened=True, doc_section="going-live")
+    assert slot == {"query_class": "words", "widened": True, "doc_section": "going-live"}
+    assert set(OUTCOME_QUERY_CLASSES) == {"none", "id", "name", "words", "state", "facet"}
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"query_class": "momentum strategies on SOL"},
+        {"doc_section": "How do I go live?"},
+        {"result_count": "7"},
+        {"result_count": True},
+        {"widened": "yes"},
+        {"zero_result": 0},
+    ],
+)
+def test_free_text_or_a_wrong_type_is_dropped(slot, kwargs):
+    record_outcome(**kwargs)
+    assert slot == {}
+
+
+def test_the_fact_keys_are_the_ones_the_hook_writes():
+    assert set(OUTCOME_FACT_KEYS) == {
+        "doc_section",
+        "result_count",
+        "zero_result",
+        "query_class",
+        "widened",
+    }
+    assert result_count_bucket(-1) == "0"
 
 
 # ── QD-102: where the plans link was handed over, a closed vocabulary ──────

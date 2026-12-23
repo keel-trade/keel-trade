@@ -1189,7 +1189,7 @@ _LEVEL1_PROPS: dict[str, dict[str, Any]] = {
         "backtests_left": _STR,
     },
     # Round 3b (lane R3b-H, item 32): the allowance and the paper slots.
-    "status": {"limits": _OBJ, "left_off": _OBJ},
+    "status": {"limits": _OBJ, "left_off": _OBJ, "first_step": _OBJ},
     # Lane S2 (handoffs/S2.md): a screen's rows by page and the plan's meter.
     "screener": {
         "rows": _NULL_OBJ,
@@ -1402,23 +1402,23 @@ _PLAN_WORDS: dict[str, str] = {
     # the study checker (STUDY_RUN_SETTING_INVALID) unless neutral. Short guidance, no recipe; the listed policy
     # scan (tests/test_policy_scan.py) forbids "trade" and "leverage" in a parameter's words.
     "delay": (
-        "Leave out: a study sets only its days, coins and costs, and timing belongs to the strategy. The Check's "
+        "Not a study input: a study sets only its days, coins and costs, and timing belongs to the strategy. The Check's "
         "late rows already test acting 1 to 3 days late; to change timing, change the strategy."
     ),
     "exposure_multiple": (
-        "Leave out: the exposure multiple belongs to the strategy. To test it, fork the strategy and change its own "
+        "Not a study input: the exposure multiple belongs to the strategy. To test it, fork the strategy and change its own "
         "exposure setting, or map that setting (template map)."
     ),
     "vol_cap": (
-        "Leave out: a risk cap belongs to the strategy. To test one, fork the strategy and add or change its own "
+        "Not a study input: a risk cap belongs to the strategy. To test one, fork the strategy and add or change its own "
         "cap, or map that setting (template map)."
     ),
     "axes": (
-        "map only, 1 to 3 `SettingAxis(address, [values], name=…)` calls; copy each address from "
-        "keel_research_get(subject=…)."
+        "map only, 1 to 3 `SettingAxis(address, [values], name=…)` calls; each address is one that "
+        "keel_research_get(subject=…) lists."
     ),
     "source": "A whole study/1 document (the document form, or the edit form with study_id).",
-    "study_id": "The study an edit, add, cell or again form changes (stu_…).",
+    "study_id": "The study an edit, add, cell or again form changes (stu_…, as a run's answer or the list of studies gives it).",
     "base": "The read an edit's source came from, copied from that read's `base` (keel_research_get serves it).",
     "add": 'The add form: subjects or references to add, e.g. `Output("str_…@1", output="…")`.',
     "to": "With add: the step id whose against= list the reference joins.",
@@ -1435,16 +1435,83 @@ _PLAN_WORDS: dict[str, str] = {
     "retry": "With study_id: retry only the runs that didn't finish on our side (free).",
     "cell": 'One map cell\'s full report, `{"grid": step id, "at": {axis: value}}`, with study_id.',
 }
+#: Agent-surface-quality (spec 01 §3, lane K3): what the MCP tools' parameter text adds to a line above, as a sentence
+#: of its own after it: what each study type measures, what an omitted window and split are, where a chart's index
+#: comes from. The lines above stay byte for byte: chat-api's in-app research tools carry copies of ``template``,
+#: ``days``, ``split``, ``coins`` and the read's ``view`` to ``version`` (``services/chat-api`` ``tools.py``
+#: ``RESEARCH_PARAM_WORDS``, pinned equal by its ``tests/test_research_conformance.py``; that file is a chat bundle
+#: member), as the plan-scope sentence is added to ``template`` per caller (``_research_scope``). Sources:
+#: libs/research/reference/research.md ("Study types", "Left out: ..."); keel-api ``TEMPLATE_DAYS`` = 365.
+_PLAN_WORDS_MORE: dict[str, str] = {
+    # Short: with the plan-scope sentence after it the field stays inside its 320 characters
+    # (tests/test_research_scope_words.py).
+    "template": (
+        "check: costs, delay and chance. map: settings over `axes`. compare: two to eight side by side. signal: "
+        "how a signal ranks coins. entries: returns around entries and exits."
+    ),
+    "days": (
+        "The template's are the 365 days up to the last day of data, not a backtest's window unless the same "
+        "dates are sent."
+    ),
+    "split": "Left out, two thirds of the way through the days for a check, a signal study and a map.",
+}
+_GET_WORDS_MORE: dict[str, str] = {
+    "view": "The study read lists each chart by its index and title.",
+}
+
+
+#: Review C (2026-12-21, the scanner list): the MCP tools' wording of two lines above whose last sentence reads as
+#: an order to the model ("Send it with subjects.", "Copy `study_ref` from …"), said as a fact. An edit of the line,
+#: applied where the MCP tools read it (:func:`_plan_words`); the tables above stay byte for byte, because chat-api's
+#: in-app research tools pin ``template`` equal and ``subjects`` by that sentence
+#: (``services/chat-api/tests/test_research_conformance.py``; its tool file is a chat bundle member).
+_PLAN_WORDS_MCP_EDITS: dict[str, tuple[str, str]] = {
+    "template": ("Send it with subjects.", "Goes with `subjects`."),
+    "subjects": (
+        "Copy `study_ref` from a keel_strategy_search row.",
+        "A keel_strategy_search row's `study_ref` is one.",
+    ),
+}
+
+
+def _plan_words() -> dict[str, str]:
+    """The plan form's parameter lines as the MCP tools serve them: :data:`_PLAN_WORDS` with the MCP wording of the
+    lines chat-api shares (:data:`_PLAN_WORDS_MCP_EDITS`; an edit whose text is not in its line exactly once raises
+    at import), then each line's added sentence (:data:`_PLAN_WORDS_MORE`)."""
+    words = dict(_PLAN_WORDS)
+    for key, (old, new) in _PLAN_WORDS_MCP_EDITS.items():
+        if words[key].count(old) != 1:
+            raise ValueError(
+                f"_PLAN_WORDS[{key!r}]: {old!r} occurs {words[key].count(old)} times, not once"
+            )
+        words[key] = words[key].replace(old, new)
+    return _with_more(words, _PLAN_WORDS_MORE)
+
+
+def _with_more(words: dict[str, str], more: dict[str, str]) -> dict[str, str]:
+    """``words`` with each of ``more``'s sentences after the line it adds to (a key ``words`` lacks raises)."""
+    missing = sorted(set(more) - set(words))
+    if missing:
+        raise KeyError(f"more words for no line: {missing}")
+    return {k: f"{v} {more[k]}" if k in more else v for k, v in words.items()}
+
+
 _RUN_WORDS: dict[str, str] = {
-    "plan_id": "The plan to run, from keel_research_plan (pln_…). Send it alone.",
+    "plan_id": "The plan to run, from keel_research_plan (pln_…). Takes no other argument. A plan lasts 24 hours.",
     "max_runs": "A direct run's ceiling: the most runs it may start. Without it a small study runs, and a larger one answers with its plan.",
-    "wait": "Wait briefly for the study before answering (default true).",
-    **{k: f"Direct run: {v[0].lower()}{v[1:]}" for k, v in _PLAN_WORDS.items()},
+    "wait": (
+        "Wait briefly for the study before answering (default true); a study still running answers with "
+        "its progress and the read that returns it."
+    ),
+    **{k: f"Direct run: {v[0].lower()}{v[1:]}" for k, v in _plan_words().items()},
     # D-341 (3): the draft form is the plan's only (a Draft's run is planned first, then run by its plan_id).
     "version": "Direct run: with resume or retry, the study version (default its newest).",
 }
 _GET_WORDS: dict[str, str] = {
-    "study_id": "The study to read (stu_…). With no id at all, get lists the user's studies.",
+    "study_id": (
+        "The study to read (stu_…, as a run's answer or the list gives it). With no id at all, get lists the "
+        "user's studies."
+    ),
     "share_id": "A shared study's id (23 characters), to read the snapshot.",
     "version": "A study version to read (default the newest that ran).",
     "revision": "A presentation revision of that version.",
@@ -1453,7 +1520,10 @@ _GET_WORDS: dict[str, str] = {
     "measures": "With view or output: only these measures (1 to 12).",
     "where": 'With view or output: fix 1 to 4 axes, e.g. `{"lookback": 20}`.',
     "sort": 'With view or output: `{"measure": …, "order": "asc" | "desc"}`.',
-    "subject": 'Read a subject\'s settable addresses, e.g. `Strategy("str_…@3")`; send it alone or with include.',
+    "subject": (
+        "Read a subject's settable addresses, e.g. `Strategy(\"str_…@3\")`, for a map's `axes`; alone or "
+        "with `include`."
+    ),
     "include": 'With subject: "all" also lists addresses that cannot be set; with study_id: "source" adds its document.',
     "project_id": "Read a project and its items (prj_…).",
     "cursor": "The cursor a previous page named, to read the next page.",
@@ -1533,7 +1603,7 @@ RESEARCH_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
                 "description": (
                     "Lists Keel's library with each item's exact subject call, e.g. "
                     '`Output("keel/momentum_7d@1", output="momentum_7d")`; "mine" lists the user\'s own '
-                    "signals the same way. Send it with nothing else."
+                    "signals the same way. Takes no other argument."
                 ),
             },
             "cursor": _STR,
@@ -1649,9 +1719,9 @@ _OTHER_WORDS: dict[str, dict[str, str]] = {
 }
 
 for _name, _words in (
-    ("keel_research_plan", {**_PLAN_WORDS, **_PLAN_PAGING_WORDS}),
+    ("keel_research_plan", {**_plan_words(), **_PLAN_PAGING_WORDS}),
     ("keel_research_run", _RUN_WORDS),
-    ("keel_research_get", _GET_WORDS),
+    ("keel_research_get", _with_more(_GET_WORDS, _GET_WORDS_MORE)),
     *_OTHER_WORDS.items(),
 ):
     RESEARCH_INPUT_SCHEMAS[_name] = {

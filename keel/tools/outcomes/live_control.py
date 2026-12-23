@@ -4,13 +4,12 @@ Per spec §4 #14: the destructive control surface for live deployments.
 One tool, one `action` enum, one positional `deployment_id`. Always
 routes through host confirmation via `destructiveHint=true`.
 
-Scope (D7, 2026-07-19): every action here operates on an EXISTING
-deployment the human already deployed and authorized in the web app —
-this is operating a live deployment, not going live. Going live with a
-NEW strategy is a WEB handoff (`keel_live_deploy`), never an in-terminal
-write. So the lifecycle control below stays a direct action on all
-surfaces; `trigger` (an off-schedule rebalance on an already-authorized
-deployment) is the borderline case and is flagged for founder review.
+Every action here operates on a deployment that already runs. `pause` and
+`stop` need nothing but the live scope: no limit, no terms, no payment. `resume`
+and `trigger` can add exposure, so keel-api checks the owner's live limit first
+(agentic-finance spec 08). A stop ends trading; it closes nothing, so its
+answer reports the account's positions and the orders not yet finished, each
+from its own read, and says so when either could not be read.
 
 Routes used (verified against the API live router):
   - pause   → POST   /v1/deployments/{id}/pause
@@ -18,8 +17,7 @@ Routes used (verified against the API live router):
   - stop    → DELETE /v1/deployments/{id}
   - trigger → POST   /v1/deployments/{id}/trigger
 
-Do NOT use to go live / deploy a new strategy — call `keel_live_deploy`
-(it hands off to the web deploy flow). Do NOT use to read state — call
+Do NOT use to go live / deploy a new strategy — call `keel_live_deploy`. Do NOT use to read state — call
 `keel_live_monitor` instead.
 """
 
@@ -40,6 +38,101 @@ _ACTIONS: dict[str, tuple[str, str]] = {
     "stop": ("DELETE", ""),
     "trigger": ("POST", "/trigger"),
 }
+
+
+#: What to do about keel-api's refusals of a direct live start (its ``live_direct`` codes), by code. The web app's
+#: own flow needs no limit, so a person always has that way.
+OWNER_STEPS: dict[str, str] = {
+    "live_limits_unset": (
+        "The account's owner sets a live trading limit: a person on the Keel web app's Agents page, a wallet with "
+        "`keel live limits set`. An API key or CLI login cannot. A person can instead go live in the Keel web app: "
+        "`keel_live_deploy` with `direct=false` returns the link."
+    ),
+    "live_limit_exceeded": (
+        "A lower leverage cap in the strategy, a smaller balance or a higher limit fits it. Only the account's owner "
+        "raises the limit: a person on the Keel web app's Agents page, a wallet with `keel live limits set`."
+    ),
+    "terms_required": (
+        "The account's owner reads and accepts Keel's current terms: a person on the Keel web app's Agents page, a "
+        "wallet with `keel live terms show`, then `keel live terms accept`. An API key or CLI login cannot."
+    ),
+    "present_required": (
+        "This login only goes live in the Keel web app: `keel_live_deploy` with `direct=false` returns the link."
+    ),
+    "live_confirmation_required": (
+        "`keel_live_deploy` with `preview=true` returns a new sizing and a new token, good for that request only."
+    ),
+    "live_book_changed": (
+        "Another live strategy changed at the same moment. `keel_live_deploy` with `preview=true` returns the sizing "
+        "as it is now."
+    ),
+    "account_value_unavailable": "Hyperliquid's balance could not be read just now, and nothing started. The same call works once it can be.",
+}
+
+
+def owner_refusal(err: KeelError) -> KeelError | None:
+    """keel-api's coded refusal of a direct live start, with its own words, code and next step; None for any other.
+
+    A missing live scope is not one: it keeps the sign-in handoff."""
+    detail = err.detail if isinstance(err.detail, dict) else {}
+    code = detail.get("code")
+    if code not in OWNER_STEPS:
+        return None
+    refusal = KeelError(str(err), error_code=code, exit_code=6, suggestion=OWNER_STEPS[code])
+    refusal.detail = detail
+    return refusal
+
+
+#: Order states nothing more happens to. Any other word, one this version does not know included, is reported as
+#: not finished.
+_FINISHED_ORDERS = frozenset(
+    {
+        "FILLED",
+        "REJECTED",
+        "SKIPPED",
+        "SKIPPED_MIN_NOTIONAL",
+        "PRESUMED_DEAD",
+        "CANCELED",
+        "ERROR",
+    }
+)
+
+
+def _after_stop(client, deployment_id: str) -> dict:
+    """What a stopped strategy leaves behind, read separately. The stop is already done: a read that fails says
+    so and never reads as nothing left."""
+    from ._paper_guard import AGENT_TELEMETRY_HEADERS
+
+    deployment = f"/v1/deployments/{seg(deployment_id)}"
+
+    def read(path: str, pick) -> tuple[list | None, str | None]:
+        try:
+            return pick(client.get(f"{deployment}/{path}", headers=AGENT_TELEMETRY_HEADERS)), None
+        except Exception as e:  # noqa: BLE001 - reported in the answer; the stop itself succeeded
+            return None, f"Could not be read ({getattr(e, 'error_code', type(e).__name__)})."
+
+    positions, positions_error = read("positions", lambda body: list(body["perp_positions"]))
+    orders, orders_error = read(
+        "orders", lambda rows: [o for o in rows if o["status"] not in _FINISHED_ORDERS]
+    )
+    if positions is None:
+        words = (
+            "Trading stopped. The account's positions could not be read: check them on Hyperliquid."
+        )
+    elif positions:
+        words = (
+            f"Trading stopped. The account still holds {len(positions)} position(s): a stop closes "
+            "nothing, so close them on Hyperliquid if they should not stay open."
+        )
+    else:
+        words = "Trading stopped. The account holds no position."
+    return {
+        "positions": positions,
+        "open_orders": orders,
+        **({"positions_unread": positions_error} if positions_error else {}),
+        **({"open_orders_unread": orders_error} if orders_error else {}),
+        "note": words,
+    }
 
 
 def run_block(result: object) -> dict[str, str] | None:
@@ -160,6 +253,9 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                 **({"override": True} if override else {}),
             },
         }
+        refusal = owner_refusal(e)
+        if refusal is not None:
+            raise refusal from e
         handoff = maybe_quota_handoff(e, blocked_action="live_control", retry_call=retry_call)
         if handoff is None:
             handoff = live_scope_handoff(
@@ -191,7 +287,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         # deployed. No parameter here — `override` included — bypasses it.
         from ._known_issue import known_issue_refusal
 
-        refusal = known_issue_refusal(e)
+        refusal = known_issue_refusal(e) or owner_refusal(e)
         if refusal is not None:
             raise refusal from e
         raise
@@ -204,6 +300,8 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     if action == "resume" and carries_run_block(result):
         # RF-80.4: the resume trades at once; the run it requested.
         extra["run"] = run_block(result)
+    if action == "stop":
+        extra["after_stop"] = _after_stop(client, deployment_id)
     return OutcomeResult(
         run_id=deployment_id,
         hero_url=app_url_for("live", deployment_id, ctx),
@@ -213,17 +311,16 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
 
 
 _LIVE_CONTROL_DESCRIPTION = (
-    "Control an EXISTING live deployment that the human already deployed and "
-    "authorized in the Keel web app: pause, resume, stop, or trigger a manual "
-    "rebalance. This operates a deployment that is already live — it does not "
-    "go live with a new strategy (that is a human step in the web app). "
+    "Control an EXISTING live deployment: pause, resume, stop, or trigger a manual "
+    "rebalance. It works on a deployment that is already live and does not start a new one. "
     "Always routes through host confirmation via `destructiveHint=true`: "
-    "`stop` ends the deployment, `pause`/`resume` toggle its schedule, "
-    "`trigger` forces one immediate off-schedule rebalance. Get the "
+    "`stop` ends the deployment and closes no position: its answer lists what the "
+    "account still holds and any order not finished. `pause`/`resume` toggle its "
+    "schedule, `trigger` forces one immediate off-schedule rebalance. `resume` and "
+    "`trigger` stay inside the owner's live trading limit; `pause` and `stop` need "
+    "none. Get the "
     "`deployment_id` and current state from `keel_live_monitor` first. "
-    "Do NOT use to go live / deploy a NEW strategy — that is done by the human "
-    "in the Keel web app; call `keel_live_deploy`, which returns a handoff into "
-    "that web deploy flow. "
+    "Do NOT use to go live / deploy a NEW strategy — call `keel_live_deploy`. "
     "Do NOT use to update a deployment to its strategy's newer version — call "
     "`keel_live_update`, which mints the web update handoff link. "
     "Do NOT use to read state — call `keel_live_monitor`."
@@ -236,11 +333,7 @@ LIVE_CONTROL = register(
         rate_tier="live",
         cli_path=("live", "control"),
         toolset="live-write",
-        # grounded-in: live_control.py D7 scope note (:7-13 — every action
-        # operates on an EXISTING deployment the human already authorized in
-        # the web app; going live with a NEW strategy is a web handoff, never
-        # an in-terminal write) + _ACTIONS/_NEW_STATE table (per-action
-        # lifecycle effect).
+        # grounded-in: this module's docstring (what each action needs, and what a stop reports) + _ACTIONS/_NEW_STATE.
         description=_LIVE_CONTROL_DESCRIPTION,
         # The held touch-up (paper-trading-v2 S06 §3.6, §3.11 item 1):
         # published only while the paper SDK is released.

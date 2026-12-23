@@ -75,7 +75,7 @@ from keel.limit_copy import (
 from keel.plans_link import plan_read_line
 
 from . import register
-from ._base import OutcomeResult, OutcomeTool, ToolContext
+from ._base import OutcomeResult, OutcomeTool, ToolContext, with_edits
 from ._handoff import validate_talking_points
 
 
@@ -87,7 +87,12 @@ _UNLIMITED_SENTINEL = 2147483647
 #: balances and `keel_backtest_run`'s `quota` all speak. `research_studies`
 #: is served only while research.enabled is on (absent from /v1/me otherwise,
 #: so absent here); research_compute_seconds is a silent ceiling (D-64).
-_UNITS: tuple[str, ...] = ("backtest_runs", "backtest_compute_seconds", "research_studies")
+_UNITS: tuple[str, ...] = (
+    "backtest_runs",
+    "backtest_compute_seconds",
+    "indicator_cells",
+    "research_studies",
+)
 
 #: The per-unit projection — identical to `backtest_run.QUOTA_BLOCK_KEYS`.
 _BLOCK_KEYS: tuple[str, ...] = (
@@ -676,6 +681,26 @@ PLAN_USAGE_LISTED_PAPER_DESCRIPTION = (
     "paper and live timeframe, and screens and studies where served" + _USAGE_TAIL
 )
 
+#: agent-surface-quality (spec 01 §3, lane K1): when the read applies, as an edit of each copy (hosted with and
+#: without paper, and the local one).
+PLAN_USAGE_LEVEL1_EDITS = (
+    # Review C M3 and M5 (2026-12-21): the text opens with what the read does, in the third person, and promises no
+    # comparison of plans: ChatGPT is served none (ASQ-9, O-2), and one text serves every host (ASQ-18). What the
+    # read returns where plans are shown (the plans that include more, by name) rides the answer, not this sentence.
+    (
+        "Report the org's own Keel plan, its limits and which plans include more — auth, identity and visible "
+        "tools are `keel_account_status`.",
+        "Reports the account's Keel plan and each limit with its numbers and reset; sign-in, identity and visible "
+        "tools are `keel_account_status`.",
+    ),
+    (" — each with its numbers and reset instant. It changes", ". It changes"),
+    (
+        "are `keel_account_status`. It covers",
+        "are `keel_account_status`. Use this when the person asks what their plan includes or how much is "
+        "left, or after a limit refused a call. It covers indicator values,",
+    ),
+)
+
 
 PLAN_STATUS = register(
     OutcomeTool(
@@ -693,6 +718,11 @@ PLAN_STATUS = register(
         # The listed twin while paper is served to this host (S10 §5, PT2-90):
         # the description states the paper block the output then carries.
         listed_paper_description=PLAN_USAGE_LISTED_PAPER_DESCRIPTION,
+        # agent-surface-quality (spec 01 §3, lane K1): when the read applies, as an edit of each host's copy.
+        listed_level1_description=PLAN_USAGE_LEVEL1_EDITS,
+        # The CLI and the local server, level 1 on: the same sentence in their own copy (ASQ-18), which also counts
+        # the live strategies running.
+        level1_description=with_edits(PLAN_USAGE_DESCRIPTION, PLAN_USAGE_LEVEL1_EDITS),
         input_schema={"type": "object", "properties": {}, "required": []},
         annotations={
             "title": "Check Plan Limits",

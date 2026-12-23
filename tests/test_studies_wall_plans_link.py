@@ -104,19 +104,25 @@ def test_claude_reads_the_plans_link_as_at_the_backtest_wall(walls) -> None:
 def test_chatgpt_reads_the_same_limit_facts_and_no_link(walls) -> None:
     envelope_json, result = scenarios.render("studies_now", "ChatGPT")
     texts = " ".join(_texts(result))
-    assert "usekeel.io/pricing" not in texts and "utm_" not in texts
+    assert "settings?tab=billing" not in texts and "utm_" not in texts
     envelope = json.loads(envelope_json)
     detail = envelope["detail"]
     assert (detail["used"], detail["limit"]) == (2, 2) and detail["resets_at"].startswith(
         "2026-12-01"
     )
-    assert detail["more_plans"] == ["Trader", "Quant", "Pro"]
-    assert "Trader, Quant and Pro include more" in envelope["message"]
-    # the suggestion is a fact (QD-103): the reset, what is left, and that the message names the plans
+    # ASQ-9 / O-2 (2026-12-21): ChatGPT's limit answer names no other plan, in the data or the words; the count,
+    # the reset and the Draft stay (the server's sentence naming the plans is taken out, errors.without_other_plans).
+    assert detail["more_plans"] == []
+    assert "Trader" not in envelope["message"] and "Plans are changed" not in envelope["message"]
+    assert (
+        "You have used 2 of 2 studies" in envelope["message"]
+        and "Saved as a Draft" in envelope["message"]
+    )
+    # the suggestion is a fact (QD-103): the reset and what is left; it no longer says the message names plans
     assert envelope["what_was_expected"].startswith(
         "Plan limit; the allowance resets Dec 1 and 0 of 2 are left"
     )
-    assert "which plans include more" in envelope["what_was_expected"]
+    assert "which plans include more" not in envelope["what_was_expected"]
 
 
 def test_the_other_plans_ride_as_names_only(walls) -> None:

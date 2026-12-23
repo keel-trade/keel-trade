@@ -158,6 +158,16 @@ def test_next_is_one_string(monkeypatch) -> None:
     )
 
 
+def _without_plans_line(markdown: str) -> str:
+    """The status text without lane R's plans-page line (ASQ-9: every host but ChatGPT and Codex), which these arms
+    are not about; it is held by the plans-link suites."""
+    return "".join(
+        line
+        for line in markdown.splitlines(keepends=True)
+        if not line.startswith("Keel's plans page: ")
+    )
+
+
 def test_a_unit_the_server_did_not_send_is_omitted() -> None:
     """Q-1590: never an invented number."""
     assert quota_sentences([]) is None
@@ -165,7 +175,7 @@ def test_a_unit_the_server_did_not_send_is_omitted() -> None:
     view = build_status_view(
         {"authenticated": True, "capabilities": {}}, profile="listed", url=None
     )
-    assert view["markdown"] == "**Keel** · signed in\n"
+    assert _without_plans_line(view["markdown"]) == "**Keel** · signed in\n"
 
 
 def test_a_failed_probe_is_a_line_of_the_text_block() -> None:
@@ -185,8 +195,8 @@ def test_a_failed_probe_is_a_line_of_the_text_block() -> None:
         },
         profile="listed",
         url=None,
-    )["markdown"].splitlines()
-    assert failed == [
+    )["markdown"]
+    assert _without_plans_line(failed).splitlines() == [
         "**Keel** · signed in",
         "Identity check failed: connection refused",
         "Quota could not be read: 503 from the entitlements read",

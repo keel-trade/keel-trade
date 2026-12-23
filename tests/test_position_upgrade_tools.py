@@ -27,6 +27,8 @@ from keel.errors import ConflictError, KeelError, translate_http_error
 from keel.tools.outcomes import _bootstrap, get
 from keel.tools.outcomes._base import ToolContext
 
+from ._live_server import DEPLOY, live_server
+
 
 @pytest.fixture(autouse=True)
 def _bootstrap_outcomes():
@@ -354,21 +356,7 @@ class TestLiveRefusal:
 
     def test_deploy_refusal(self, tmp_path, monkeypatch):
         _arm(tmp_path, monkeypatch)
-        client = MagicMock()
-        client.post.side_effect = [
-            {
-                "strategy_name": "s",
-                "derived_schedule": "0 0 * * *",
-                "weights": [],
-                "known_issues": [],
-            },
-            {
-                "handoff_url": "https://app/x",
-                "intent_token": "t",
-                "expires_at": "2026-12-01T00:00:00+00:00",
-            },
-            _refusal("deploy"),
-        ]
+        client = live_server({DEPLOY: _refusal("deploy")})
         tool = get("keel_live_deploy")
         args = {
             "strategy_id": "str_9",

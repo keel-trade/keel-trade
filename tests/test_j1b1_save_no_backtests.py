@@ -17,7 +17,9 @@ _bootstrap()
 
 ON = _toolsets.Level1State(on=True, capabilities=_toolsets.LEVEL1_CAPABILITIES)
 SID = "str_0000000000000000000000000a"
-URL = "https://usekeel.io/pricing?utm_source=claude&utm_medium=connector&utm_campaign=plans_link&utm_content="
+URL = "https://app.usekeel.io/settings?tab=billing&utm_source=claude&utm_medium=connector&utm_campaign=plans_link&utm_content="
+#: The plan comparison anchor every plans link ends with (QD-120).
+FRAG = "#compare"
 
 
 class Client:

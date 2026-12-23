@@ -31,12 +31,16 @@ from ._research_view import plan_next, plan_ready, plan_text
 
 
 REQUIRED_ACTION = "backtest.research.read"
+#: Agent-surface-quality (spec 01 §3, lane K3): the hosted copy says the person's question, when the tool applies
+#: and what it is not for. Each line's source: orchestration/handoffs/K3.md.
 LISTED_DESCRIPTION = (
-    "Plans a study of a strategy or signal the user already has; spends nothing and returns "
-    "what would run, what is reused and a run's research time. Use when asked to "
-    "check, study, compare or map it; not for building or editing "
-    "(keel_strategy_compose). "
-    'keel_help(topic="research") has the forms.'
+    "Plans a study of a strategy or signal the user already has, to answer whether its result is real and "
+    "which setting does best. It measures it under higher costs and delay, against chance, across its "
+    "settings, or beside another. Use this when the person asks if a result is real or was luck, "
+    "what would break it or which setting to use, or after several backtests of one strategy with small "
+    "changes. Planning spends nothing and returns what would run, what is reused and a run's research time; "
+    "`keel_research_run` runs the plan. Not for one backtest (`keel_backtest_run`) or for building or "
+    'editing a strategy (`keel_strategy_compose`). keel_help(topic="research") has the forms.'
 )
 DESCRIPTION = LISTED_DESCRIPTION + " `source_file` reads a study document from a local file."
 
@@ -194,6 +198,8 @@ def plan_envelope(args, ctx, *, tool: str = "keel_research_plan") -> dict:
     asked = asked_fields("config_set", "tried")
     if asked:
         body["include"] = asked
+    # ASQ-9 / O-2: on ChatGPT and Codex the served plan names no other plan; `call` is where every research answer
+    # passes that boundary (`_research_commands.answer_for_host`), this plan like a run and a read.
     env = call(ctx, "post", "/v1/research/plans", body=body)
     roles_applied(tool, body.get("study_roles"), env)
     return env

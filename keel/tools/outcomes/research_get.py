@@ -36,12 +36,15 @@ from ._research_view import (
 
 
 REQUIRED_ACTION = "backtest.research.read"
-#: 07 §8.5's budget is 230 characters (D-344 (4) trimmed it to pay for run's allowance clause; the list and library
-#: forms are said by the `study_id` and `library` parameter descriptions).
+#: 07 §8.5's budget was 230 characters (D-344 (4) trimmed it to pay for run's allowance clause, and the list and
+#: library forms moved to the `study_id` and `library` parameter descriptions); it is 600 since agent-surface-quality
+#: (lane R's item 4), so the description says them again, with when the tool applies. Sources: handoffs/K3.md.
 LISTED_DESCRIPTION = (
-    "Reads a study's results: each measurement against the user's bars with its sample, or "
-    "the progress; with view, that chart's rows by cursor. Use when asked about a "
-    "study; not for one backtest (keel_backtest_summarize)."
+    "Reads what a study found: each measurement with its sample and interval, each of the user's bars as "
+    "met or not met, or the progress while it runs. Use this when the person asks what a study found or "
+    "how far a running one has got. With `view`, that chart's rows by cursor; with no arguments, the "
+    "account's studies; `subject` lists a strategy's settable addresses for a `map`; `library` lists "
+    "Keel's signals, benchmarks and strategies. Not for one backtest (`keel_backtest_summarize`)."
 )
 DESCRIPTION = LISTED_DESCRIPTION
 

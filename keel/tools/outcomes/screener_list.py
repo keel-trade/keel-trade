@@ -218,6 +218,16 @@ DESCRIPTION = (
     "`following` or Keel's curated `keel`. Each row gives the name, version or status, "
     "auto-refresh, link, and the id `keel_screener_view` takes. It starts no run."
 )
+#: Level 1, the hosted connector (the copy every account is served, QD-115): one text for every host
+#: (agent-surface-quality spec 01 §3, lane K3; ASQ-18). It says the person's question, when the tool applies and
+#: what it is not for, and keeps every name the reviewed copies carry. Each line's source: handoffs/K3.md.
+_LISTED_LEVEL1_SCREENER_LIST = (
+    "Lists the screens on this account, the ones it follows and Keel's own, each with the `strategy_id` "
+    "the other screen tools take, and the total count. Use this when the person asks which screens there "
+    "are or names a screen they already have. With no `scope` it lists the account's own and followed "
+    "screens; `scope` picks one group: `mine`, `following` or Keel's curated `keel`. Not for running one "
+    "(`keel_screener_run`) or reading its results (`keel_screener_view`). It starts no run."
+)
 SCOPE = {
     "type": "string",
     "enum": ["mine", "following", "keel"],
@@ -234,6 +244,8 @@ TOOL = register_command(
     read=True,
     idempotent=True,
     title="List Screens",
+    listed_level1_description=_LISTED_LEVEL1_SCREENER_LIST,
+    level1_description=_LISTED_LEVEL1_SCREENER_LIST,
     listed_input_schema=listed_schema(
         "keel_screener_list",
         {"type": "object", "properties": {"scope": SCOPE, "following": B, "keel": B}},

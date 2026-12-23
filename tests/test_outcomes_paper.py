@@ -97,7 +97,6 @@ def _local_full_env(monkeypatch, tmp_path) -> None:
     ):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("KEEL_API_KEY", "keel_paper_deploy_test")
-    monkeypatch.setenv("KEEL_ANON_AUTO", "0")
     monkeypatch.setattr("keel.config.CONFIG_FILE", tmp_path / "config.yaml")
     monkeypatch.setattr("keel.config.CONFIG_DIR", tmp_path)
 
@@ -262,6 +261,8 @@ def test_paper_deploy_registration(paper_sdk_released):
     assert set(props) == {"strategy_id", "schedule", "simulated_capital", "config_id"}
     assert set(level1_inputs(tool.input_schema)) == {
         "commit_id",
+        "dry_run",
+        "funding",
         "rests_on",
         "terms",
         "follows_book",
@@ -1002,7 +1003,6 @@ def test_live_deploy_probe_counts_no_paper_account(monkeypatch):
     from keel.tools.outcomes import get
     from keel.tools.outcomes._handoff import HandoffRequired
 
-    monkeypatch.setenv("KEEL_ALLOW_DIRECT_DEPLOY", "1")
     monkeypatch.setattr("keel.tools.outcomes._handoff._is_anon_session", lambda: False)
     server = _ClassedServer({"/v1/accounts": [_PAPER_ACCT]})
     with pytest.raises(HandoffRequired) as exc:
@@ -1679,13 +1679,18 @@ def test_copy_law_required_strings(paper_sdk_released, monkeypatch):
         "keel_paper_deploy (listed)": deploy.listed_description,
         "chat paper_deploy": _chat_paper_tool_description(),
         "keel_paper_control": control.description,
+        "keel_paper_renew": get("keel_paper_renew").description,
     }
     assert all(isinstance(v, str) and v for v in variants.values()), variants
     assert [k for k, v in variants.items() if not _SIMULATED_RE.search(v)] == []
 
     titles: dict[str, str] = {}
     paper_tools = [t for n, t in sorted(OUTCOMES.items()) if "paper" in n]
-    assert [t.name for t in paper_tools] == ["keel_paper_control", "keel_paper_deploy"]
+    assert [t.name for t in paper_tools] == [
+        "keel_paper_control",
+        "keel_paper_deploy",
+        "keel_paper_renew",
+    ]
     for profile in ("full", "listed"):
         if profile == "listed":
             monkeypatch.setenv("KEEL_SERVER_PROFILE", "listed")
@@ -1693,7 +1698,7 @@ def test_copy_law_required_strings(paper_sdk_released, monkeypatch):
             monkeypatch.delenv("KEEL_SERVER_PROFILE", raising=False)
         for tool in paper_tools:
             titles[f"{tool.name} ({profile})"] = effective_annotations(tool)["title"]
-    assert len(titles) == 4
+    assert len(titles) == 6
     assert [k for k, v in titles.items() if not _PAPER_WORD_RE.search(v or "")] == []
 
 
@@ -1898,20 +1903,43 @@ def test_released_arm_holds_whole(paper_sdk_released, monkeypatch, tmp_path):
     assert sorted(n for n in OUTCOMES if "paper" in n) == [
         "keel_paper_control",
         "keel_paper_deploy",
+        "keel_paper_renew",
     ]
     assert toolsets.PAPER_TOOLSET in toolsets._DEFAULT_TOOLSETS
     numbers = _surface_checker().compute_numbers()
     # The registry counts every screen command; the local MCP default counts
     # the 14 an MCP tools/list carries (L13: five are CLI-only).
     # Research (07 §2.2) adds its 24 commands, 8 of them MCP tools.
+    # Level 1 (coordinator ruling on agent-surface-quality D6, Option A): the counts are the surface production
+    # serves, so its level 1 tools count while level 1 is on for every org.
+    checker = _surface_checker()
+    level1 = [t for t in OUTCOMES.values() if toolsets.level1_declaration(t.name) is not None]
+    level1_on = checker.level1_every_org()
     screen_delta = {
-        "tools_registry": len(SCREENER_ADDITIONS) + len(RESEARCH_ADDITIONS),
-        "tools_local_default": len(SCREENER_MCP_ADDITIONS) + len(RESEARCH_MCP_ADDITIONS),
+        "tools_registry": len(SCREENER_ADDITIONS)
+        + len(RESEARCH_ADDITIONS)
+        + (len(level1) if level1_on else 0),
+        "tools_local_default": len(SCREENER_MCP_ADDITIONS)
+        + len(RESEARCH_MCP_ADDITIONS)
+        + (
+            sum(
+                1
+                for t in level1
+                if toolsets.is_tool_loaded(
+                    t.toolset, toolsets._DEFAULT_TOOLSETS, cli_only=t.cli_only
+                )
+            )
+            if level1_on
+            else 0
+        ),
     }
-    assert {k: numbers[k] - screen_delta[k] - v for k, v in held_numbers.items()} == {
-        "tools_registry": 2,
-        "tools_local_default": 2,
-    }
+    assert (
+        {k: numbers[k] - screen_delta[k] - v for k, v in held_numbers.items()}
+        == {
+            "tools_registry": 3,  # the two paper tools, and agentic-finance's keel_accounts_connect (live-write)
+            "tools_local_default": 2,
+        }
+    )
 
     _local_full_env(monkeypatch, tmp_path)
     assert create_server().instructions.count(_ROW3_SENTENCE) == 1

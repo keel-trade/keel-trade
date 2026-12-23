@@ -42,13 +42,13 @@ from importlib import resources
 
 from keel import __version__ as _sdk_version
 from keel.errors import KeelError
-from keel.hosting import record_outcome
+from keel.hosting import record_measured, record_outcome
 
 # THE section splitter: a section read here and the search index (spec 08-search §5.1) split a doc one way, so every
 # section the search names reads back (re-exported: tests and callers read them from this module)
 from keel.search.build import doc_sections, section_slug  # noqa: F401
 
-from . import register
+from . import _help_aliases, register
 from ._base import OutcomeResult, OutcomeTool, ToolContext
 
 
@@ -309,20 +309,20 @@ def _normalize_skill_name(name: str) -> str:
 
 
 def _skill_names() -> tuple[str, ...]:
-    """Bundled skill names this server profile exposes.
+    """Bundled skill names this caller is served.
 
-    The listed profile hides exactly what ``_register_skill_prompts``
-    hides, by reading the same ``LISTED_EXCLUDED_SKILLS`` constant
-    (spec 01 R2) — there is deliberately no second list here. Imports
-    are function-local: ``keel.mcp.server`` pulls in fastmcp, and the
-    CLI keeps that off its startup path.
+    The listed profile hides exactly what the prompts hide for the same
+    caller, by reading the same ``caller_excluded_skills`` answer (spec 01
+    R2; the caller's own level 1 state, so a level 1 reader is served
+    ``deploy-and-monitor``'s level 1 text here as in ``prompts/list`` and
+    ``skills/list``, agent-surface-quality F4) — there is deliberately no
+    second list here. Imports are function-local: ``keel.mcp.server``
+    pulls in fastmcp, and the CLI keeps that off its startup path.
     """
-    from keel.mcp.server import listed_excluded_skills
+    from keel.mcp.server import caller_excluded_skills
     from keel.skills import BUNDLED_SKILLS
 
-    from ._toolsets import is_listed_profile
-
-    excluded = listed_excluded_skills() if is_listed_profile() else frozenset()
+    excluded = caller_excluded_skills()
     return tuple(name for name in BUNDLED_SKILLS if name not in excluded)
 
 
@@ -342,11 +342,18 @@ def _skill_rows() -> list[dict]:
     point a listed agent at a skill it cannot load. Triggers stay
     available through `keel skills list` and inside the composed body.
     """
+    from keel.mcp.server import LISTED_LEVEL1_ADMITTED_SKILLS
     from keel.skills import load_skill
+
+    from ._toolsets import is_listed_profile, level1_on
 
     rows = []
     for name in _skill_names():
         skill = load_skill(name)
+        if is_listed_profile() and name in LISTED_LEVEL1_ADMITTED_SKILLS:
+            # Only a level 1 reader is served this skill on listed: describe it by the caller's reader's text, as
+            # `prompts/list` and the Skills extension do (the off description walks into a live deployment).
+            skill = skill.for_reader(level1_on())
         rows.append({"name": skill.name, "description": _one_line(skill.description)})
     return rows
 
@@ -1006,8 +1013,13 @@ LISTING_TOPICS: frozenset[str] = frozenset(
 #: A name no doc carries → the addresses that cover it, best first; the first one this caller is served answers.
 #: The listed profile hides ``deploy-and-monitor`` (``LISTED_EXCLUDED_SKILLS``), so each name it leads has a
 #: fallback served there: ``operating_core`` says what the connector does with wallets, and ``portfolio-review``
-#: reads a paper book's standing.
+#: reads a paper book's standing. ``agent`` (Q-11191): agents helping a user go live ask for the Hyperliquid agent
+#: wallet; no skill mentions it, and ``operating_core`` (every profile) says real capital is a web-app step (the
+#: listed profile's also says this connector connects no wallet).
 TOPIC_ALIASES: dict[str, tuple[str, ...]] = {
+    "agent": ("operating_core",),
+    "agents": ("operating_core",),
+    "agent_wallet": ("operating_core",),
     "monitoring": ("skill:portfolio-review",),
     "monitor": ("skill:portfolio-review",),
     "live_monitoring": ("skill:portfolio-review",),
@@ -1020,7 +1032,9 @@ TOPIC_ALIASES: dict[str, tuple[str, ...]] = {
 
 
 def _served(address: str) -> bool:
-    """Whether this caller is served ``address`` (a ``skill:<name>`` or a topic), with no read of its body."""
+    """Whether this caller is served ``address`` (a ``skill:<name>`` or a topic, either with a ``#section``), with no
+    read of its body."""
+    address = address.partition(_SECTION_MARK)[0]
     if address.startswith(_SKILL_PREFIX):
         return _normalize_skill_name(address[len(_SKILL_PREFIX) :]) in _skill_names()
     if (
@@ -1196,14 +1210,22 @@ PLAN_TOPICS: frozenset[str] = frozenset(
 
 
 def _plan_result(asked: str) -> OutcomeResult:
+    from keel.plans_link import plans_shown
+
     from ._handoff import answer_next_call
     from ._surface_hints import tool_ref
 
+    # Review C M5: what a refusal names is what this host is served (ASQ-9, O-2: no plan comparison on ChatGPT).
+    names = (
+        "the numbers, the reset and which plans include more"
+        if plans_shown()
+        else "the numbers and the reset"
+    )
     body = (
         f"{tool_ref('keel_plan_usage')} reads this account's plan: each limit, what is used and when it resets. It "
         "spends nothing, so the allowance is known before several runs. "
-        f"{tool_ref('keel_account_status')} names the plan. A call refused for a plan limit names the numbers, the "
-        "reset and which plans include more, and the same call is refused the same way until then."
+        f"{tool_ref('keel_account_status')} names the plan. A call refused for a plan limit names {names}, and the "
+        "same call is refused the same way until then."
     )
     extra: dict = {"topic": PLAN_TOPIC, "asked": asked, "body": body, "source": "bundled"}
     nxt = answer_next_call(
@@ -1337,18 +1359,56 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     the thing a call touched. It exists only because the lookup HIT, so it is
     Keel's vocabulary by construction; ``Capability Boundaries`` and
     ``capability-boundaries`` both record ``capability_boundaries``. A MISS
-    raises before anything is recorded, because a miss's only "name" is the
-    caller's free text. Founder ruling 2026-10-04: the audit row only — this
-    value is deliberately not mirrored to PostHog (``mcp_tool_called``).
+    records no name, because a miss's only "name" is the caller's free text:
+    it records the one fact ``zero_result`` (agent-surface-quality M3) and
+    raises. A section served in full (a section read, or a long topic's lead
+    section) is recorded beside its document as ``doc_section``, the
+    document's own heading slug. Founder ruling 2026-10-04: the audit row
+    only — this value is deliberately not mirrored to PostHog
+    (``mcp_tool_called``).
     """
-    result = _resolve(args)
+    try:
+        result = _resolve(args)
+    except KeelError as err:
+        if getattr(err, "error_code", None) == "not_found":
+            # Agent-surface-quality M3 (wired by lane K1): a miss is recorded as a fact with no name (nothing was
+            # served, and the only name it has is the caller's text, which is never recorded).
+            record_measured(record_outcome, zero_result=True)
+        raise
+    record_measured(record_served, args, result)
+    return result
+
+
+def record_served(args: dict, result: OutcomeResult) -> None:
+    """Record which document (and section) a help answer served; run by :func:`_handler` through
+    ``keel.hosting.record_measured``, so a slip here never changes the answer."""
     if not args.get("topic", "").strip() or _listing_asked(result):
         record_outcome(doc_ref=_INDEX_DOC_REF)
-    else:
-        served = result.extra.get("topic") if isinstance(result.extra, dict) else None
-        if isinstance(served, str):
+        return
+    extra = result.extra if isinstance(result.extra, dict) else {}
+    served = extra.get("topic")
+    if isinstance(served, str):
+        # Agent-surface-quality M3 (wired by lane K1): with the document, the section served in full, if one.
+        # A section read's served name is `<doc>#<section>`, which the outcome's shape gate refuses as a
+        # `doc_ref` (so a section read recorded no document at all): the document and its section are
+        # recorded apart.
+        section = served_section(extra)
+        if section is None:
             record_outcome(doc_ref=served)
-    return result
+        else:
+            record_outcome(doc_ref=served.partition(_SECTION_MARK)[0], doc_section=section)
+
+
+def served_section(extra: dict) -> str | None:
+    """Agent-surface-quality M3 (wired by lane K1): the heading slug of the section an answer served in full: a
+    section read (its ``topic`` is ``<doc>#<slug>``) or a long topic's lead section beside its outline
+    (``section.address``, lane D item 4). The document's own slug (:func:`section_slug`), never the text asked;
+    ``None`` when no single section was served."""
+    lead = extra.get("section")
+    address = lead.get("address") if isinstance(lead, dict) else extra.get("topic")
+    if not isinstance(address, str) or _SECTION_MARK not in address:
+        return None
+    return address.rpartition(_SECTION_MARK)[2] or None
 
 
 def _resolve(args: dict, *, whole: bool = False) -> OutcomeResult:
@@ -1422,11 +1482,23 @@ def _resolve(args: dict, *, whole: bool = False) -> OutcomeResult:
             extra=extra,
         )
 
+    # Q7 (agent-surface-quality): a bare rule code is its rule, as `rule:<CODE>` reads it.
+    if _help_aliases.RULE_CODE.fullmatch(topic):
+        try:
+            answered = _rule_result(topic)
+        except KeelError as err:
+            if err.error_code != "not_found":
+                raise
+        else:
+            return _as_asked(
+                answered, topic, f"{topic} is a rule code; this is {_RULE_PREFIX}{topic}."
+            )
+
     # Q-11068: a name that means the listing, or a name no doc carries that a served skill or topic covers. After the
     # bundled lookup, so neither ever shadows a doc.
     if normalized in LISTING_TOPICS:
         return _listing_result(asked=topic)
-    nearest = _nearest_served(normalized)
+    nearest = _nearest_served(normalized) or _help_aliases.question_address(topic, _served)
     if nearest is not None:
         return _as_asked(
             _resolve({"topic": nearest}, whole=whole),
@@ -1458,12 +1530,34 @@ def _resolve(args: dict, *, whole: bool = False) -> OutcomeResult:
     )
     mentioned = _docs_mentioning(topic)
     mentioned_in = f"Mentioned in: {', '.join(mentioned)}. " if mentioned else ""
-    raise KeelError(
+    err = KeelError(
         f"Help topic not found: {topic!r}.",
         error_code="not_found",
         exit_code=3,
         suggestion=f"{did_you_mean}{matched}{mentioned_in}Known topics: {', '.join(available)}",
     )
+    # F4 (staging: "gold and stocks" answered a bare not_found, next_call null): a miss carries the call that reads
+    # the nearest thing it names, the first matching section, a near spelling or the doc that mentions the words, and
+    # with none of them the listing of every topic, one line each.
+    nearest = (
+        matches[0]["topic"]
+        if matches
+        else close[0]
+        if close
+        else mentioned[0]
+        if mentioned
+        else None
+    )
+    err.next_call = {
+        "tool": "keel_help",
+        "args": {"topic": nearest} if nearest else {},
+        "reason": (
+            f"The nearest topic to {topic!r}, {nearest}."
+            if nearest
+            else f"No topic or section mentions {topic!r}; the listing names every topic, one line each."
+        ),
+    }
+    raise err
 
 
 def _listing_result(asked: str | None = None) -> OutcomeResult:
@@ -1613,8 +1707,9 @@ def topic_outline(listed: str, body: str) -> dict:
     if len(lead) > LEAD_MAX_CHARS:
         lead = lead[: LEAD_MAX_CHARS - 1].rsplit(" ", 1)[0] + "…"
     levels = _levels(body)
+    sections = doc_sections(body)
     outline = []
-    for slug, title, text in doc_sections(body):
+    for slug, title, text in sections:
         row = {
             "address": f"{listed}{_SECTION_MARK}{slug}",
             "title": title,
@@ -1623,11 +1718,28 @@ def topic_outline(listed: str, body: str) -> dict:
         if levels.get(slug, 2) == 3:
             row["level"] = 3
         outline.append(row)
+    slug, title, text = sections[lead_section_index(sections, levels)]
     return {
         "lead": lead,
         "outline": outline,
-        "note": 'Each address reads one section: keel_help(topic="<address>").',
+        # Agent-surface-quality D4 (usage review report J §2(d)): help calls per session went from 2 to 4 when a long
+        # topic began answering with its outline; 60% of section reads followed a read of the same topic. The lead
+        # section rides the outline, so the common read is one call.
+        "section": {"address": f"{listed}{_SECTION_MARK}{slug}", "title": title, "body": text},
+        "note": 'The first section is in full below; each other address reads one section: keel_help(topic="<address>").',
     }
+
+
+def lead_section_index(sections: list[tuple[str, str, str]], levels: dict[str, int]) -> int:
+    """The index of a topic's lead section: its first section, or, where that section holds every one after it (a
+    title written as ``##`` over ``###`` sections), the first section inside it, so the lead is never the whole
+    topic again."""
+    i = 0
+    while i < len(sections) - 1 and all(
+        levels.get(later, 2) > levels.get(sections[i][0], 2) for later, _t, _x in sections[i + 1 :]
+    ):
+        i += 1
+    return i
 
 
 #: A section's whole strategy: a fenced block whose info string is exactly ``python`` (a fragment says
@@ -1782,9 +1894,23 @@ def _list_bundled_topics() -> list[str]:
     return [stem for stem, _subdir in _bundled_index().values()]
 
 
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
+_LISTED_LEVEL1_HELP = (
+    "Explains how Keel works: the strategy language, worked patterns for common strategies, what each measure "
+    "and result field means, costs, studies, screens and plan limits. Use this when it is unclear how to "
+    "express a rule, what a result means or how something is done in Keel; `topic` takes a topic name or a "
+    'question in words, and with none the topic names are listed. `topic="skills"` lists the step-by-step '
+    'methods (also MCP prompts) and `topic="skill:<name>"` returns one in full; `topic="rule:<CODE>"` '
+    "explains a validation issue code and `rules` lists them. Not for finding building blocks "
+    "(`keel_components_search`; one in full is `keel_components_get`)."
+)
+
 HELP = register(
     OutcomeTool(
         name="keel_help",
+        listed_level1_description=_LISTED_LEVEL1_HELP,
+        # The CLI and the local server, level 1 on: the same text (ASQ-18).
+        level1_description=_LISTED_LEVEL1_HELP,
         required_action="audit.read",
         cli_path=("help",),
         toolset="always",

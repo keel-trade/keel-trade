@@ -19,6 +19,8 @@ from keel.tools.outcomes import _bootstrap, get
 from keel.tools.outcomes._base import ToolContext
 from keel.tools.outcomes._handoff import HandoffRequired, builder_dex_start_handoff
 
+from ._live_server import DEPLOY, live_server
+
 
 MESSAGE = (
     "Cannot deploy — this would start trading xyz:NVDA on Hyperliquid's xyz dex, which you "
@@ -84,16 +86,10 @@ def test_the_helper_relays_the_sentence_and_the_link():
 def test_direct_deploy_relays_the_start_refusal(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("KEEL_ALLOW_DIRECT_DEPLOY", "1")
     from keel.permissions import write_arm
 
     write_arm(account_id="acct_1")
-    client = MagicMock()
-    client.post.side_effect = [
-        {"strategy_name": "Mixed", "derived_schedule": "0 0 * * *", "weights": []},
-        {"handoff_url": "https://app.usekeel.io/deploy?intent=tok", "intent_token": "tok"},
-        _conflict(DETAIL),
-    ]
+    client = live_server({DEPLOY: _conflict(DETAIL)})
     tool = get("keel_live_deploy")
     preview = tool.handler(
         {"strategy_id": "strat_abc", "account_id": "acct_1", "preview": True, "direct": True},
@@ -113,22 +109,18 @@ def test_direct_deploy_relays_the_start_refusal(tmp_path, monkeypatch):
     assert caught.value.reason == MESSAGE
     assert caught.value.action_url == APP_URL
     assert caught.value.blocked_action == "live_deploy"
-    assert client.post.call_count == 3  # the deploy was reached (non-vacuity)
+    assert client.post.call_args.args[0] == DEPLOY  # the deploy was reached (non-vacuity)
 
 
 def test_direct_deploy_relays_any_other_conflict_as_today(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("KEEL_ALLOW_DIRECT_DEPLOY", "1")
     from keel.permissions import write_arm
 
     write_arm(account_id="acct_1")
-    client = MagicMock()
-    client.post.side_effect = [
-        {"strategy_name": "Mixed", "derived_schedule": "0 0 * * *", "weights": []},
-        {"handoff_url": "https://app.usekeel.io/deploy?intent=tok", "intent_token": "tok"},
-        _conflict({"code": "DEPLOYMENT_EXISTS", "message": "Already deployed."}),
-    ]
+    client = live_server(
+        {DEPLOY: _conflict({"code": "DEPLOYMENT_EXISTS", "message": "Already deployed."})}
+    )
     tool = get("keel_live_deploy")
     preview = tool.handler(
         {"strategy_id": "strat_abc", "account_id": "acct_1", "preview": True, "direct": True},

@@ -27,22 +27,24 @@ if str(SDK_ROOT) not in sys.path:
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-# Level 1 (handoffs/D1.md §9): the reference is today's surface, the one a caller with level 1 off is served. The
-# Click tree is built when keel.cli.main is first imported, from that process's own /v1/me block, so it is built
-# here as an off caller's: no level 1 command, and a level 1 flag on an existing command hidden.
+# Level 1: the reference lists the tools and inputs production serves (coordinator ruling on agent-surface-quality
+# lane D6, Option A; ``check_surface_routing.today_outcomes`` and ``served_input_schema``). The Click tree is built
+# once per process, when keel.cli.main is first imported, from that process's level 1 state; the test suite pins it
+# off (tests/conftest.py), so it is built here as an off caller's in every process alike: a level 1 tool's row names
+# its declared CLI path, without the arguments and options the off tree does not carry.
 #
 # Q-7804: and as a caller Research is served, as the reference's research rows are (``_today()`` lists the research
 # tools). Run standalone, no login means Research off (``_research_local``), so the CLI had no ``keel research``
 # verb and every research row's arguments and options read "-"; the drift test passed only because the suite's
 # conftest pins Research on before this import. The generator now pins it the same way itself (the local read
 # answers True, nothing bound: ``research_served_bound()`` stays None, as in the suite, D-358).
+import check_surface_routing  # noqa: E402
 from keel.tools.outcomes import (  # noqa: E402
     OUTCOMES,
     _bootstrap,
     _research_local,  # noqa: E402
     _toolsets,  # noqa: E402
 )
-from keel.tools.outcomes._base import without_level1_inputs  # noqa: E402
 from keel.tools.outcomes._toolsets import (  # noqa: E402
     LEVEL1_OFF,
     default_toolsets,
@@ -75,8 +77,7 @@ AGENT_SURFACE = REPO_ROOT / "shared" / "agent-surface.json"
 
 
 def _today() -> dict:
-    """The registry without its level 1 tools, from its one owner (check_surface_routing.today_outcomes)."""
-    import check_surface_routing
+    """The registry production serves, from its one owner (check_surface_routing.today_outcomes)."""
 
     return check_surface_routing.today_outcomes()
 
@@ -84,7 +85,6 @@ def _today() -> dict:
 def _hosted_tools() -> frozenset[str]:
     """The hosted surface, from its one owner (check_surface_routing.hosted_tool_names):
     LISTED_PROFILE_TOOLS plus the screen tools while prod serves screens to every host."""
-    import check_surface_routing
 
     return check_surface_routing.hosted_tool_names()
 
@@ -124,10 +124,11 @@ def _param_label(prop: str, schema: dict) -> str:
 def _full_schema(tool) -> dict:
     """The local full surface's schema: an existing tool's paper form once the
     paper SDK is released (the CLI and local MCP server publish it; PT2-91),
-    without its level 1 inputs (today's schema, handoffs/D1.md §9)."""
+    with its level 1 inputs only while level 1 is served to every org (check_surface_routing.served_input_schema)."""
+
     if _toolsets.PAPER_SDK_RELEASED and tool.paper_input_schema is not None:
-        return without_level1_inputs(tool.paper_input_schema)
-    return without_level1_inputs(tool.input_schema)
+        return check_surface_routing.served_input_schema(tool.paper_input_schema)
+    return check_surface_routing.served_input_schema(tool.input_schema)
 
 
 def _full_description(tool) -> str:

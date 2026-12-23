@@ -1111,24 +1111,18 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
 
     # The portfolio summary answers `view="portfolio"`, or a call that names
     # neither a deployment nor a view. An EXPLICIT per-deployment view with no
-    # deployment is refused (Q-2270): it used to fall into the portfolio
+    # deployment reads the one running book when there is exactly one, and is
+    # refused otherwise (Q-2270, Q-11193): it used to fall into the portfolio
     # branch and come back as `view: portfolio`, the view nobody asked for.
+    inferred_note: str | None = None
     if view == "portfolio" or (deployment_id in ("", "all") and not requested_view):
         method, path = _VIEWS["portfolio"]
         effective_view = "portfolio"
         effective_id = "all"
     else:
         if deployment_id in ("", "all"):
-            raise KeelError(
-                f"view={requested_view!r} reads one deployment, and no `deployment_id` "
-                "was given; nothing was read.",
-                error_code="missing_deployment_id",
-                exit_code=2,
-                suggestion=(
-                    "Pass `deployment_id` for that view, or view='portfolio' (or no "
-                    "arguments) for the summary across every deployment."
-                ),
-            )
+            # Q-11193: read-only, so the one running book is the answer when there is exactly one.
+            deployment_id, inferred_note = _infer_deployment(ctx, requested_view)
         method, path_template = _VIEWS[view]
         path = path_template.replace("{id}", seg(deployment_id))
         effective_view = view
@@ -1264,6 +1258,8 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
 
     # Level 1: one paper book's facts and record per bar, read before any listed projection.
     book_blocks: dict[str, Any] = {}
+    # What leads the answer, right after `view` (the text a hosted model reads is this answer in key order).
+    lead_blocks: dict[str, Any] = {}
     if effective_view == "overview" and is_paper and _toolsets.level1_on(BOOKS_CAPABILITY):
         book_blocks = _book_blocks(client, effective_id, detail_row, overview_extra.get("curve"))
         # 3C-20: a pending performance block's reason in words beside its code.
@@ -1306,7 +1302,15 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
 
         left_off = left_off_call()
         if left_off is not None:
-            book_blocks["left_off"] = left_off
+            # Agent-surface-quality (lane K3): said right after `view`, before the books' rows (report H §3.3: after
+            # them, a summary of many books pushed it to the end of the text a model reads).
+            lead_blocks["left_off"] = left_off
+        # K3: an all-books read that found nothing running says so and names a first step (`_monitor_next`).
+        from ._monitor_next import nothing_running_blocks
+
+        lead_blocks.update(
+            nothing_running_blocks(client, data, paper_section, paper_read=_labels_shown())
+        )
 
     if listed:
         # The directory connector's result (Q-2268): a deployment row is the
@@ -1398,6 +1402,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         extra={
             "view": effective_view,
             **({"label": label} if label else {}),
+            **lead_blocks,
             **({"portfolio_note": book_blocks.pop("portfolio_note")} if paper_first else {}),
             **(paper_section if paper_first else {}),
             "freshness": _freshness_for(effective_view, paper=is_paper),
@@ -1408,9 +1413,86 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             **overview_extra,
             **book_blocks,
             **({"limit_note": limit_note} if limit_note else {}),
+            **({"deployment_note": inferred_note} if inferred_note else {}),
             "render": render,
         },
     )
+
+
+#: How many active books the inference reads (Q-11193): one is the answer, more are listed with a call each, and a
+#: page past this many says there are more rather than listing them all.
+_INFER_READ = 10
+
+
+def _infer_deployment(ctx: ToolContext, requested_view: str) -> tuple[str, str]:
+    """The one active book a per-deployment view names when no ``deployment_id`` was given (Q-11193).
+
+    ONE list read of the active books (``GET /v1/deployments``: deploying, live or paused) of the classes this
+    profile serves: ``all`` where paper books are shown (``_labels_shown``), else ``real`` only, so a paper book the
+    listed profile does not serve is never inferred or named. Exactly one: its id and a note saying it was inferred.
+    None, several, or a list that cannot be read: the ``missing_deployment_id`` refusal, naming each book with the
+    one call that reads it. Only this read-only tool infers; the write tools (live control and update, paper
+    control) keep refusing a missing id."""
+    from ._pagination import extract_paginated
+
+    paper = _labels_shown()
+    try:
+        listed = ctx.get_client().get(
+            "/v1/deployments",
+            headers=AGENT_TELEMETRY_HEADERS,
+            capital_class="all" if paper else "real",
+            limit=_INFER_READ,
+        )
+        # A shape that is no list is "could not tell", never "no book" (extract_paginated reads it as empty).
+        rows, more = extract_paginated(listed) if isinstance(listed, (dict, list)) else (None, None)
+    except KeelError:
+        rows, more = None, None
+    books = [
+        row
+        for row in rows or []
+        if isinstance(row, dict)
+        and isinstance(row.get("deployment_id"), str)
+        and row["deployment_id"]
+        and (paper or _venue_class(row) != "practice")
+    ]
+    if len(books) == 1 and not more:
+        book = books[0]
+        name = book.get("name") or book.get("strategy_name")
+        named = f"{name} ({book['deployment_id']})" if name else book["deployment_id"]
+        return book["deployment_id"], (
+            f"No `deployment_id` was given; this is the one running book, {named}. Pass "
+            "`deployment_id` to read another."
+        )
+    calls = [
+        {
+            "deployment_id": book["deployment_id"],
+            "name": book.get("name") or book.get("strategy_name"),
+            "next_call": {
+                "tool": "keel_live_monitor",
+                "args": {"deployment_id": book["deployment_id"], "view": requested_view},
+            },
+        }
+        for book in books
+    ]
+    if rows is None:
+        found = "and the running books could not be listed"
+    elif not books:
+        found = "and no book is running"
+    else:
+        found = f"and {_plural(len(books), 'book')}{' or more' if more else ''} running"
+    err = KeelError(
+        f"view={requested_view!r} reads one deployment, no `deployment_id` was given, {found}; "
+        "nothing of that view was read.",
+        error_code="missing_deployment_id",
+        exit_code=2,
+        suggestion=(
+            "Pass `deployment_id` for that view (each running book below names its call), or "
+            "view='portfolio' (or no arguments) for the summary across every deployment."
+        ),
+    )
+    if calls:
+        err.detail = {"code": "missing_deployment_id", "books": calls}
+    raise err
 
 
 def capped_limit_note(view: str, cap: int, args: dict) -> str:
@@ -1479,30 +1561,49 @@ _LISTED_PAPER_DESCRIPTION = (
     "paper runs, labelled by `venue`, in their own section."
 )
 
-#: Level 1's description (the CLI and the local server, while level 1 is on): the same views, what level 1 adds,
-#: and no tool a full-profile surface may not list (Q-9642: the default local server does not list the live tools).
+#: The hosted new copy's two parts on a host with paper runs (agent-surface-quality, lane K3): the opening (the
+#: person's question, when the tool applies, what it is not for) and the views with their freshness. The level 1
+#: edits below put them in place of each host's reviewed sentences; the local text is the two with its own facts after.
+_LEVEL1_OPENING_WORDS = (
+    "How the account's running strategies are doing: reads the paper runs and real-money strategies "
+    "running on this account, with positions, equity, P&L, stats and recent orders. Use this when the "
+    "person asks how their strategies, portfolio or paper runs are doing, or what is running. Not for a "
+    "backtest's result (`keel_backtest_summarize`). Read-only: a paper run is paused, updated or stopped "
+    "with `keel_paper_control`, and a real-money strategy is acted on in the Keel web app "
+    "(`keel_app_link` returns the link)."
+)
+_LEVEL1_VIEWS_WORDS = (
+    "`view` picks a slice (overview, positions, equity, pnl, stats, weights, portfolio, …); with "
+    "no arguments it is the portfolio summary, paper runs in their own section labelled by "
+    "`venue`, and `deployment_id` narrows to one. `freshness` qualifies the data: `positions` is "
+    "a live read of the caller's linked Hyperliquid account, a snapshot that can include holdings"
+    " beyond one running strategy."
+)
+
+#: Level 1's description on the CLI and the local server: the hosted text (ASQ-18: one text for every consumer), then
+#: what only these surfaces serve (the rows' two profit figures, a paper run's `book` and `comparison`, the
+#: executions view's inputs). No tool a full-profile surface may not list (Q-9642: the default local server does not
+#: list the live tools).
 _LEVEL1_DESCRIPTION = (
-    "Read-only monitoring of live deployments and simulated (paper) runs: overview, positions, equity, P&L, stats, "
-    "weights, weights-history, executions, orders, trades, funding events, or the portfolio summary, one `view` "
-    "at a time. It changes nothing. With no arguments it returns the portfolio summary across every deployment, "
-    "paper runs in their own section labelled by `venue`; each row's `total_pnl` is realised profit on closed "
-    "trades, and its `book_return` is the return including open positions on its starting capital. "
-    "`deployment_id` narrows to one. A paper run's overview also carries its `book`: the version it runs and the "
-    'newest, what it rests on and its terms, its gap to its test ("not measured yet" until a same-period '
-    "comparison exists), when an idle pause falls, why it is paused, and its slot's line in order (each version, "
-    "when it ran, its return, why it changed); and `comparison`, its record per bar against Keel's own run of its "
-    "version over the same days. `freshness` qualifies the data: `positions` is a live read of the linked "
-    "Hyperliquid account at request time (a snapshot that can include holdings beyond one deployment); the other "
-    "views are recorded backend state that can lag the web dashboard. Executions view: `expand_orders=true` "
-    "returns the child orders behind each attempt's counts, and `execution_run_id` narrows to one bar; a row's "
-    "`quality_summary` carries the `session_id` and `intent_rev` of that episode's receipt (`keel_live_receipt`). "
-    "Paper runs are changed with `keel_paper_control`; live deployments are started and changed in the Keel web "
-    "app or by the opt-in live tools."
+    _LEVEL1_OPENING_WORDS
+    + " "
+    + _LEVEL1_VIEWS_WORDS
+    + " Each summary row's `total_pnl` is realised profit on closed trades, and its `book_return` is the return "
+    "including open positions on its starting capital. A paper run's overview also carries its `book`: the version "
+    'it runs and the newest, what it rests on and its terms, its gap to its test ("not measured yet" until a '
+    "same-period comparison exists), when an idle pause falls, why it is paused, and its slot's line in order (each "
+    "version, when it ran, its return, why it changed); and `comparison`, its record per bar against Keel's own run "
+    "of its version over the same days. The recorded views can lag the web dashboard. Executions view: "
+    "`expand_orders=true` returns the child orders behind each attempt's counts, and `execution_run_id` narrows to "
+    "one bar; a row's `quality_summary` carries the `session_id` and `intent_rev` of that episode's receipt "
+    "(`keel_live_receipt`). Live deployments are started and changed in the Keel web app or by the opt-in live tools."
 )
 
 #: Level 1, the hosted connector (QD-85): this tool's reviewed listed copy differs by host, so its new copy
 #: is edits to the copy each host is served (`_base.listed_level1_text`), instructions to the model taken out
 #: and no fact cut; served only to a caller whose block says `hosted_definitions: "new"`.
+#: Agent-surface-quality (spec 01 §3, lane K3): each host's opening now says the person's question, when the tool
+#: applies and what it is not for (the last two edits: a host with paper runs, and one without). Sources: handoffs/K3.md.
 _LISTED_LEVEL1_EDITS = (
     (
         (
@@ -1513,17 +1614,28 @@ _LISTED_LEVEL1_EDITS = (
             "other views are recorded backend state. With no arguments the portfolio summary lists paper "
             "runs, labelled by `venue`, in their own section."
         ),
-        (
-            "`view` picks a slice (overview, positions, equity, pnl, stats, weights, portfolio, …); with "
-            "no arguments it is the portfolio summary, paper runs in their own section labelled by "
-            "`venue`, and `deployment_id` narrows to one. `freshness` qualifies the data: `positions` is "
-            "a live read of the caller's linked Hyperliquid account, a snapshot that can include holdings"
-            " beyond one running strategy; the other views are recorded backend state."
-        ),
+        _LEVEL1_VIEWS_WORDS,
     ),
     (
-        "acting on one happens in the Keel web app (`keel_app_link` returns the link).",
-        "each is acted on in the Keel web app (`keel_app_link` returns the link).",
+        (
+            "Read-only monitoring of the strategies and simulated paper runs on the caller's account; a paper "
+            "run is paused, updated or stopped with `keel_paper_control`. Acting on a real-capital strategy "
+            "happens in the Keel web app (`keel_app_link` returns the link)."
+        ),
+        _LEVEL1_OPENING_WORDS,
+    ),
+    (
+        (
+            "Read-only monitoring of the strategies running on the caller's account; acting on one happens in "
+            "the Keel web app (`keel_app_link` returns the link)."
+        ),
+        (
+            "How the account's running strategies are doing: reads the strategies running on this account, with "
+            "positions, equity, P&L, stats and recent orders. Use this when the person asks how their strategies "
+            "or portfolio are doing, or what is running. Not for a backtest's result "
+            "(`keel_backtest_summarize`). Read-only: each is acted on in the Keel web app (`keel_app_link` "
+            "returns the link)."
+        ),
     ),
 )
 

@@ -136,6 +136,28 @@ TERMS_ON_A_BOOK = (
 )
 
 
+#: agent-surface-quality (lane K1): what a later conversation reads a record back with. The overview holds the open
+#: records, the newest decisions and findings and the preferences in force; `near` lists the records about one thing
+#: (the read :data:`TERMS_ON_A_BOOK` names).
+FIND_LINE_ABOUT = (
+    'In a later conversation keel_find returns this record: question="overview" lists the account\'s open records, '
+    'newest decisions and findings, and question="near" with ref="{about}" lists the records about it.'
+)
+FIND_LINE_ACCOUNT = (
+    'In a later conversation keel_find with question="overview" returns it, with the account\'s open records and the '
+    "preferences in force."
+)
+
+
+def find_line_of(record: dict[str, Any]) -> str:
+    """One sentence: the read that returns ``record`` in a later conversation, with its reference filled in."""
+    about = record.get("about") if isinstance(record.get("about"), dict) else None
+    ref = about.get("ref") if about else None
+    if record.get("kind") == "preference" or not isinstance(ref, str) or not ref:
+        return FIND_LINE_ACCOUNT
+    return FIND_LINE_ABOUT.format(about=ref)
+
+
 def records_url(ctx: ToolContext, *, about: str | None = None, kind: str | None = None) -> str:
     """keel-app's records page for ``ctx``, narrowed to what a record is ``about`` (a reference) or to a ``kind``."""
     return _with_query(f"{app_base(ctx)}/records", {"about": about, "kind": kind})
@@ -194,8 +216,11 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             error_code="invalid_response",
         )
     extra: dict[str, Any] = {
-        "record": record,
+        # agent-surface-quality (lane K1; report I §2.7: nothing at the end of a session said what the next one
+        # finds): where it went and the read that returns it later lead the answer, ahead of the stored record.
         "where": where_of(record),
+        "find_line": find_line_of(record),
+        "record": record,
         # R8W item 6 (host walk 2026-12-16b P6: after a decision record, "Where do I see my notes?" -> "I can't see
         # the app's layout"): the answer names the page it links, as keel_find and the notes tools already do.
         "records_line": records_line(ctx, **_narrow_for(record)),
@@ -221,16 +246,19 @@ INPUT_SCHEMA: dict[str, Any] = {
             "type": "string",
             "enum": list(KINDS),
             "description": (
-                "hypothesis (`tests` or `fact`), terms (`terms`), finding (`fact`), decision or review (`choice`), "
-                "stated_fact (`stated`), preference (`prefers`; no `about`: it is the account)."
+                "finding: what a result showed (`fact`). decision: what was chosen about a strategy (`choice`). "
+                "review: a later look at one, with its `choice` and the next date (`review_next_on`). hypothesis: "
+                "what a change is expected to do, said before its test (`tests` or `fact`). terms: the bars a run is "
+                "judged by (`terms`). stated_fact: a figure from outside Keel (`stated`). preference: a standing "
+                "choice for later runs (`prefers`; no `about`: it is the account)."
             ),
         },
         "about": {
             "type": "string",
             "description": (
-                "The reference of the thing it is about: a strategy, a version, a run, a comparison, a study or "
-                "its output, a book, a slot, a portfolio, a project. A version that can move (`@HEAD`, a tag) is "
-                "refused."
+                "The reference of the thing it is about, as an answer returned it (`str_…@3`, `btr_…`, `stu_…`, "
+                "`dep_…`): a strategy, a version, a run, a comparison, a study or its output, a book, a slot, a "
+                "portfolio, a project. A version that can move (`@HEAD`, a tag) is refused."
             ),
         },
         "choice": {
@@ -302,21 +330,25 @@ LISTED_INPUT_SCHEMA = listed_schema(
     },
 )
 
-DESCRIPTION = (
-    "Add one record about a thing Keel holds (`about`, any reference): a hypothesis and what it tests, terms (up "
-    "to eight bars on measure ids, judged on a date, after a count of bars or trades, or at every review), a "
-    "finding, a decision or a review with its `choice`, a fact stated from outside Keel, or a preference on the "
-    "account (costs, cash, period, universe, measures, bars, report). Each call appends one record; none is "
-    "edited or removed, and a correction is a new record that `answers` the earlier one. A decision that sets a "
-    "strategy aside or retires it changes the stage Keel shows. A retried call adds a second record. Records are "
-    "found with `keel_find` and read with `keel_get`."
+#: The hosted copy (agent-surface-quality spec 01 §3, lane K1): what the person would call it first, then when a
+#: record is worth writing, then the sibling tools it is not, then the facts the December copy carried.
+LISTED_DESCRIPTION = (
+    "Saves what was learned or decided so a later conversation can pick it up: a finding, a decision with its "
+    "`choice`, a hypothesis, terms, a stated outside fact or an account preference. Use this when a "
+    "comparison, check or study has reached a conclusion (keep, change, set aside, retire), when the person "
+    "says what they expect or what bar a result has to clear before a test, or when they state a rule for "
+    "every later run (costs, period, coins). `about` names the strategy, version, run, study or book; "
+    "`keel_find` returns records as the account's history. A decision that sets a strategy aside or retires "
+    "it changes the stage Keel shows. Not for changing a strategy (`keel_strategy_compose`) or a free-text "
+    "note on one (`keel_strategy_notes_add`). Append-only: a correction `answers` the earlier record."
 )
 
-LISTED_DESCRIPTION = (
-    "Adds one record about anything Keel holds: a hypothesis, terms, a finding, a decision or review with its "
-    "`choice`, a stated outside fact, or an account preference. Terms: bars on measure ids and when they are "
-    "judged; `about` is the thing (any reference). Append-only: a correction `answers` the earlier record. A decision that sets a strategy "
-    "aside or retires it changes the stage Keel shows."
+#: The CLI and the local server read the same text (ASQ-18), then the two facts that are theirs: a retried call
+#: is a second record, and `keel_get` (not on the hosted connector) reads one.
+DESCRIPTION = (
+    LISTED_DESCRIPTION
+    + " A retried call adds a second record. Records are found with `keel_find` and read "
+    "with `keel_get`."
 )
 
 TOOL = register(

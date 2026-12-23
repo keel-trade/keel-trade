@@ -6,7 +6,10 @@ BM25 over fields (BM25F) on one index of components and knowledge sections, with
 * the concept layer: the ``composition_patterns`` topic's own ``concept:`` / ``cannot:`` lines, indexed as a field
   of their section and used as a pin (a query that names a concept phrase leads with that section, as K4 did);
 * the vocabulary map (``vocabulary.py``), adding Keel's words for a person's at half weight;
-* the name pin: a component whose every name word is in the query leads ("rolling mean" names ``RollingMean``).
+* the name pin: a component whose every name word is in the query leads ("rolling mean" names ``RollingMean``);
+* the alias pin: an abbreviation or a curated name hint ("ema" is ``EWMA``), or a name written as one word
+  ("supertrend"), names its component (agent-surface-quality Q4); :func:`correct` reads a word at one edit from one
+  component name when the words find nothing.
 
 Plain Python, no dependency, the same bytes on every surface (hosted, the local server, the CLI). Stage 2 of the
 spec (a second ranking fused by rank, or a reranker) slots in as another arm in :func:`rank`; the index's documents
@@ -24,7 +27,7 @@ from functools import lru_cache
 from importlib import resources
 from typing import Any
 
-from .vocabulary import VOCABULARY
+from .vocabulary import ABBREVIATIONS, VOCABULARY
 
 
 #: Words that carry no meaning for a search.
@@ -143,10 +146,14 @@ def keyword_matches(components: list[dict[str, Any]], keyword: str) -> list[dict
         return list(components)
     spaced = _SEPARATORS.sub(" ", kw)
     word_start = re.compile(r"(?<![a-z0-9])" + re.escape(kw))
-    named = [
+    by_name = {c.get("name"): c for c in components}
+    # Q4: the components an alias or the name written as one word names lead ("ema" keeps EWMA, which it is not inside)
+    named = [by_name[n] for n in aliased(kw, [n for n in by_name if n])]
+    named += [
         c
         for c in components
-        if kw in (c.get("name") or "").lower() or spaced in split_name(c.get("name") or "")
+        if c not in named
+        and (kw in (c.get("name") or "").lower() or spaced in split_name(c.get("name") or ""))
     ]
     seen = {id(c) for c in named}
     described = [
@@ -155,6 +162,89 @@ def keyword_matches(components: list[dict[str, Any]], keyword: str) -> list[dict
         if id(c) not in seen and word_start.search((c.get("description") or "").lower())
     ]
     return named + described
+
+
+@lru_cache(maxsize=1)
+def alias_map() -> dict[str, tuple[str, ...]]:
+    """Every alias a search reads, lower case: :data:`~keel.search.vocabulary.ABBREVIATIONS` and the curated
+    unknown-name hints (``COMPONENT_NAME_HINTS``, 17 entries; the vendored ``pipeline_engine`` copy ships in the
+    wheel). A pattern hint (``EWMAC``) names every component its recipe uses."""
+    from pipeline_engine.dsl.component_names import COMPONENT_NAME_HINTS
+
+    out: dict[str, tuple[str, ...]] = {
+        key.lower(): hint.targets for key, hint in COMPONENT_NAME_HINTS.items()
+    }
+    for key, targets in ABBREVIATIONS.items():
+        out[key.lower()] = tuple(dict.fromkeys((*out.get(key.lower(), ()), *targets)))
+    return out
+
+
+def aliased(text: str, names: Collection[str], *, max_words: int | None = None) -> list[str]:
+    """The components ``text`` names by an alias or by its name written as one word, in the order said: the whole
+    query with its words joined, read against the aliases only (``rate of change`` is the hint ``RateOfChange``),
+    then each word, against the aliases and the names (``ema`` is ``EWMA``; ``supertrend`` is ``SuperTrend``). A name
+    said in its words ("rolling mean") is the name split's to find, never found by joining the words back. Only names
+    in ``names``. A word alone names a component only in a query of at most ``max_words`` search words (a longer one
+    is describing, as :data:`NAME_PIN_ONE_WORD` reads it)."""
+    raw = [w.lower() for w in _RAW.findall(text or "")]
+    if not raw:
+        return []
+    joined_names = {n.lower(): n for n in names}
+    aliases = alias_map()
+    keys = [("".join(raw), False)]
+    if max_words is None or len(words(text)) <= max_words:
+        keys += [(w, True) for w in raw]
+    out: list[str] = []
+    for key, as_name in keys:
+        named = (joined_names[key],) if as_name and key in joined_names else ()
+        for target in (*aliases.get(key, ()), *named):
+            if target in names and target not in out:
+                out.append(target)
+    return out
+
+
+def one_edit(a: str, b: str) -> bool:
+    """``a`` and ``b`` differ by one insertion, deletion, substitution or swap of two neighbours."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        diffs = [i for i in range(len(a)) if a[i] != b[i]]
+        return len(diffs) == 1 or (
+            len(diffs) == 2
+            and diffs[1] == diffs[0] + 1
+            and a[diffs[0]] == b[diffs[1]]
+            and a[diffs[1]] == b[diffs[0]]
+        )
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    return any(long_[:i] + long_[i + 1 :] == short for i in range(len(long_)))
+
+
+#: The shortest word a one-edit correction is tried for (``rsii``); a shorter one has too many neighbours.
+CORRECT_MIN = 4
+
+
+def correct(
+    text: str, *, index: Index | None = None, names: Collection[str] | None = None
+) -> dict[str, str]:
+    """``{asked: used}`` for each word of ``text`` the index holds nowhere and no alias names, where exactly one
+    component name (lower case) or, failing that, exactly one indexed word is one edit away (``rsii`` is ``rsi``;
+    ``supertrnd`` is ``supertrend``). Empty when every word is known or none has a single neighbour. ``names``: the
+    component names a correction may use (default: every component in the index)."""
+    idx = load_index() if index is None else index
+    pool = {n.lower() for n in (idx.names if names is None else names)}
+    aliases = alias_map()
+    out: dict[str, str] = {}
+    for word in dict.fromkeys(w.lower() for w in _RAW.findall(text or "")):
+        if len(word) < CORRECT_MIN or word in STOP or word in aliases or word in pool:
+            continue
+        if stem(word) in idx.idf:
+            continue
+        near = sorted(n for n in pool if one_edit(word, n))
+        if not near:
+            near = sorted(t for t in idx.idf if len(t) >= CORRECT_MIN - 1 and one_edit(word, t))
+        if len(near) == 1:
+            out[word] = near[0]
+    return out
 
 
 def expand(text: str, vocabulary: dict[str, str] | None = None) -> tuple[list[str], list[str]]:
@@ -362,7 +452,15 @@ def rank(
         Hit(name, "component", by_id[name].score if name in by_id else 0.0, "name")
         for name in named
     ]
-    named_set = set(named)
+    # The alias pin (agent-surface-quality Q4): a component an abbreviation or a curated hint names ("ema" is EWMA),
+    # or whose name the query writes as one word ("supertrend"), follows the components the query names in full.
+    visible = [n for n in idx.names if allowed(idx.position[n])]
+    pins += [
+        Hit(name, "component", by_id[name].score if name in by_id else 0.0, "alias")
+        for name in aliased(text, visible, max_words=NAME_PIN_ONE_WORD)
+        if name not in named
+    ]
+    named_set = {p.id for p in pins}
     return head + pins + [h for h in rest if h.id not in named_set]
 
 

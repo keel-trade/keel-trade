@@ -22,7 +22,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 
-PAPER_TOOLS = ("keel_paper_deploy", "keel_paper_control")
+PAPER_TOOLS = ("keel_paper_deploy", "keel_paper_control", "keel_paper_renew")
 
 
 @contextmanager

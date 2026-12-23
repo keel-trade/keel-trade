@@ -197,13 +197,17 @@ def test_the_boundary_owners_and_counts_are_heads():
         "research and backtests; it cannot place orders, move funds or connect wallets; "
         "strategies that are running are managed in the Keel web app"
     )
-    assert _text_violations("probe", "text", "paper trading"), "an allowance applies off"
+    # "paper deploy", not "paper trading": "trading" is a native word since lane R (ASQ-8), as test_policy_scan reads.
+    assert _text_violations("probe", "text", "paper deploy"), "an allowance applies off"
     # HEAD's 29, plus the 2 paper tools and the 4 screen tools while prod serves
     # each to every host (Q-9838: paper is read from KEEL_LISTED_PAPER_HOSTS).
     checker = _load_checker()
     paper = 2 if checker.prod_listed_paper_all_hosts() else 0
     screens = 4 if checker.prod_listed_screens_all_hosts() else 0
-    assert checker.compute_numbers()["tool_count"] == 29 + paper + screens
+    # ... and the 3 research and 5 level 1 tools while keel-api serves each to every org (lane D6).
+    research = 3 if checker.research_every_org() else 0
+    level1 = 5 if checker.level1_every_org() else 0
+    assert checker.compute_numbers()["tool_count"] == 29 + paper + screens + research + level1
 
 
 def _load_checker():

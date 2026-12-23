@@ -14,7 +14,7 @@ from typing import Any
 from keel.errors import KeelError
 
 from . import register
-from ._base import OutcomeResult, OutcomeTool, ToolContext
+from ._base import OutcomeResult, OutcomeTool, ToolContext, with_edits
 from ._ownership import (
     EVIDENCE_CAPABILITY,
     fetch_projection,
@@ -121,6 +121,32 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     )
 
 
+_DESCRIPTION = (
+    "Report what evidence a saved strategy has and still lacks — a brief, a "
+    "baseline backtest, named failure modes — and the one next step; a backtest is "
+    "`keel_backtest_run`. Returns "
+    "`next_recommended_action`, `missing_evidence`, a "
+    "`projection` (stage, latest run id and metrics), and `projection_available` "
+    "with `unavailable_reason` when the strategy is not visible to the caller."
+)
+
+#: The level 1 copy as edits of :data:`_DESCRIPTION`, hosted and local alike.
+_LEVEL1_EDITS = (
+    (
+        "Report what evidence a saved strategy has and still lacks — a brief, a baseline backtest, named "
+        "failure modes — and the one next step;",
+        "What evidence a saved strategy has and lacks (a brief, a baseline backtest, named failure modes) "
+        "and the one next step;",
+    ),
+    # agent-surface-quality (spec 01 §3, lane K1): when the read applies.
+    (
+        "a backtest is `keel_backtest_run`. Returns",
+        "a backtest is `keel_backtest_run`. Use this when the person asks whether a strategy is ready or "
+        "what evidence it still lacks. Returns",
+    ),
+)
+
+
 OWNERSHIP_STATUS = register(
     OutcomeTool(
         name="keel_strategy_readiness",
@@ -131,23 +157,11 @@ OWNERSHIP_STATUS = register(
         # (next_recommended_action / missing_evidence) and keel-api's
         # strategy-work projection (spec 20). Plain words only (Q-2080): the
         # in-app "maturation arc" vocabulary is the chat's, not this surface's.
-        description=(
-            "Report what evidence a saved strategy has and still lacks — a brief, a "
-            "baseline backtest, named failure modes — and the one next step; a backtest is "
-            "`keel_backtest_run`. Returns "
-            "`next_recommended_action`, `missing_evidence`, a "
-            "`projection` (stage, latest run id and metrics), and `projection_available` "
-            "with `unavailable_reason` when the strategy is not visible to the caller."
-        ),
+        description=_DESCRIPTION,
         # Q-11050: the same facts in fewer words, for the new definitions.
-        listed_level1_description=(
-            (
-                "Report what evidence a saved strategy has and still lacks — a brief, a baseline backtest, named "
-                "failure modes — and the one next step;",
-                "What evidence a saved strategy has and lacks (a brief, a baseline backtest, named failure modes) "
-                "and the one next step;",
-            ),
-        ),
+        listed_level1_description=_LEVEL1_EDITS,
+        # The CLI and the local server, level 1 on: the same text (ASQ-18).
+        level1_description=with_edits(_DESCRIPTION, _LEVEL1_EDITS),
         input_schema={
             "type": "object",
             "required": ["strategy_id"],

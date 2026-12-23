@@ -164,16 +164,20 @@ def left_out_page(results: dict[str, Any]) -> dict[str, Any]:
 #: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
 #: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
 #: Q-11050: the contract list is `keel_components_get`'s own (its description lists it), so it is named, not repeated.
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
 _LISTED_LEVEL1_COMPONENTS_GET_MANY = (
     "Fetches the full contracts of several components in one call, each as `keel_components_get` reads one "
-    "(finding them is `keel_components_search`), with found / missing counts. An unknown name is reported as "
-    "missing, not a failed call."
+    "(finding them is `keel_components_search`), with found / missing counts. Use this when a search has "
+    "named the candidates, before writing them into a strategy: each contract has the input and output types, "
+    "the required settings and the slots it reads. An unknown name is reported as missing, not a failed call."
 )
 
 COMPONENTS_DETAIL_BATCH = register(
     OutcomeTool(
         name="keel_components_get_many",
         listed_level1_description=_LISTED_LEVEL1_COMPONENTS_GET_MANY,
+        # The CLI and the local server, level 1 on: the same text (ASQ-18).
+        level1_description=_LISTED_LEVEL1_COMPONENTS_GET_MANY,
         required_action="component.read",
         cli_path=("components", "describe-batch"),
         toolset="read-only",

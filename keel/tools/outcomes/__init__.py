@@ -70,6 +70,7 @@ def _bootstrap() -> None:
     # Order is the §4 inventory in the spec.
     from . import (  # always-loaded pilot trio  # components family
         accounts,
+        accounts_connect,
         accounts_safety,
         audit,
         auth_login,
@@ -90,6 +91,7 @@ def _bootstrap() -> None:
         feedback,
         find,
         get_by_ref,
+        indicator_screen,
         library,
         live_control,
         live_deploy,
@@ -151,6 +153,7 @@ def _bootstrap() -> None:
         use_preview,
         use_upgrade,
         view_describe,
+        work_list,
     )
     from . import help as _help
 
@@ -166,7 +169,7 @@ def _bootstrap() -> None:
 #: The paper family modules (S06 §3.2, §3.6), imported by
 #: :func:`_register_paper_modules` and only while the paper SDK is released.
 #: Each paper tool's task appends its module here as it lands.
-_PAPER_MODULES: tuple[str, ...] = ("paper_deploy", "paper_control")
+_PAPER_MODULES: tuple[str, ...] = ("paper_deploy", "paper_control", "paper_renew")
 
 
 def _register_paper_modules() -> None:

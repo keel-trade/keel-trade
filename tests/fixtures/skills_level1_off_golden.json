@@ -10,8 +10,8 @@
         "sha256": "d84cbe264b4d3c1c012020866cfdfa6687716e76d46354e69e17e2a02ab013d9"
       },
       "deploy-and-monitor": {
-        "bytes": 4668,
-        "sha256": "55381dcb7038f55e61dd2ea2f355466ff9dc62bb0fcb9f5da1525189e8aea021"
+        "bytes": 4866,
+        "sha256": "dfa735f86502b2fdf6379e7fcfdd1460b2734bba353877637fd8af39d2ab79df"
       },
       "overfit-check": {
         "bytes": 4981,
@@ -85,6 +85,7 @@
     "2026-12-17 (J5)": "QD-103 (lane J5, Q-10944): the bundled skills' last \"Do not\" lines became facts: deploy-and-monitor's go-live handoff line, portfolio-review's day / week / MTD line and its main-account line, recover-from-error's \"Step 6 — Do not loop\" heading (now \"When the loop does not converge\"), strategy-fork-and-iterate's brand-new-strategy line; every other byte kept; the renderings that moved: full/strategy-fork-and-iterate, full/deploy-and-monitor, full/portfolio-review, full/recover-from-error, listed/strategy-fork-and-iterate, listed/portfolio-review, listed/recover-from-error. Handoff J5 lists each line; the golden rebased by NINT4.",
     "2026-12-17 (SKILLS)": "The founder's rule (2026-12-17, guide, do not discourage; lane TONE's finding, lane SKILLS): backtest-and-analyze's Step 3 line \"unusual for a real edge; say so plainly\" became the fact (\"rare for an edge that lasts\") with overfit-check as the person's option; every other byte kept; the renderings that moved: full/backtest-and-analyze, listed/backtest-and-analyze. Handoff SKILLS lists the line.",
     "2026-12-19": "Claude plugin directory validation (MCP_FORWARDS_CREDENTIAL_ENV) read the verb \"pass\" as a password; five skills reword it (pass -> set/give, \"First-pass\" -> \"A first\", \"read-only pass\" -> \"read-only check\", \"second pass\" -> \"second run\"), every other byte kept; the renderings that moved: full/strategy-creation, full/screen-creation, full/strategy-fork-and-iterate, full/overfit-check, full/recover-from-error, listed/strategy-creation, listed/screen-creation, listed/strategy-fork-and-iterate, listed/overfit-check, listed/recover-from-error",
-    "2026-12-20": "Claude plugin directory policy (\"Commands in the plugin's text\") reads \"$X\" as a variable; backtest-and-analyze says \"add a fixed amount every week\" instead of \"add $X a week\", every other byte kept; the renderings that moved: full/backtest-and-analyze, listed/backtest-and-analyze"
+    "2026-12-20": "Claude plugin directory policy (\"Commands in the plugin's text\") reads \"$X\" as a variable; backtest-and-analyze says \"add a fixed amount every week\" instead of \"add $X a week\", every other byte kept; the renderings that moved: full/backtest-and-analyze, listed/backtest-and-analyze",
+    "2026-12-22": "agentic-finance (lanes O and T): deploy-and-monitor's full text said direct=true is inert unless an environment variable is set; it now says what the server requires (live scope, account, the owner's limit, a confirmation); every other byte kept; the rendering that moved: full/deploy-and-monitor"
   }
 }

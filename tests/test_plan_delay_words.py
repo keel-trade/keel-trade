@@ -19,14 +19,16 @@ def test_the_strategy_settings_say_leave_out_and_point_at_the_strategy() -> None
     words = {k: s._PLAN_WORDS[k] for k in STRATEGY_SETTINGS}
     assert len(words) == 3  # non-vacuity: all three are still listed (R-25)
     for key, said in words.items():
-        assert said.startswith("Leave out: "), key
+        # Review C (2026-12-21, the scanner list): "Leave out: …" read as an order; the fact is that it is not a
+        # study's input.
+        assert said.startswith("Not a study input: "), key
         assert "strategy" in said, key
         assert "Act this many" not in said and "as a fraction a year" not in said, key
     assert "late rows" in words["delay"]  # timing: the Check already measures it
     for key in ("exposure_multiple", "vol_cap"):
         assert "fork the strategy" in words[key] and "map" in words[key], key
     # the direct run's copy follows the plan's words
-    assert s._RUN_WORDS["delay"] == f"Direct run: l{s._PLAN_WORDS['delay'][1:]}"
+    assert s._RUN_WORDS["delay"] == f"Direct run: n{s._PLAN_WORDS['delay'][1:]}"
 
 
 def test_control_other_words_unchanged() -> None:

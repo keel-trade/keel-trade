@@ -1,8 +1,10 @@
 """The hosted description budget with level 1 (QD-85; the founder's F4).
 
-The founder's ceiling for the hosted connector's tool descriptions is 15,000
-characters, 17,000 with paper (``test_listed_screens.py``), and it is never
-raised. Level 1 lists two tools there, ``keel_record`` and ``keel_find``
+The founder's ceiling for the hosted connector's tool descriptions was 15,000
+characters, 17,000 with paper (F4); agent-surface-quality raised it for the
+spec 01 §3 description shape (ASQ-10, 2026-12-21: ``SCREENS_ON_CEILING`` /
+``SCREENS_PAPER_ON_CEILING`` in ``test_listed_screens.py``, the one home of the
+figures). Level 1 lists two tools there, ``keel_record`` and ``keel_find``
 (QD-85), only for a caller whose ``/v1/me`` block says
 ``hosted_definitions: "new"``. Their room comes from shortening existing hosted
 descriptions that instruct the model (``listed_level1_description``, served to
@@ -51,7 +53,12 @@ from keel.tools.outcomes._toolsets import (
 )
 
 from tests._listed_head_fixtures import listed_surface_snapshot
-from tests.test_listed_screens import SCREENS_ON_CEILING, SCREENS_PAPER_ON_CEILING
+from tests.test_listed_screens import (
+    _COMPOSE_PINNED,
+    DESCRIPTION_MAX_CHARS,
+    SCREENS_ON_CEILING,
+    SCREENS_PAPER_ON_CEILING,
+)
 from tests.test_policy_scan import FORBIDDEN_TEXT_RE, IMPERATIVE_RE, STEERING_RE
 
 
@@ -59,7 +66,13 @@ from tests.test_policy_scan import FORBIDDEN_TEXT_RE, IMPERATIVE_RE, STEERING_RE
 #: Q-11050 (option B, 2026-12-17): keel_backtest_cancel and keel_shares_list joined, their room taken from the
 #: shortenings marked Q-11050 below (keel_shares_end stays local only: sharing.revoke, S-7).
 HOSTED_LEVEL1_TOOLS = frozenset(
-    {"keel_find", "keel_record", "keel_backtest_cancel", "keel_shares_list"}
+    {
+        "keel_find",
+        "keel_record",
+        "keel_backtest_cancel",
+        "keel_shares_list",
+        "keel_indicator_screen",
+    }
 )
 
 #: The existing hosted tools that carry shorter copy for the new definitions (handoffs/D7.md, QD-85).
@@ -68,22 +81,31 @@ SHORTENED = frozenset(
         "keel_account_status",  # Q-11050
         "keel_app_link",  # Q-11050
         "keel_backtest_compare",
+        "keel_backtest_positions",  # agent-surface-quality K2: new copy where the reviewed copy was the only one
         "keel_backtest_run",
+        "keel_backtest_summarize",  # agent-surface-quality K2
         "keel_backtest_watch",
+        "keel_components_get",  # agent-surface-quality K1: new copy where the reviewed copy was the only one
         "keel_components_get_many",
         "keel_components_search",
         "keel_connection_check",
         "keel_feedback",
+        "keel_help",  # agent-surface-quality K1
         "keel_library_fork",
         "keel_library_get",
+        "keel_library_list",  # agent-surface-quality K1
         "keel_live_monitor",
         "keel_paper_control",
         "keel_paper_deploy",
+        "keel_plan_usage",  # agent-surface-quality K1 (an edit: its reviewed copy differs with paper)
+        "keel_screener_list",  # agent-surface-quality K3: one text for every host (spec 01 §3)
         "keel_screener_run",
+        "keel_screener_view",  # agent-surface-quality K3
         "keel_screener_view_set",
         "keel_strategy_compose",
         "keel_strategy_diff",
         "keel_strategy_fork",
+        "keel_strategy_history",  # agent-surface-quality K1
         "keel_strategy_notes_add",  # Q-11050
         "keel_strategy_notes_read",
         "keel_strategy_readiness",  # Q-11050
@@ -97,14 +119,16 @@ SHORTENED = frozenset(
 EDITED = frozenset(
     {
         "keel_live_monitor",
-        "keel_screener_run",
-        "keel_screener_view_set",
+        # keel_screener_run and keel_screener_view_set carried edits until agent-surface-quality (lane K3): each now
+        # carries one whole text, served on every host (ASQ-18), so they left this set.
         "keel_strategy_compose",
         # Q-11050: edits to each host's copy
         "keel_account_status",
         "keel_app_link",
         "keel_strategy_notes_add",
         "keel_strategy_readiness",
+        # agent-surface-quality K1: one sentence added to each host's copy (paper on and off differ)
+        "keel_plan_usage",
     }
 )
 
@@ -154,9 +178,6 @@ ARMS = [
 ]
 ARM_IDS = [a[0] for a in ARMS]
 
-#: keel_strategy_compose's pinned exception (RL-39): it may only shrink.
-_COMPOSE_PINNED = {False: 1206, True: 1516}
-
 _CODE = re.compile(r"`[^`]+`")
 
 
@@ -183,8 +204,10 @@ def lists() -> dict[str, dict[str, dict[str, str]]]:
 
 
 def test_the_ceilings_are_the_founders():
-    """Never raised: 15,000 characters, 17,000 with paper (F4)."""
-    assert (SCREENS_ON_CEILING, SCREENS_PAPER_ON_CEILING) == (15_000, 17_000)
+    """F4's 15,000 / 17,000, raised once for the spec 01 §3 shape (agent-surface-quality R item 4, ASQ-10): 24,000
+    without paper, 26,000 with it. A different figure is a budget decision, recorded here and in the lane handoff."""
+    assert (SCREENS_ON_CEILING, SCREENS_PAPER_ON_CEILING) == (24_000, 26_000)
+    assert DESCRIPTION_MAX_CHARS == 1_200
 
 
 def test_the_hosted_level1_tools_are_qd85s_two():
@@ -259,27 +282,27 @@ def test_the_new_definitions_move_only_the_shortened_tools(lists, label, screens
 
 
 def test_the_new_copy_only_shortens_and_names_everything_it_named(lists):
-    """Every shortened text is shorter on every list it is served on (a reworded one is no longer), keeps each length
-    rule of the hosted list (200 to 1,000 characters, under 2,048 bytes; compose held at its pin), and names every
-    tool, field and value the reviewed text named (backticked), but the one dropped on purpose."""
-    checked, shorter = 0, set()
+    """Every new text keeps each length rule of the hosted list (200 to DESCRIPTION_MAX_CHARS characters, under 2,048
+    bytes; compose held at its pin) and names every tool, field and value the reviewed text named (backticked), but
+    the one dropped on purpose.
+
+    Until agent-surface-quality (2026-12-21) a new text also had to be SHORTER than the reviewed one, because the room
+    for level 1's tools came from shortening (QD-85). ASQ-10 raised the budget instead (the total arms above and
+    ``test_listed_screens`` hold it), and spec 01 §3 gives every host one text by default, so a new text equal to or
+    longer than its reviewed text is allowed. What stays is the length rule and the never-cut-a-name rule."""
+    checked = 0
     for label, screens, _paper, _research in ARMS:
         reviewed, new = lists[label]["reviewed"], lists[label]["new"]
         for name in (SHORTENED | REWORDED) & set(reviewed):
             old, text = reviewed[name], new[name]
-            assert len(text) <= len(old), (label, name, len(old), len(text))
-            assert name in EDITED | REWORDED or len(text) < len(old), (label, name)
-            if len(text) < len(old):
-                shorter.add(name)
             if name == "keel_strategy_compose":
                 assert len(text) <= _COMPOSE_PINNED[screens], (label, len(text))
             else:
-                assert 200 <= len(text) <= 1_000, (label, name, len(text))
+                assert 200 <= len(text) <= DESCRIPTION_MAX_CHARS, (label, name, len(text))
             assert len(text.encode()) < 2_048, (label, name)
             lost = set(_CODE.findall(old)) - set(_CODE.findall(text))
             assert lost == DROPPED_ON_PURPOSE.get(name, set()), (label, name, sorted(lost))
             checked += 1
-    assert shorter == SHORTENED  # each shortened tool is shorter on at least one list
     assert checked >= len(SHORTENED | REWORDED)  # not vacuous
 
 
@@ -312,24 +335,28 @@ def test_the_new_copy_describes_rather_than_steers(lists):
 #: F-15 (the Opus audit): the new definitions added 9,241 characters of input descriptions that no budget counted.
 #: The figures after round L2 (measured by this file's own walk, 2026-12-15, the round L2 integrator); each list's
 #: total may shrink, never grow: a new hosted input with a description, or a longer one, reds here (QD-85). Re-pin
-#: only for a change the founder approved, with the new figure measured here.
+#: only for a change the founder approved, with the new figure measured here. Raised 2026-12-21 (agent-surface-quality
+#: R item 4, ASQ-10): each list's round L2 figure plus 20%, rounded up to 500, for spec 01 §3's parameter text
+#: (accepted forms, where an id comes from, what each enum value means). Round L2's figures, in order: 13,952 /
+#: 21,885, 21,026 / 29,415, 16,012 / 20,898, 23,086 / 28,428, 14,657 / 23,289, 21,731 / 30,819, 16,717 / 25,510,
+#: 23,791 / 33,040.
 INPUT_DESCRIPTION_PINS: dict[tuple[str, str], int] = {
-    ("base", "reviewed"): 13_952,
-    ("base", "new"): 21_885,
-    ("research", "reviewed"): 21_026,
-    ("research", "new"): 29_415,
-    ("screens", "reviewed"): 16_012,
-    ("screens", "new"): 20_898,
-    ("screens+research", "reviewed"): 23_086,
-    ("screens+research", "new"): 28_428,
-    ("paper", "reviewed"): 14_657,
-    ("paper", "new"): 23_289,
-    ("paper+research", "reviewed"): 21_731,
-    ("paper+research", "new"): 30_819,
-    ("screens+paper", "reviewed"): 16_717,
-    ("screens+paper", "new"): 25_510,
-    ("screens+paper+research", "reviewed"): 23_791,
-    ("screens+paper+research", "new"): 33_040,
+    ("base", "reviewed"): 17_000,
+    ("base", "new"): 26_500,
+    ("research", "reviewed"): 25_500,
+    ("research", "new"): 35_500,
+    ("screens", "reviewed"): 19_500,
+    ("screens", "new"): 25_500,
+    ("screens+research", "reviewed"): 28_000,
+    ("screens+research", "new"): 34_500,
+    ("paper", "reviewed"): 18_000,
+    ("paper", "new"): 28_000,
+    ("paper+research", "reviewed"): 26_500,
+    ("paper+research", "new"): 37_000,
+    ("screens+paper", "reviewed"): 20_500,
+    ("screens+paper", "new"): 31_000,
+    ("screens+paper+research", "reviewed"): 29_000,
+    ("screens+paper+research", "new"): 40_000,
 }
 
 

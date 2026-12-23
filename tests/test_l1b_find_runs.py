@@ -12,13 +12,15 @@ green.
 from __future__ import annotations
 
 import pytest
-
 from keel.errors import UsageError
 from keel.tools.outcomes import find
 
+
 ANSWER = {
     "question": "runs",
-    "cards": [{"ref": "btr_2", "kind": "run", "conditions_line": "Over 365 days, 30 coins, 9 bp a fill."}],
+    "cards": [
+        {"ref": "btr_2", "kind": "run", "conditions_line": "Over 365 days, 30 coins, 9 bp a fill."}
+    ],
     "next_cursor": None,
 }
 
@@ -34,7 +36,10 @@ class _Client:
 
 def _chars(value) -> int:
     if isinstance(value, dict):
-        return sum(len(v) if k == "description" and isinstance(v, str) else _chars(v) for k, v in value.items())
+        return sum(
+            len(v) if k == "description" and isinstance(v, str) else _chars(v)
+            for k, v in value.items()
+        )
     if isinstance(value, list):
         return sum(_chars(v) for v in value)
     return 0
@@ -54,11 +59,14 @@ def test_the_inputs_name_runs_with_no_net_growth():
     assert props["ref"]["description"].startswith("like, near, tried, runs:")
     # The find tool's input descriptions measured 1,557 characters before `runs`; the hosted input pins hold.
     assert _chars(find.INPUT_SCHEMA) <= 1_557, _chars(find.INPUT_SCHEMA)
-    # The hosted tool description names it at the least growth the production list allows: r9's text sheet (QD-112)
-    # took it from 521 to 603 characters and left 24 on that list, so `runs` rides beside `tried` for 6 (", runs";
-    # merged at INT9: r9's words, r10's question).
-    assert "tried (the attempts behind one), runs;" in find.LISTED_DESCRIPTION
-    assert len(find.LISTED_DESCRIPTION) <= 609, len(find.LISTED_DESCRIPTION)
+    # The hosted tool description names it. Until agent-surface-quality (2026-12-21) it rode beside `tried` for six
+    # characters (", runs"), the least growth the 17,000 list allowed (QD-112, INT9); with the budget raised (ASQ-10)
+    # lane K1's copy says what it reads.
+    assert "a version's backtests (`runs`)" in find.LISTED_DESCRIPTION
+    # Was 609 (603 + ", runs"), a share of F4's 17,000; the one-description bound is lane R's figure now (ASQ-10).
+    from tests.test_listed_screens import DESCRIPTION_MAX_CHARS
+
+    assert len(find.LISTED_DESCRIPTION) <= DESCRIPTION_MAX_CHARS, len(find.LISTED_DESCRIPTION)
 
 
 def test_control_tried_still_asks_the_service():

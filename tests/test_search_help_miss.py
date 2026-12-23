@@ -60,7 +60,8 @@ def test_a_miss_names_the_sections_that_match_first(words: str, first: str) -> N
 
 
 def test_every_section_a_miss_names_reads_back() -> None:
-    for words in ("trade_management", "study", "Mix builder", "paper trading"):
+    # "paper trading" left this list when agent-surface-quality Q7 gave it an answer (`_help_aliases`)
+    for words in ("trade_management", "study", "Mix builder", "volatility regime filter"):
         named = _named(_miss(words))
         assert named, words
         for topic in named:

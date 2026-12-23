@@ -36,6 +36,7 @@ def register_command(
     listed_level1_description=None,
     open_world=False,
     level1=None,
+    level1_description=None,
 ):
     """``open_world``: the command changes publicly visible state (the annotation policy in
     ``_annotation_justifications``: a public page made), so its ``openWorldHint`` is true (L1-10, AUDIT P4).
@@ -60,6 +61,8 @@ def register_command(
             listed_input_schema=listed_input_schema,
             listed_title=listed_title,
             listed_level1_description=listed_level1_description,
+            # The CLI's and the local server's text while level 1 is on (agent-surface-quality, ASQ-18: one text).
+            level1_description=level1_description,
             cli_only=cli_only,
             level1=level1,
             annotations={

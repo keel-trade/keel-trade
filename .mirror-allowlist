@@ -172,6 +172,12 @@ tests/fixtures/plan_limits_first_week_golden.json
 tests/fixtures/plans_link_neutral_golden.json
 # Gate S's golden transcripts for the research verbs (Research BUILD-PLAN §16; test_research_transcripts.py).
 tests/fixtures/research_transcripts.json
+# Agent-surface-quality lane K2 (test_asq_k2_backtest_answers.py, test_asq_k2_backtest_steps.py): one level 1
+# backtest summary as served, fixture ids and an example.test host only.
+tests/fixtures/asq_k2/*.json
+# Agent-surface-quality lane Q (test_search_aliases.py): report N's component query sets and accepted answers;
+# query words only, no account data.
+tests/fixtures/report_n_search_sets.json
 # Round L2, lane C2 (test_rl2_c2_studies.py, test_rl2_c2_find_measures.py): W18's map page and W40's Check as
 # served, every id and host replaced, and the measures list recorded from research.measures.
 tests/fixtures/rl2_c2/*.json

@@ -106,7 +106,10 @@ def test_copy_law_is_one_law_and_bites():
     assert checker.copy_errors("x", [("f", "pipx install keel-trade")], forbidden) == []
     assert checker.copy_errors("x", [("f", "pipx install keel-trade, then trade")], forbidden)
     assert checker.copy_errors("x", [("f", "Deploy it and go live")], forbidden)
-    assert checker.copy_errors("x", [("f", "net of fees and funding")], forbidden)
+    # ASQ-8 (2026-12-21): the native words pass the one law; the money verb beside them still bites.
+    assert checker.copy_errors("x", [("f", "net of fees and funding")], forbidden) == []
+    assert checker.copy_errors("x", [("f", "trading with leverage")], forbidden) == []
+    assert checker.copy_errors("x", [("f", "net of fees; fund the account")], forbidden)
 
 
 def test_copy_law_json_is_the_scanner_regex_and_reds_when_stale(tmp_path):
@@ -125,7 +128,7 @@ def test_copy_law_json_is_the_scanner_regex_and_reds_when_stale(tmp_path):
     assert doc["identifier_tokens"] == list(checker.COPY_IDENTIFIER_TOKENS)
     # the exported pattern IS the rule: same hits on the strings Q-1444 named
     exported = re.compile(doc["pattern"], re.IGNORECASE)
-    for text in ("Build. Backtest. Deploy.", "Go live on Hyperliquid", "net of funding"):
+    for text in ("Build. Backtest. Deploy.", "Go live on Hyperliquid", "fund your wallet"):
         assert [m.group(0) for m in exported.finditer(text)] == [
             m.group(0) for m in forbidden.finditer(text)
         ]
@@ -138,7 +141,8 @@ def test_copy_law_json_is_the_scanner_regex_and_reds_when_stale(tmp_path):
 
     # seeded: a stale file reds, and --write repairs it
     stale = tmp_path / "copy-law.json"
-    stale.write_text(rendered.replace("|trading|", "|"))
+    assert "|wallets?|" in rendered  # the seed below edits a real alternative
+    stale.write_text(rendered.replace("|wallets?|", "|"))
     # (REPO_ROOT / <absolute path> is the absolute path, so tmp_path works here)
     errs = checker._check_whole_file_target(
         str(stale),
@@ -431,8 +435,11 @@ def test_numbers_arm_reds_a_typed_integer_and_passes_computed_ones():
     n = checker.compute_numbers()
     assert n["tool_count"] == len(checker.listed_tools())
     assert n["tools_registry"] > n["tools_local_default"] > n["tool_count"]
-    # deploy-and-monitor, plus screen-creation until prod's screens flag is on.
-    withheld = 1 if checker.prod_listed_screens_all_hosts() else 2
+    # deploy-and-monitor until level 1 is on for every org (its level 1 text is admitted, lane D6), plus
+    # screen-creation until prod's screens flag is on.
+    withheld = (0 if checker.level1_every_org() else 1) + (
+        0 if checker.prod_listed_screens_all_hosts() else 1
+    )
     assert n["skills_bundled"] == n["skills_hosted"] + withheld
     assert n["component_count"] > 100 and n["knowledge_topics"] > 0
     assert set(n["library"]) == set(checker.LIBRARY_NUMBER_SLUGS)
@@ -689,7 +696,15 @@ def test_skills_index_and_tool_reference_are_whole_file_consumers(tmp_path, monk
     checker = _load_checker()
     skills = checker.render_skills_index()
     doc = __import__("json").loads(skills)
-    assert doc["hosted"]["excluded"] == ["screen-creation", "deploy-and-monitor"]
+    # Lane D6: the hosted block is what prod serves every caller (build_skills_manifest.hosted_skill_split).
+    assert doc["hosted"]["excluded"] == [
+        name
+        for name, withheld in (
+            ("screen-creation", not checker.prod_listed_screens_all_hosts()),
+            ("deploy-and-monitor", not checker.level1_every_org()),
+        )
+        if withheld
+    ]
     assert doc["install"]["hosted_endpoint"] == checker.load_agent_surface()["endpoint"]["hosted"]
     assert list(doc["install"])[:2] == ["hosted_endpoint", "hosted_setup"]  # hosted-first
     ref = checker.render_tool_reference(mdx=True)
@@ -891,14 +906,13 @@ def test_tool_inventory_names_every_registered_tool():
     checker = _load_checker()
     sys.path.insert(0, str(CHECKER_PATH.parent.parent))
     from keel.tools.outcomes import OUTCOMES, _bootstrap
-    from keel.tools.outcomes._toolsets import level1_declaration
 
     _bootstrap()
     assert len(OUTCOMES) > 40, "registry unexpectedly small — this arm would prove nothing"
     hosted = checker.hosted_tool_names()
-    # Level 1 tools are served dark in production, so the published inventory is the registry without them
-    # (test_generated_pages_leave_out_every_level1_tool_and_input).
-    today = {name: tool for name, tool in OUTCOMES.items() if level1_declaration(name) is None}
+    # The published inventory is the registry production serves: every tool, level 1 too, while level 1 is on for
+    # every org (test_generated_pages_follow_what_production_serves_of_level1; coordinator ruling on D6, Option A).
+    today = checker.today_outcomes()
 
     block = checker.render_tool_inventory_block()
     bullets = re.findall(r"^- `(keel_[a-z0-9_]+)`(.*)$", block, flags=re.M)
@@ -1057,9 +1071,16 @@ def test_ri168_research_tools_are_rendered_with_the_route_each_calls():
     assert all(f'"name": "{r["name"]}"' in generated for r in rows)
 
 
-def test_generated_pages_leave_out_every_level1_tool_and_input():
-    """Level 1 (handoffs/D1.md §9): production serves level 1 dark, so the generated public pages are today's: no
-    level 1 tool in the inventory, the reference or the counts, and no level 1 input on a kept tool's row."""
+def test_generated_pages_follow_what_production_serves_of_level1(monkeypatch):
+    """Level 1 on the public pages follows production (coordinator ruling on agent-surface-quality lane D6, Option A,
+    2026-12-21). handoffs/D1.md §9 held the pages to the level 1 off surface while production served level 1 dark;
+    it has been on for every org since 2026-12-17 (release-v1.220, QD-117), so while ``level1_every_org()`` the
+    inventory, the reference and the counts name every level 1 tool, and a kept tool's row carries its level 1
+    inputs. The owner functions keep the off rule for the day the switch is not on for everyone (the control below).
+
+    SEED (2026-12-21, reversed by reversing the edit): ``today_outcomes`` back to the level-1-off registry whatever
+    ``level1_every_org`` says reds the ON arm (every level 1 tool missing from the inventory); ``served_input_schema``
+    returning the off schema reds the row arm; the OFF control stays green under both."""
     from keel.tools.outcomes import OUTCOMES, _bootstrap
     from keel.tools.outcomes._base import level1_inputs
     from keel.tools.outcomes._toolsets import level1_declaration
@@ -1072,23 +1093,35 @@ def test_generated_pages_leave_out_every_level1_tool_and_input():
         (name, field)
         for name, tool in OUTCOMES.items()
         if level1_declaration(name) is None
-        for schema in (tool.input_schema, tool.paper_input_schema or {})
-        for field in level1_inputs(schema)
+        for field in level1_inputs(tool.input_schema)
     }
     assert marked, "no kept tool declares a level 1 input: this test proves nothing"
+    assert checker.level1_every_org(), (
+        "the registry defaults no longer serve level 1 to every org: re-read §9"
+    )
 
+    # ON (production): every level 1 tool is published, and every kept tool's level 1 input is on its row.
     inventory = checker.render_tool_inventory_block()
     references = [checker.render_tool_reference(mdx=False), checker.render_tool_reference(mdx=True)]
     for name in declared:
-        assert f"`{name}`" not in inventory, name
+        assert f"`{name}`" in inventory, name
         for ref in references:
-            assert f"`{name}`" not in ref, name
-    assert checker.compute_numbers()["tools_registry"] == len(OUTCOMES) - len(declared)
+            assert f"`{name}`" in ref, name
+    assert checker.compute_numbers()["tools_registry"] == len(OUTCOMES)
     for name, field in sorted(marked):
         for ref in references:
             rows = [line for line in ref.splitlines() if line.startswith(f"| `{name}` |")]
             assert len(rows) == 1, name
-            assert f"`{field}`" not in rows[0], (name, field)
+            assert f"`{field}`" in rows[0], (name, field)
+
+    # OFF (control): the same owners serve the level 1 off surface when the switch is not on for everyone.
+    monkeypatch.setattr(checker, "level1_every_org", lambda: False)
+    off = checker.today_outcomes()
+    assert set(off) == set(OUTCOMES) - set(declared)
+    for name, field in sorted(marked):
+        assert field not in checker.served_input_schema(OUTCOMES[name].input_schema).get(
+            "properties", {}
+        ), (name, field)
 
 
 def test_the_help_topic_count_is_bound_not_the_shells(monkeypatch):
@@ -1156,13 +1189,16 @@ def test_hosted_count_counts_both_paper_tools_when_prod_lists_paper_for_every_ho
         monkeypatch.setattr(checker, "MCP_PROD_VALUES", _prod_values(tmp_path, **env))
         return checker.compute_numbers()["tool_count"], checker.hosted_tool_names()
 
+    # The research and level 1 tools ride keel-api's registry defaults, not these helm values (lane D6): the same
+    # number in every arm below.
+    keel_api = 3 * checker.research_every_org() + 5 * checker.level1_every_org()
     # Prod's shape: paper and screens for every host.
     count, names = served(KEEL_LISTED_PAPER_HOSTS="all", KEEL_LISTED_SCREENS_HOSTS="all")
-    assert count == 35
+    assert count == 35 + keel_api
     assert LISTED_PAPER_TOOLS <= names and len(names) == count
     # The deprecated alias still means "all", as listed_paper_hosts() reads it.
     count, _ = served(KEEL_LISTED_PAPER="true", KEEL_LISTED_SCREENS_HOSTS="all")
-    assert count == 35
+    assert count == 35 + keel_api
 
     # Controls: paper off for every caller → the same surface without the pair.
     for env in (
@@ -1172,10 +1208,10 @@ def test_hosted_count_counts_both_paper_tools_when_prod_lists_paper_for_every_ho
         {"KEEL_LISTED_PAPER": "0", "KEEL_LISTED_SCREENS_HOSTS": "all"},
     ):
         count, names = served(**env)
-        assert count == 33, env
+        assert count == 33 + keel_api, env
         assert not (LISTED_PAPER_TOOLS & names), env
     count, _ = served()
-    assert count == 29
+    assert count == 29 + keel_api
 
 
 def test_paper_reader_parses_exactly_as_the_server_does(tmp_path, monkeypatch):

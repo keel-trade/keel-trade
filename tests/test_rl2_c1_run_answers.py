@@ -202,9 +202,7 @@ def test_control_a_summary_that_asked_for_both_offers_no_breakdown() -> None:
 def test_control_without_the_series_capability_the_entry_names_the_month_table_only() -> None:
     from tests.test_r3b_backtest_answers import RUN
 
-    state = _toolsets.Level1State(
-        on=True, capabilities=_toolsets.LEVEL1_CAPABILITIES - {"series"}
-    )
+    state = _toolsets.Level1State(on=True, capabilities=_toolsets.LEVEL1_CAPABILITIES - {"series"})
     env = _summarize({}, _summary_client(), state)
     assert [m["args"] for m in _breakdown(env)] == [{"backtest_id": RUN, "periods": "monthly"}]
 
@@ -252,9 +250,15 @@ def test_a_finished_run_with_a_tried_count_offers_the_check_plan() -> None:
 
     with _research(True):
         env = _run({"wait": True}, _finished_run_client(), ON)
-    (check,) = [m for m in env["more"] if m["tool"] == "keel_research_plan"]
-    assert check["args"] == {"template": "check", "subjects": [f'Strategy("{STRATEGY}@3")']}
-    assert "configs tried" in check["adds"] and "costs" in check["adds"], check
+    # agent-surface-quality (lane K2, spec 01 §4 K): this run is its strategy's first backtest, so the Check leads
+    # the answer in `next`, in the same words, and leaves `more` (said once). A strategy run before keeps the entry
+    # in `more` (tests/test_asq_k2_backtest_answers.py).
+    said = env["next"]
+    assert (
+        f'keel_research_plan(template="check", subjects=["Strategy(\\"{STRATEGY}@3\\")"])' in said
+    )
+    assert "configs tried" in said and "costs" in said, said
+    assert not [m for m in env["more"] if m["tool"] == "keel_research_plan"]
     assert "next_call" not in env
 
 

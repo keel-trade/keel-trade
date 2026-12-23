@@ -21,7 +21,31 @@ from keel.errors import KeelError
 
 from . import register
 from ._base import OutcomeResult, OutcomeTool, ToolContext
+from ._orders import off_listed
 from ._status_view import served_org_name
+from ._task_status import environment_facts
+
+
+def _signed_out(hosted: bool, environment: dict[str, Any] | None) -> str:
+    if hosted or environment is None:
+        return "Not signed in."
+    credential = environment["credential"]
+    if credential.get("choice_required"):
+        return "An account and a wallet are both configured, and nothing says which to use."
+    if credential.get("owner") == "wallet":
+        return "The configured wallet is not signed in."
+    return "No API key configured."
+
+
+def _sign_in_suggestion(environment: dict[str, Any]) -> str:
+    """The shortest sign-in that works in this environment, and the key for one with nobody present."""
+    step = environment["sign_in_with"]
+    credential = environment["credential"]
+    if step is None:
+        return credential["choose"]
+    if credential.get("owner") == "wallet":
+        return f"Run `{step}`."
+    return f"Run `{step}` or set KEEL_API_KEY in the environment."
 
 
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
@@ -31,14 +55,31 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     config = load_config()
     hosted = is_hosted()
 
+    # The environment half (agentic-finance spec 01): what this process has to sign in with, read locally first, so it
+    # is there when nothing is signed in. A CLI's or local server's only: a hosted caller holds a connector.
+    environment = None
+    wallet_unsigned = False
+    if off_listed():
+        environment = environment_facts(config)
+        wallet_unsigned = config.selected_owner == "wallet" and not (
+            environment["credential"]["wallet"] or {}
+        ).get("signed_in")
+
     checks: list[dict[str, Any]] = []
+    # ASQ S3: the identity probe below is a ``GET /v1/me`` as this caller. When it answers, the API was reached
+    # and the token was fresh a moment ago, which is all check 2 asks; it reads that answer instead of sending
+    # the same request again. When the probe fails (or there is no key), check 2 sends its own, as before.
+    identity_read = False
 
     # 1. Auth
-    if config.api_key:
+    # A check never signs: a wallet with no live session is "not signed in", never signed in from here.
+    signed_in = bool(config.api_key) and not wallet_unsigned
+    if signed_in:
         try:
             from keel.auth import get_identity
 
             me = get_identity()
+            identity_read = True
             # /v1/me returns `{principal: {id, type, ...}, org: {id, name,
             # plan, ...}, ...}`. The doctor used to read `me.get("org_id")`
             # (flat) which has been None since the principal/org split —
@@ -90,18 +131,18 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             {
                 "name": "auth",
                 "ok": False,
-                "detail": "Not signed in." if hosted else "No API key configured.",
+                "detail": _signed_out(hosted, environment),
                 "suggestion": (
                     "Reconnect this connector in the client to sign in."
-                    if hosted
-                    else "Run `keel auth login` or set KEEL_API_KEY in the environment."
+                    if hosted or environment is None
+                    else _sign_in_suggestion(environment)
                 ),
             }
         )
 
     # 2. API reachability
     try:
-        client = ctx.get_client() if config.api_key else None
+        client = ctx.get_client() if signed_in else None
         if client is None:
             checks.append(
                 {
@@ -111,8 +152,9 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                 }
             )
         else:
-            # Cheap GET to verify connectivity + token freshness
-            client.get("/v1/me")
+            # Cheap GET to verify connectivity + token freshness (the identity probe's own, when it answered)
+            if not identity_read:
+                client.get("/v1/me")
             # The hosted server's `api_url` is the pod's in-cluster address
             # (Q-1744) — plumbing, never served; the user's address is the app.
             checks.append(
@@ -181,30 +223,45 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             error_code="diagnostics_failed",
             exit_code=1,
             suggestion="See the `checks` field in the output below for per-check details.",
-            input={"checks": checks, "surface_hints": hints},
+            input={
+                "checks": checks,
+                "surface_hints": hints,
+                **({"environment": environment} if environment else {}),
+            },
         )
 
     return OutcomeResult(
         run_id=None,
         hero_url=None,
         share_url=None,
-        extra={"checks": checks, "all_ok": True, "surface_hints": hints},
+        extra={
+            "checks": checks,
+            "all_ok": True,
+            "surface_hints": hints,
+            **({"environment": environment} if environment else {}),
+        },
     )
 
 
 #: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
 #: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+#: agent-surface-quality (spec 01 §3, lane K1): the hosted copy says when the tool applies and what it is not for.
 _LISTED_LEVEL1_CONNECTION_CHECK = (
-    "Checks this connection to Keel in one pass over sign-in, API reachability and the tool surface "
-    "this server loads, as a `checks` list (name, ok, detail); identity and quota are "
-    "`keel_account_status`. A call failing twice on one root cause is a setup question; a report for "
-    "a human is `keel_feedback`."
+    "Checks this connection to Keel in one pass over sign-in, API reachability and the tool surface this "
+    "server loads, as a `checks` list (name, ok, detail); identity and quota are `keel_account_status`. Use "
+    "this when calls fail with different errors in a row or the connection looks broken. A report "
+    "for a human is `keel_feedback`."
 )
 
 DOCTOR = register(
     OutcomeTool(
         name="keel_connection_check",
         listed_level1_description=_LISTED_LEVEL1_CONNECTION_CHECK,
+        # The CLI and the local server, level 1 on: the same text (ASQ-18), then the CLI's exit code.
+        level1_description=(
+            _LISTED_LEVEL1_CONNECTION_CHECK
+            + " Exits non-zero when any check fails, so `keel doctor && …` gates cleanly in scripts."
+        ),
         required_action="audit.read",
         cli_path=("doctor",),
         toolset="always",

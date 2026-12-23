@@ -346,6 +346,42 @@ def template_also(unit: str, plan_name: str, included: Sequence[str] | None) -> 
     return " ".join(parts) or None
 
 
+#: Agent-surface-quality D5 (ASQ-14; spec 01 §3 "Plan limits"): the walls of a GRID the account's plan lacks, by unit,
+#: each as the subject of its sentence. Grids stay off Free; the agent is told plainly that they exist, that they are
+#: not part of this account's plan, that asking again is refused the same way, and what runs instead: one setting per
+#: backtest (``set`` on ``keel_backtest_run``) and a compare of those runs. 95 orgs ran four or more one-off strategies
+#: in a session and no answer they read named ``set`` (usage review report I §2.5).
+#:
+#: Agent-only, so NOT a template of :data:`LIMIT_ROWS`: those are pinned wall for wall to platform_auth's renderer,
+#: whose wall the web app draws for a person, who has no ``set``. It names no plan, so it reads the same on every host
+#: (plan names and the plans link stay with the wall's own lines and the per-host plans-link mechanism).
+GRID_WALLS: dict[str, str] = {
+    "feature:research_template_map": "Settings maps, a grid of settings run as one study,",
+    "feature:research_repick": "Nearby settings and re-pick, the Check's grid around the chosen settings,",
+}
+#: What runs on any plan in a grid's place.
+GRID_INSTEAD = (
+    "One setting per backtest runs on this plan: `set` on keel_backtest_run, then keel_backtest_compare over those "
+    "runs."
+)
+#: The retry fact, for an answer whose suggestion does not already say it.
+GRID_RETRY = "Asking again is refused the same way."
+
+
+def grid_wall_words(unit: str, *, retry: bool = True) -> str | None:
+    """The agent's sentences at the wall of a grid the plan lacks (:data:`GRID_WALLS`): that it exists and is not part
+    of this account's plan, the retry fact when ``retry``, and :data:`GRID_INSTEAD`. ``None`` for any other unit."""
+    what = GRID_WALLS.get(unit)
+    if what is None:
+        return None
+    parts = [
+        f"{what} are not part of this account's plan.",
+        *([GRID_RETRY] if retry else []),
+        GRID_INSTEAD,
+    ]
+    return " ".join(parts)
+
+
 #: The founder's screens fact, at the backtest wall and nowhere else (PLANS-REVIEW R6): screen runs spend backtests,
 #: refreshes don't.
 _BACKTESTS_FREE_WAY = (
@@ -435,6 +471,13 @@ LIMIT_ROWS: dict[str, LimitRow] = {
                 "building with no message limit.",
                 "at": _METER_FIRST_WEEK["at"],
             },
+        ),
+        LimitRow(
+            "indicator_cells",
+            _METER_BEFORE,
+            _METER_NEAR,
+            _METER_AT,
+            "One value is one coin at one bar. Your results, paper runs and saved screens keep working.",
         ),
         LimitRow(
             "research_studies",
@@ -581,6 +624,7 @@ LABELS: dict[str, str] = {
     "backtest_runs": "backtests",
     "backtest_compute_seconds": "backtest compute time",
     "ai_messages": "AI messages",
+    "indicator_cells": "indicator values",
     "research_studies": "studies",
     "research_compute_seconds": "research time",
     "paper_strategies_max": "paper strategies",

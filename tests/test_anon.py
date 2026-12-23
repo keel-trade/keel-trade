@@ -1,25 +1,28 @@
-"""Anonymous claim-later tier — CLI instant start + auto-claim (spec 05 R3/R4).
+"""Anonymous workspaces: none is ever started; one that is stored still works and can be claimed (spec 05 R3/R4).
 
-Test-first coverage for the SDK half of M7.2/M7.1:
 - config marker round-trip + logout clearing;
-- `anonymous_start` grant call, notice, kill-switch/ratelimit degradation;
-- instant start in `KeelClient._require_auth` (CLI surface only, never
-  with existing credentials, env-disableable);
+- a call with no credential is refused with the ways to sign in, on every CLI command, and sends nothing to
+  ``/v1/auth/anonymous`` (the start is retired, agentic-finance 2026-12-22);
 - auto-claim on `keel auth login` (browser + --key paths) including the
   expired-workspace degradation.
+
+SEED (reversed by edit): in ``KeelClient._require_auth``, post to ``/v1/auth/anonymous`` before the refusal. Both
+``test_no_command_starts_an_anonymous_workspace`` and ``test_the_sdk_names_no_anonymous_start_route`` red.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import patch
 
+import click
 import httpx
+import keel
 import keel.surface as surface_mod
 import pytest
 import respx
+from click.testing import CliRunner
 from keel.anon import (
-    anon_auto_enabled,
-    anonymous_start,
     is_anon,
     maybe_claim_after_login,
 )
@@ -30,27 +33,10 @@ from keel.errors import AuthError
 
 API = "https://api.test.io"
 
-GRANT_RESPONSE = {
-    "access_token": "eyJanon.access.token",
-    "refresh_token": "krt_anon_refresh_token_x",
-    "token_type": "Bearer",
-    "expires_in": 3600,
-    "scope": "strategy.read strategy.create",
-    "anonymous": True,
-    "org_id": "org_anon_1",
-    "principal_id": "prn_anon_1",
-    "plan": "anon",
-    "org_expires_at": "2026-07-24T00:00:00+00:00",
-    "quota": {"backtest_runs": 10, "backtest_compute_seconds": 1000, "strategies_max": 3},
-    "notice": "Running anonymously — 10 backtests and 3 strategies included.",
-    "claim": {"endpoint": "/v1/orgs/claim", "how": "sign in then POST"},
-}
-
 
 @pytest.fixture(autouse=True)
 def _reset_surface(monkeypatch):
     monkeypatch.setattr(surface_mod, "_SURFACE", None)
-    monkeypatch.delenv("KEEL_ANON_AUTO", raising=False)
 
 
 @pytest.fixture
@@ -77,128 +63,106 @@ class TestConfigMarker:
         assert is_anon() is False
 
 
-class TestAnonAutoEnabled:
-    def test_cli_surface_enabled(self, cli_surface):
-        assert anon_auto_enabled() is True
+def _leaves(group: click.Group, path: tuple[str, ...] = ()):
+    for name, command in group.commands.items():
+        if isinstance(command, click.Group):
+            yield from _leaves(command, (*path, name))
+        else:
+            yield (*path, name), command
 
-    def test_sdk_surface_disabled(self):
-        assert anon_auto_enabled() is False
 
-    def test_env_opt_out_wins(self, cli_surface, monkeypatch):
-        monkeypatch.setenv("KEEL_ANON_AUTO", "0")
-        assert anon_auto_enabled() is False
+def _required_args(command: click.Command) -> list[str]:
+    """A value for each argument and option the command insists on."""
+    out: list[str] = []
+    for param in command.params:
+        if not param.required:
+            continue
+        if isinstance(param.type, click.Choice):
+            value = str(param.type.choices[0])
+        elif isinstance(param.type, (click.types.IntParamType, click.types.FloatParamType)):
+            value = "1"
+        else:
+            value = "x"
+        out += [value] if isinstance(param, click.Argument) else [param.opts[0], value]
+    return out
 
-    def test_env_opt_in_for_sdk(self, monkeypatch):
+
+#: They wait for a person or serve until stopped.
+_NOT_WALKED = {("login",), ("auth", "login"), ("mcp", "serve")}
+
+
+class TestNoCredential:
+    @pytest.fixture
+    def sent(self, monkeypatch, tmp_path):
+        """Every HTTP request, answered 503 before it leaves; no browser and no other program opens."""
+        requests: list[str] = []
+
+        def answer(_self, request):
+            requests.append(f"{request.method} {request.url.path}")
+            return httpx.Response(503, json={"detail": "down"}, request=request)
+
+        def no_program(*_args, **_kwargs):
+            raise FileNotFoundError("no program starts in this test")
+
+        monkeypatch.setattr(httpx.HTTPTransport, "handle_request", answer)
+        monkeypatch.setattr("webbrowser.open", lambda *_a, **_k: False)
+        monkeypatch.setattr("subprocess.Popen", no_program)
+        monkeypatch.setattr("time.sleep", lambda _s: None)
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.chdir(tmp_path)
+        for name in ("KEEL_WALLET_KEY", "KEEL_WALLET_KEY_FILE", "KEEL_OWNER", "KEEL_CONNECTOR_KEY"):
+            monkeypatch.delenv(name, raising=False)
+        # What turned the retired start on everywhere: it is read by nothing now.
         monkeypatch.setenv("KEEL_ANON_AUTO", "1")
-        assert anon_auto_enabled() is True
+        return requests
 
+    def test_no_command_starts_an_anonymous_workspace(self, sent):
+        from keel.cli.main import cli
 
-class TestAnonymousStart:
-    @respx.mock
-    def test_grant_persists_tokens_and_marker(self, capsys):
-        respx.post(f"{API}/v1/auth/anonymous").mock(
-            return_value=httpx.Response(201, json=GRANT_RESPONSE)
-        )
-        save_config(KeelConfig(api_url=API))
-        config = anonymous_start()
-        assert config.api_key == GRANT_RESPONSE["access_token"]
-        assert config.refresh_token == GRANT_RESPONSE["refresh_token"]
-        assert config.anon_org_id == "org_anon_1"
-        # Persisted, not just in memory.
-        assert load_config().anon_org_id == "org_anon_1"
-        # One-line notice on stderr (spec R4), stdout untouched.
-        captured = capsys.readouterr()
-        assert "Running anonymously" in captured.err
-        assert captured.out == ""
-
-    @respx.mock
-    def test_kill_switch_503_degrades_instructively(self):
-        respx.post(f"{API}/v1/auth/anonymous").mock(
-            return_value=httpx.Response(
-                503,
-                json={
-                    "detail": {
-                        "error": "anon_tier_disabled",
-                        "message": "Anonymous access is not enabled on this environment.",
-                    }
-                },
+        walked, refused = 0, 0
+        for path, command in _leaves(cli):
+            if path in _NOT_WALKED:
+                continue
+            result = CliRunner().invoke(
+                cli, ["--format", "json", *path, *_required_args(command)], input=""
             )
-        )
-        save_config(KeelConfig(api_url=API))
-        with pytest.raises(AuthError, match="not enabled"):
-            anonymous_start()
-        assert load_config().api_key is None  # nothing stored
+            walked += 1
+            refused += "keel auth login --pair" in result.output and result.exit_code == 4
+            assert load_config().api_key is None, path
+        assert not [r for r in sent if "anonymous" in r]
+        # Not vacuous: the tree is whole, and most of it needs an owner and says how to become one.
+        assert walked > 80 and refused > 40, (walked, refused)
 
-    def test_refuses_when_credentials_exist(self):
-        save_config(KeelConfig(api_key="existing", api_url=API))
-        with pytest.raises(AuthError, match="already exist"):
-            anonymous_start()
+    def test_the_sdk_names_no_anonymous_start_route(self):
+        files = [p for p in Path(keel.__file__).parent.rglob("*.py")]
+        assert len(files) > 100
+        assert [p.name for p in files if "/v1/auth/anonymous" in p.read_text()] == []
 
+    @pytest.mark.parametrize("surface", ["cli", "sdk"])
+    def test_the_refusal_names_every_way_to_sign_in(self, sent, monkeypatch, surface):
+        monkeypatch.setattr(surface_mod, "_SURFACE", surface)
+        client = KeelClient(config=KeelConfig(api_url=API))
+        with pytest.raises(AuthError) as caught:
+            client.get("/v1/strategies")
+        client.close()
+        said = str(caught.value)
+        for way in ("`keel auth login`", "--pair", "--key", "keel auth wallet"):
+            assert way in said
+        assert "keel doctor" in caught.value.suggestion
+        # The MCP tool is named only where one could be called.
+        assert ("keel_auth_login" in said) is (surface != "cli")
+        assert sent == []
 
-class TestInstantStart:
     @respx.mock
-    def test_first_command_auto_starts_anonymously(self, cli_surface, capsys):
-        respx.post(f"{API}/v1/auth/anonymous").mock(
-            return_value=httpx.Response(201, json=GRANT_RESPONSE)
-        )
+    def test_a_stored_anonymous_workspace_still_works(self, cli_surface):
         target = respx.get(f"{API}/v1/strategies").mock(
             return_value=httpx.Response(200, json={"data": []})
         )
-        save_config(KeelConfig(api_url=API))
+        save_config(KeelConfig(api_key="stored_anon", anon_org_id="org_anon_1", api_url=API))
         client = KeelClient()
-        try:
-            client.get("/v1/strategies")
-        finally:
-            client.close()
-        auth = target.calls.last.request.headers["authorization"]
-        assert auth == f"Bearer {GRANT_RESPONSE['access_token']}"
-        assert "Running anonymously" in capsys.readouterr().err
-
-    @respx.mock
-    def test_never_auto_anon_when_credentials_exist(self, cli_surface):
-        grant = respx.post(f"{API}/v1/auth/anonymous")
-        respx.get(f"{API}/v1/strategies").mock(return_value=httpx.Response(200, json={"data": []}))
-        client = KeelClient(config=KeelConfig(api_key="real_key", api_url=API))
-        try:
-            client.get("/v1/strategies")
-        finally:
-            client.close()
-        assert not grant.called
-
-    def test_disabled_by_env_falls_back_to_auth_error(self, cli_surface, monkeypatch):
-        monkeypatch.setenv("KEEL_ANON_AUTO", "0")
-        save_config(KeelConfig(api_url=API))
-        client = KeelClient()
-        try:
-            with pytest.raises(AuthError, match="Not authenticated"):
-                client.get("/v1/strategies")
-        finally:
-            client.close()
-
-    def test_non_cli_surface_keeps_plain_auth_error(self):
-        save_config(KeelConfig(api_url=API))
-        client = KeelClient()
-        try:
-            with pytest.raises(AuthError, match="keel_auth_login"):
-                client.get("/v1/strategies")
-        finally:
-            client.close()
-
-    @respx.mock
-    def test_grant_failure_surfaces_both_messages(self, cli_surface):
-        respx.post(f"{API}/v1/auth/anonymous").mock(
-            return_value=httpx.Response(
-                429,
-                json={"detail": {"error": "anon_rate_limited", "message": "limit 3"}},
-            )
-        )
-        save_config(KeelConfig(api_url=API))
-        client = KeelClient()
-        try:
-            with pytest.raises(AuthError, match="anonymous start was\n?.*unavailable"):
-                client.get("/v1/strategies")
-        finally:
-            client.close()
+        client.get("/v1/strategies")
+        client.close()
+        assert target.calls.last.request.headers["authorization"] == "Bearer stored_anon"
 
 
 def _mock_cl8_lists(*, account_strategies=0, anon_strategies=1, anon_backtests=0):

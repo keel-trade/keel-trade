@@ -57,6 +57,7 @@ def emit_error(
     else:
         envelope = {"code": "error", "message": str(error)}
     envelope = _next_as_commands(envelope)
+    envelope, plans_line = with_plans_line(envelope)
 
     if fmt in {"json", "table", "tsv"}:
         text = json.dumps(envelope, indent=2)
@@ -73,9 +74,31 @@ def emit_error(
                 f"{nxt['tool']} {json.dumps(nxt.get('args') or {}, default=str)}"
             )
             lines.append(f"  next: {said}")
+        if plans_line:
+            lines.append(f"  {plans_line}")
         text = "\n".join(lines)
     sys.stderr.write(text + "\n")
     sys.stderr.flush()
+
+
+def with_plans_line(envelope: Any) -> tuple[Any, str | None]:
+    """``(envelope, line)``: a plan-limit refusal on the CLI with Keel's plans link as its last talking point, and
+    the line itself, or the envelope unchanged and ``None``. ASQ-9 (2026-12-21) puts the link on the CLI as on the
+    MCP boundary (``keel.plans_link.instruction_for``, the one owner of the sentence and of the per-host guard); the
+    CLI binds no client, so it reads the link."""
+    if not isinstance(envelope, dict):
+        return envelope, None
+    from keel.plans_link import instruction_for
+
+    line = instruction_for(envelope)
+    if line is None:
+        return envelope, None
+    points = envelope.get("talking_points")
+    if not isinstance(points, (list, type(None))) or line in (points or ()):
+        return envelope, line
+    out = {k: v for k, v in envelope.items() if k != "talking_points"}
+    out["talking_points"] = [*(points or ()), line]
+    return out, line
 
 
 def _next_as_commands(envelope: dict) -> dict:

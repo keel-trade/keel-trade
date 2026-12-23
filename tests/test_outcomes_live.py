@@ -10,12 +10,22 @@ from pathlib import Path
 from unittest.mock import MagicMock, call
 
 import pytest
-import yaml
 from keel.config import KeelConfig
 from keel.errors import KeelError, ValidationError
 from keel.tools.outcomes import _bootstrap, get
 from keel.tools.outcomes._base import ToolContext
 from keel.tools.outcomes._handoff import HandoffRequired
+
+from ._live_server import (
+    DEPLOY,
+    DIRECT_PREVIEW,
+    INTENTS,
+    PREVIEW,
+    SIZED,
+    live_server,
+    posted,
+    refusal,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -35,55 +45,53 @@ def _ctx(client: MagicMock) -> ToolContext:
 # ─── keel_live_deploy ───────────────────────────────────────────────────
 
 
-def _preview_store(tmp_path: Path) -> Path:
-    return tmp_path / ".keel" / "live-previews.yaml"
+ASK = {"strategy_id": "strat_abc", "account_id": "acct_1"}
 
 
-def test_live_deploy_preview_returns_preview_data(tmp_path, monkeypatch):
+@pytest.fixture
+def armed(tmp_path, monkeypatch):
+    """This machine armed for acct_1, in its own home."""
+    _arm_for_test(tmp_path, monkeypatch, "acct_1")
+
+
+def _deploy(client: MagicMock, **args) -> dict:
+    return get("keel_live_deploy").handler({**ASK, **args}, _ctx(client)).to_envelope()
+
+
+def _refused(client: MagicMock, **args) -> KeelError:
+    with pytest.raises(KeelError) as exc:
+        _deploy(client, **args)
+    return exc.value
+
+
+@pytest.mark.parametrize("direct", [{}, {"direct": True}], ids=["omitted", "direct"])
+def test_live_deploy_preview_returns_the_servers_sizing_and_token(tmp_path, monkeypatch, direct):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)
-    client = MagicMock()
-    client.post.return_value = {
-        "strategy_name": "Hype-Carry",
-        "derived_schedule": "0 */4 * * *",
-        "weights": [{"symbol": "HYPE", "weight": 1.0}],
-        "est_slippage": 3.2,
-        "est_fees": 1.1,
-    }
-    tool = get("keel_live_deploy")
+    preview = {"derived_schedule": "0 */4 * * *", "weights": [], "est_slippage": 3.2}
+    client = live_server({PREVIEW: preview})
 
-    result = tool.handler(
-        {"strategy_id": "strat_abc", "account_id": "acct_1", "preview": True, "direct": True},
-        _ctx(client),
-    )
+    env = _deploy(client, **direct)
 
-    # Preview runs first; the deploy-intent mint (spec 03 R2) follows.
-    assert client.post.call_args_list == [
-        call("/v1/deployments/preview", json={"strategy_id": "strat_abc"}),
-        call("/v1/deployments/deploy-intents", json={"strategy_id": "strat_abc"}),
-    ]
-    env = result.to_envelope()
-    # The mocked mint response carries no handoff_url → the preview
-    # envelope omits the deep-link fields rather than inventing them.
+    assert posted(client) == [DIRECT_PREVIEW, PREVIEW, INTENTS]
+    assert client.post.call_args_list[0].kwargs["json"] == {**ASK, "start_now": True}
+    # The mocked mint carries no handoff_url, so the fields are omitted, never invented.
     assert "handoff_url" not in env
-    # Preview mode → no run_id / hero_url, but preview body present.
-    assert env["share_url"] is None
-    assert env.get("run_id") is None
-    assert env.get("hero_url") is None
-    assert "preview" in env
+    assert env.get("run_id") is None and env.get("hero_url") is None
     assert env["preview"]["derived_schedule"] == "0 */4 * * *"
     assert env["preview"]["est_slippage"] == 3.2
-    assert "confirmation_token" in env
-    assert env["next_action"]["args"]["preview"] is False
-    assert env["next_action"]["args"]["confirmation_token"] == env["confirmation_token"]
-    assert env["confirmation_expires_at"].endswith("Z")
-
-    store = yaml.safe_load(_preview_store(tmp_path).read_text(encoding="utf-8"))
-    record = store["previews"][env["confirmation_token"]]
-    assert record["strategy_id"] == "strat_abc"
-    assert record["account_id"] == "acct_1"
-    assert record["schedule"] is None
-    assert record["preview"]["derived_schedule"] == "0 */4 * * *"
+    assert env["sizing"]["max_notional_usd"] == "2000.00"
+    assert env["sizing"]["limits"] == SIZED["limits"]
+    assert env["confirmation_token"] == "ct_1"
+    assert env["confirmation_expires_at"] == SIZED["confirmation_expires_at"]
+    assert env["next_action"]["args"] == {
+        **ASK,
+        "direct": True,
+        "preview": False,
+        "confirmation_token": "ct_1",
+    }
+    # Not armed on this machine: the preview says so, and calls it what it is.
+    assert "not a security control" in env["local_guard"]
 
 
 @pytest.mark.parametrize(
@@ -91,178 +99,108 @@ def test_live_deploy_preview_returns_preview_data(tmp_path, monkeypatch):
     [(None, True), ("now", True), ("next_scheduled_run", False)],
     ids=["omitted-now", "now", "next-run"],
 )
-def test_live_deploy_actual_returns_deployment_id(tmp_path, monkeypatch, first_run, start_now):
+def test_live_deploy_confirms_exactly_what_it_previewed(armed, first_run, start_now):
     """D-09 (founder 2026-12-16): the direct deploy sends the first trade the app's confirm sends (`start_now`),
-    default now; `first_run: next_scheduled_run` waits. Seed (reversed by edit): the body's `start_now` line removed
-    -> every arm red on the body."""
-    # Live deploy is gated by the local arming layer (spec §7); arm
-    # the test account before calling preview=False.
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    monkeypatch.chdir(tmp_path)
-    from keel.permissions import write_arm
+    default now. The server's token covers the whole body, so the call the preview hands back must send the same."""
+    mint = {
+        "handoff_url": "https://app.usekeel.io/deploy?intent=tok123",
+        "intent_token": "tok123",
+        "suggested_config": {"sizing_usd": 500, "sizing_basis": {"max_drawdown_pct": 12.0}},
+    }
+    client = live_server({INTENTS: mint, DEPLOY: {"deployment_id": "dep_42", "status": "LIVE"}})
+    given = {} if first_run is None else {"first_run": first_run}
 
-    write_arm(account_id="acct_1")
-
-    client = MagicMock()
-    client.post.side_effect = [
-        {
-            "strategy_name": "Hype-Carry",
-            "derived_schedule": "0 0 * * *",
-            "weights": [{"symbol": "HYPE", "weight": 1.0}],
-            "est_slippage": 3.2,
-            "est_fees": 1.1,
-        },
-        {
-            "handoff_url": "https://app.usekeel.io/deploy?intent=tok123",
-            "intent_token": "tok123",
-            "expires_at": "2026-07-17T01:00:00+00:00",
-            "suggested_config": {"sizing_usd": 500, "sizing_basis": {"max_drawdown_pct": 12.0}},
-        },
-        {"deployment_id": "dep_42", "status": "deploying"},
-    ]
-    tool = get("keel_live_deploy")
-
-    preview_result = tool.handler(
-        {
-            "strategy_id": "strat_abc",
-            "account_id": "acct_1",
-            "preview": True,
-            "direct": True,
-            "schedule": "0 0 * * *",
-        },
-        _ctx(client),
-    )
-    preview_env = preview_result.to_envelope()
-    token = preview_env["confirmation_token"]
-    # Spec 03 R2: preview additionally returns the signed handoff deep link.
-    assert preview_env["handoff_url"] == "https://app.usekeel.io/deploy?intent=tok123"
-    assert preview_env["deploy_intent"]["intent_token"] == "tok123"
-    assert preview_env["deploy_intent"]["suggested_config"]["sizing_usd"] == 500
-
-    result = tool.handler(
-        {
-            "strategy_id": "strat_abc",
-            "account_id": "acct_1",
-            "preview": False,
-            "direct": True,
-            "schedule": "0 0 * * *",
-            "confirmation_token": token,
-            **({} if first_run is None else {"first_run": first_run}),
-        },
-        _ctx(client),
+    preview = _deploy(client, schedule="0 0 * * *", **given)
+    assert preview["handoff_url"] == mint["handoff_url"]
+    assert preview["deploy_intent"]["suggested_config"]["sizing_usd"] == 500
+    assert "local_guard" not in preview
+    env = (
+        get("keel_live_deploy").handler(preview["next_action"]["args"], _ctx(client)).to_envelope()
     )
 
-    assert client.post.call_args_list == [
-        call("/v1/deployments/preview", json={"strategy_id": "strat_abc"}),
-        call("/v1/deployments/deploy-intents", json={"strategy_id": "strat_abc"}),
-        call(
-            "/v1/deployments",
-            json={
-                "strategy_id": "strat_abc",
-                "account_id": "acct_1",
-                "schedule": "0 0 * * *",
-                "start_now": start_now,
-            },
-        ),
-    ]
-    env = result.to_envelope()
+    previewed = client.post.call_args_list[0].kwargs["json"]
+    assert previewed == {**ASK, "schedule": "0 0 * * *", "start_now": start_now}
+    deployed = client.post.call_args
+    assert deployed.args == (DEPLOY,)
+    assert deployed.kwargs["json"] == {**previewed, "confirmation_token": "ct_1"}
     assert env["run_id"] == "dep_42"
     assert env["hero_url"] == "https://app.usekeel.io/live/dep_42"
-    assert env["share_url"] is None
-
-    store = yaml.safe_load(_preview_store(tmp_path).read_text(encoding="utf-8"))
-    assert token not in store.get("previews", {})
 
 
-def test_live_deploy_actual_requires_confirmation_token():
-    client = MagicMock()
-    tool = get("keel_live_deploy")
+def test_live_deploy_retried_after_a_lost_answer_uses_the_same_key(armed):
+    """One confirmation is one deployment: the retry carries the key the first try did; another token, another."""
+    client = live_server()
+    for token in ("ct_1", "ct_1", "ct_2"):
+        _deploy(client, preview=False, direct=True, confirmation_token=token)
+    keys = [c.kwargs["headers"]["Idempotency-Key"] for c in client.post.call_args_list]
+    assert keys[0] == keys[1] != keys[2]
+    assert "ct_1" not in keys[0]
 
-    with pytest.raises(KeelError) as exc:
-        tool.handler(
-            {
-                "strategy_id": "strat_abc",
-                "account_id": "acct_1",
-                "preview": False,
-                "direct": True,
-            },
-            _ctx(client),
-        )
 
-    assert exc.value.error_code == "missing_confirmation_token"
+def test_live_deploy_actual_requires_confirmation_token(armed):
+    client = live_server()
+    assert _refused(client, preview=False, direct=True).error_code == "missing_confirmation_token"
     client.post.assert_not_called()
 
 
-def test_live_deploy_confirmation_token_must_match_request(tmp_path, monkeypatch):
+def test_live_deploy_start_says_direct(armed):
+    """The CLI asks the person before `direct=true, preview=false`, so no other shape may start one."""
+    client = live_server()
+    err = _refused(client, preview=False, confirmation_token="ct_1")
+    assert err.error_code == "direct_required"
+    client.post.assert_not_called()
+
+
+def test_live_deploy_needs_this_machine_armed(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)
-    client = MagicMock()
-    client.post.return_value = {
-        "strategy_name": "Hype-Carry",
-        "derived_schedule": "0 */4 * * *",
-    }
-    tool = get("keel_live_deploy")
-    token = tool.handler(
-        {"strategy_id": "strat_abc", "account_id": "acct_1", "preview": True, "direct": True},
-        _ctx(client),
-    ).to_envelope()["confirmation_token"]
-
-    with pytest.raises(KeelError) as exc:
-        tool.handler(
-            {
-                "strategy_id": "strat_abc",
-                "account_id": "acct_2",
-                "preview": False,
-                "direct": True,
-                "confirmation_token": token,
-            },
-            _ctx(client),
-        )
-
-    assert exc.value.error_code == "confirmation_token_mismatch"
-    # Preview post + deploy-intent mint only — the mismatch stops the deploy.
-    assert client.post.call_args_list[0] == call(
-        "/v1/deployments/preview", json={"strategy_id": "strat_abc"}
-    )
-    assert all(c.args[0] != "/v1/deployments" for c in client.post.call_args_list)
+    client = live_server()
+    err = _refused(client, preview=False, direct=True, confirmation_token="ct_1")
+    assert err.error_code == "live_trading_disarmed"
+    assert "not a security control" in err.suggestion
+    client.post.assert_not_called()
 
 
-def test_live_deploy_confirmation_token_expires(tmp_path, monkeypatch):
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    monkeypatch.chdir(tmp_path)
-    client = MagicMock()
-    client.post.return_value = {
-        "strategy_name": "Hype-Carry",
-        "derived_schedule": "0 */4 * * *",
-    }
-    tool = get("keel_live_deploy")
-    token = tool.handler(
-        {"strategy_id": "strat_abc", "account_id": "acct_1", "preview": True, "direct": True},
-        _ctx(client),
-    ).to_envelope()["confirmation_token"]
+SERVER_REFUSALS = [
+    ("live_limits_unset", 403, "Set a live trading limit before going live from here."),
+    ("live_limit_exceeded", 403, "This could hold $4,000.00, above your limit."),
+    ("terms_required", 403, "Accept Keel's current terms before going live from here."),
+    ("live_confirmation_required", 409, "This confirmation expired."),
+    ("live_book_changed", 409, "Another strategy started at the same time."),
+    ("account_value_unavailable", 503, "Hyperliquid's balance could not be read."),
+]
 
-    path = _preview_store(tmp_path)
-    store = yaml.safe_load(path.read_text(encoding="utf-8"))
-    store["previews"][token]["expires_at"] = "2000-01-01T00:00:00Z"
-    path.write_text(yaml.safe_dump(store, sort_keys=True), encoding="utf-8")
 
-    with pytest.raises(KeelError) as exc:
-        tool.handler(
-            {
-                "strategy_id": "strat_abc",
-                "account_id": "acct_1",
-                "preview": False,
-                "direct": True,
-                "confirmation_token": token,
-            },
-            _ctx(client),
-        )
+@pytest.mark.parametrize(("code", "status", "words"), SERVER_REFUSALS)
+@pytest.mark.parametrize("step", ["preview", "start"])
+def test_live_deploy_keeps_the_servers_refusal(armed, code, status, words, step):
+    """The server's own sentence and code with a next step, never read as a missing scope and sent to sign in."""
+    err = refusal(code, words, status=status, reason="x")
+    if step == "preview":
+        got = _refused(live_server({DIRECT_PREVIEW: err}), direct=True)
+    else:
+        client = live_server({DEPLOY: err})
+        got = _refused(client, preview=False, direct=True, confirmation_token="ct_1")
+    assert not isinstance(got, HandoffRequired)
+    assert (got.error_code, str(got)) == (code, words)
+    assert got.detail["reason"] == "x"
+    assert got.suggestion
 
-    assert exc.value.error_code == "confirmation_token_expired"
-    assert client.post.call_args_list[0] == call(
-        "/v1/deployments/preview", json={"strategy_id": "strat_abc"}
-    )
-    assert all(c.args[0] != "/v1/deployments" for c in client.post.call_args_list)
+
+def test_live_deploy_preview_names_what_blocks_it(armed):
+    blocked = {"code": "live_limits_unset", "reason": "unset", "detail": "Set a limit first."}
+    sized = {**SIZED, "blocked_by": blocked, "confirmation_token": None}
+    env = _deploy(live_server({DIRECT_PREVIEW: sized}))
+    assert env["blocked_by"]["detail"] == "Set a limit first."
+    assert "owner" in env["blocked_by"]["next_step"]
+    assert env["confirmation_token"] is None
+    assert "next_action" not in env
+
+
+def test_live_deploy_preview_without_a_verdict_is_an_error(armed):
+    sized = {**SIZED, "confirmation_token": None}
+    err = _refused(live_server({DIRECT_PREVIEW: sized}))
+    assert err.error_code == "unexpected_response"
 
 
 # ─── keel_live_deploy write-through guard (spec 08 R2) ───────────────────
@@ -286,8 +224,7 @@ def test_live_deploy_preview_local_ahead_default_pushes_first(tmp_path, monkeypa
 
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)
-    client = MagicMock()
-    client.post.return_value = {"derived_schedule": "0 0 * * *"}
+    client = live_server()
     pushed = {
         "strategy_id": "strat_g",
         "status": "pushed",
@@ -314,9 +251,7 @@ def test_live_deploy_preview_local_ahead_default_pushes_first(tmp_path, monkeypa
     push_mock.assert_called_once()
     assert push_mock.call_args.kwargs["message"] == "Auto-push before live deploy"
     # Preview still ran (against the freshly pushed HEAD)
-    assert client.post.call_args_list[0] == call(
-        "/v1/deployments/preview", json={"strategy_id": "strat_g"}
-    )
+    assert posted(client) == [DIRECT_PREVIEW, PREVIEW, INTENTS]
     assert "cmt_dep" in env["sync_note"]
     assert "auto-pushed" in env["sync_note"].lower()
 
@@ -396,8 +331,7 @@ def test_live_deploy_confirm_stops_if_local_moved_after_preview(tmp_path, monkey
 
     write_arm(account_id="acct_1")
 
-    client = MagicMock()
-    client.post.return_value = {"derived_schedule": "0 0 * * *"}
+    client = live_server()
     tool = get("keel_live_deploy")
 
     # Clean at preview time (no workspace at all).
@@ -451,8 +385,7 @@ def test_live_deploy_guard_noops_hosted(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("KEEL_EXECUTION_MODE", "hosted")
-    client = MagicMock()
-    client.post.return_value = {"derived_schedule": "0 0 * * *"}
+    client = live_server()
 
     with patch("keel.workspace.get_workspace") as gw, pytest.raises(KeelError) as exc:
         get("keel_live_deploy").handler(
@@ -465,38 +398,89 @@ def test_live_deploy_guard_noops_hosted(tmp_path, monkeypatch):
     client.post.assert_not_called()
 
 
-# ─── keel_live_deploy DEFAULT = web handoff (D7, 2026-07-19) ─────────────
+def test_live_deploy_preview_is_asked_again_after_a_push(tmp_path, monkeypatch):
+    """`direct` omitted asks the server first; a push then moves the version, so the first token is not returned."""
+    from unittest.mock import patch
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.chdir(tmp_path)
+    client = live_server()
+    with (
+        patch("keel.workspace.get_workspace", return_value=_ws_meta("strat_abc", "BASE")),
+        patch("keel.workspace.read_local_source", return_value="edited"),
+        patch("keel.workspace._compute_hash", return_value="NEW"),
+        patch("keel.workspace.push", return_value={"status": "pushed", "sequence": 5}),
+    ):
+        _deploy(client)
+    assert posted(client) == [DIRECT_PREVIEW, DIRECT_PREVIEW, PREVIEW, INTENTS]
 
 
-def test_live_deploy_default_returns_web_handoff_not_a_deploy():
-    """Default (no `direct`): CLI/local go-live is a browser handoff — the
-    agent never enumerates accounts or POSTs /v1/deployments for the live action."""
-    client = MagicMock()
-    client.post.return_value = {
-        "handoff_url": "https://app.usekeel.io/deploy?intent=tokZ",
-        "intent_token": "tokZ",
-        "expires_at": "2026-07-19T01:00:00+00:00",
-        "suggested_config": {"sizing_usd": 500, "sizing_basis": {"max_drawdown_pct": 10.0}},
-    }
-    tool = get("keel_live_deploy")
+# ─── keel_live_deploy in the web app ─────────────────────────────────────
 
-    with pytest.raises(HandoffRequired) as exc:
-        # account_id supplied, but the default path ignores it and hands off.
-        tool.handler({"strategy_id": "strat_abc", "account_id": "acct_1"}, _ctx(client))
 
-    env = exc.value.to_envelope()
+MINTED = {
+    "handoff_url": "https://app.usekeel.io/deploy?intent=tokZ",
+    "intent_token": "tokZ",
+    "suggested_config": {"sizing_usd": 500, "sizing_basis": {"max_drawdown_pct": 10.0}},
+}
+
+
+def _assert_web_handoff(client: MagicMock, **args) -> None:
+    err = _refused(client, **args)
+    assert isinstance(err, HandoffRequired)
+    env = err.to_envelope()
     assert env["code"] == "handoff_required"
     assert env["blocked_action"] == "live_deploy"
-    assert env["action_url"] == "https://app.usekeel.io/deploy?intent=tokZ"
+    assert env["action_url"] == MINTED["handoff_url"]
     assert env["resume"]["token"] == "tokZ"
     assert env["resume"]["verify_call"]["tool"] == "keel_live_deploy"
     assert env["cost"]["suggested_sizing_usd"] == 500
-    # ONLY the deploy-intent mint happened — never POST /v1/deployments, never the
-    # /v1/deployments/preview call, and NO account enumeration.
-    client.post.assert_called_once_with(
-        "/v1/deployments/deploy-intents", json={"strategy_id": "strat_abc"}
-    )
+    assert DEPLOY not in posted(client)
     client.get.assert_not_called()
+
+
+def test_live_deploy_direct_false_is_the_web_app():
+    client = live_server({INTENTS: MINTED})
+    _assert_web_handoff(client, direct=False)
+    assert posted(client) == [INTENTS]
+
+
+def test_live_deploy_a_login_without_the_live_scope_gets_the_web_app(tmp_path, monkeypatch):
+    """`direct` omitted: keel-api's scope refusal is today's link, and no local edit was pushed on the way."""
+    from unittest.mock import patch
+
+    from keel.errors import translate_http_error
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.chdir(tmp_path)
+    missing = translate_http_error(
+        403,
+        '{"detail": "Insufficient permissions", "reasons": ["scope:missing_scope:runner.create"]}',
+    )
+    client = live_server({DIRECT_PREVIEW: missing, INTENTS: MINTED})
+    with (
+        patch("keel.workspace.get_workspace", return_value=_ws_meta("strat_abc", "BASE")),
+        patch("keel.workspace.read_local_source", return_value="edited"),
+        patch("keel.workspace._compute_hash", return_value="NEW"),
+        patch("keel.workspace.push") as push_mock,
+    ):
+        _assert_web_handoff(client)
+    push_mock.assert_not_called()
+    assert posted(client) == [DIRECT_PREVIEW, INTENTS]
+
+
+def test_live_deploy_a_wallet_is_never_sent_to_the_web_app(armed, monkeypatch):
+    """A wallet has no web login. Fails when `_owner_is_wallet` is not asked (the control below)."""
+    monkeypatch.setattr("keel.tools.outcomes.live_deploy._owner_is_wallet", lambda: True)
+    client = live_server({INTENTS: MINTED})
+    err = _refused(client, account_id=None)
+    assert err.error_code == "missing_account_id"
+    assert "keel_accounts_connect" in err.suggestion
+    env = _deploy(client, direct=False)
+    assert env["confirmation_token"] == "ct_1"
+    assert INTENTS not in posted(client)
+    monkeypatch.setattr("keel.tools.outcomes.live_deploy._owner_is_wallet", lambda: False)
+    _assert_web_handoff(client, account_id=None)
 
 
 def test_live_deploy_default_no_account_does_not_enumerate_accounts():
@@ -557,96 +541,30 @@ def test_live_deploy_intent_poll_works_regardless_of_direct():
     )
 
 
-# ─── keel_live_deploy `direct` is a hidden, env-gated escape hatch ───────
-# (D28 2026-07-20, sdk-v0.7.0)
+def test_live_deploy_description_states_both_ways():
+    text = get("keel_live_deploy").description
+    for said in ("action_url", "WEB APP", "confirmation_token", "real orders", "live scope"):
+        assert said in text, said
 
 
-def test_live_deploy_description_does_not_advertise_direct():
-    """The user-facing tool description must guide callers ONLY to the web
-    handoff — it must not mention or invite the `direct` escape hatch."""
-    tool = get("keel_live_deploy")
-    assert "direct" not in tool.description.lower()
-    # ...and it DOES route going-live to the web app handoff.
-    assert "action_url" in tool.description
-    assert "WEB APP" in tool.description
-
-
-def test_live_deploy_direct_without_env_opt_in_is_disabled(monkeypatch):
-    """`direct=true` alone (env gate NOT set) must NOT reach the in-terminal
-    deploy: it raises `direct_deploy_disabled` and never POSTs /v1/deployments —
-    so a model that merely guesses the param can't place real orders."""
-    monkeypatch.delenv("KEEL_ALLOW_DIRECT_DEPLOY", raising=False)
-    client = MagicMock()
-    tool = get("keel_live_deploy")
-
-    with pytest.raises(KeelError) as exc:
-        tool.handler(
-            {"strategy_id": "strat_abc", "account_id": "acct_1", "direct": True},
-            _ctx(client),
-        )
-
-    assert exc.value.error_code == "direct_deploy_disabled"
-    # The remediation points back to the web handoff + names the env gate.
-    assert "KEEL_ALLOW_DIRECT_DEPLOY" in (exc.value.suggestion or "")
-    # No live/preview call happened — the gate stops before any network I/O.
-    client.post.assert_not_called()
-    client.get.assert_not_called()
-
-
-def test_live_deploy_direct_with_env_opt_in_reaches_direct_path(tmp_path, monkeypatch):
-    """`direct=true` WITH KEEL_ALLOW_DIRECT_DEPLOY set still reaches the
-    legacy in-terminal preview path (headless/advanced use stays
-    functional)."""
+@pytest.mark.parametrize("value", [None, "1", "0"])
+def test_live_deploy_the_old_env_switch_decides_nothing(tmp_path, monkeypatch, value):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("KEEL_ALLOW_DIRECT_DEPLOY", "1")
-    client = MagicMock()
-    client.post.return_value = {
-        "derived_schedule": "0 */4 * * *",
-        "weights": [{"symbol": "HYPE", "weight": 1.0}],
-        "est_slippage": 3.2,
-        "est_fees": 1.1,
-    }
+    if value is None:
+        monkeypatch.delenv("KEEL_ALLOW_DIRECT_DEPLOY", raising=False)
+    else:
+        monkeypatch.setenv("KEEL_ALLOW_DIRECT_DEPLOY", value)
+    assert _deploy(live_server(), direct=True)["confirmation_token"] == "ct_1"
+
+
+def test_live_deploy_cli_asks_before_a_start_and_not_before_a_preview():
+    from keel.tools.outcomes._cli_adapter import _requires_cli_confirmation
+
     tool = get("keel_live_deploy")
-
-    result = tool.handler(
-        {"strategy_id": "strat_abc", "account_id": "acct_1", "preview": True, "direct": True},
-        _ctx(client),
-    )
-
-    # Reached the direct preview path: POST /v1/deployments/preview happened and a
-    # local confirmation_token was minted.
-    assert (
-        call("/v1/deployments/preview", json={"strategy_id": "strat_abc"})
-        in client.post.call_args_list
-    )
-    env = result.to_envelope()
-    assert env["confirmation_token"]
-
-
-def test_live_deploy_default_web_handoff_unaffected_by_env_opt_in():
-    """Even with the escape hatch armed, the DEFAULT (no `direct`) call is
-    still a web handoff — the env gate never changes the default path."""
-    # conftest's _arm_direct_deploy already sets KEEL_ALLOW_DIRECT_DEPLOY=1.
-    client = MagicMock()
-    client.post.return_value = {
-        "handoff_url": "https://app.usekeel.io/deploy?intent=tokZ",
-        "intent_token": "tokZ",
-        "suggested_config": {"sizing_usd": 500, "sizing_basis": None},
-    }
-    tool = get("keel_live_deploy")
-
-    with pytest.raises(HandoffRequired) as exc:
-        tool.handler({"strategy_id": "strat_abc", "account_id": "acct_1"}, _ctx(client))
-
-    env = exc.value.to_envelope()
-    assert env["code"] == "handoff_required"
-    assert env["action_url"] == "https://app.usekeel.io/deploy?intent=tokZ"
-    # Default path never POSTs /v1/deployments and never enumerates accounts.
-    client.post.assert_called_once_with(
-        "/v1/deployments/deploy-intents", json={"strategy_id": "strat_abc"}
-    )
-    client.get.assert_not_called()
+    assert _requires_cli_confirmation(tool, {"direct": True, "preview": False})
+    assert not _requires_cli_confirmation(tool, {"direct": True, "preview": True})
+    assert not _requires_cli_confirmation(tool, {})
 
 
 # ─── keel_live_monitor ──────────────────────────────────────────────────
@@ -945,6 +863,65 @@ def test_live_control_stop_uses_delete(tmp_path, monkeypatch):
     client.post.assert_not_called()
 
 
+def _stop(client: MagicMock) -> dict:
+    env = (
+        get("keel_live_control")
+        .handler({"deployment_id": "dep_42", "action": "stop"}, _ctx(client))
+        .to_envelope()
+    )
+    client.delete.assert_called_once_with("/v1/deployments/dep_42")
+    return env["after_stop"]
+
+
+def _left(positions, orders) -> MagicMock:
+    client = MagicMock()
+
+    def read(path, **_):
+        answer = positions if path.endswith("/positions") else orders
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    client.get.side_effect = read
+    return client
+
+
+def test_live_control_stop_reports_positions_and_open_orders_apart(tmp_path, monkeypatch):
+    _arm_for_test(tmp_path, monkeypatch)
+    held = [{"symbol": "BTC", "size": 0.1}]
+    orders = [{"order_id": s, "status": s} for s in ("FILLED", "SUBMITTED", "CANCELED", "NEW_ONE")]
+    left = _stop(_left({"perp_positions": held, "spot_balances": [{"coin": "USDC"}]}, orders))
+    assert left["positions"] == held
+    # A state this version does not know counts as not finished.
+    assert [o["status"] for o in left["open_orders"]] == ["SUBMITTED", "NEW_ONE"]
+    assert "holds 1 position" in left["note"] and "closes nothing" in left["note"]
+    flat = _stop(_left({"perp_positions": []}, []))
+    assert (flat["positions"], flat["open_orders"]) == ([], [])
+    assert flat["note"] == "Trading stopped. The account holds no position."
+
+
+def test_live_control_stop_never_reads_an_unread_account_as_flat(tmp_path, monkeypatch):
+    _arm_for_test(tmp_path, monkeypatch)
+    down = KeelError("down", error_code="server_error")
+    left = _stop(_left(down, down))
+    assert left["positions"] is None and left["open_orders"] is None
+    assert "server_error" in left["positions_unread"] and left["open_orders_unread"]
+    assert "could not be read" in left["note"]
+
+
+@pytest.mark.parametrize("action", ["resume", "trigger"])
+def test_live_control_keeps_the_owners_limit_refusal(tmp_path, monkeypatch, action):
+    _arm_for_test(tmp_path, monkeypatch)
+    client = MagicMock()
+    client.post.side_effect = refusal("live_limit_exceeded", "Above your limit.")
+    with pytest.raises(KeelError) as exc:
+        get("keel_live_control").handler(
+            {"deployment_id": "dep_42", "action": action}, _ctx(client)
+        )
+    assert not isinstance(exc.value, HandoffRequired)
+    assert (exc.value.error_code, str(exc.value)) == ("live_limit_exceeded", "Above your limit.")
+
+
 def test_live_control_invalid_action_raises_ValidationError():
     client = MagicMock()
     tool = get("keel_live_control")
@@ -1001,16 +978,8 @@ def test_live_deploy_passes_through_remaining_when_present(tmp_path, monkeypatch
 
     write_arm(account_id="acct_1")
 
-    client = MagicMock()
-    client.post.side_effect = [
-        {"strategy_name": "S", "derived_schedule": "0 0 * * *"},
-        {},  # deploy-intent mint response (no handoff_url → omitted)
-        {
-            "deployment_id": "dep_low",
-            "status": "LIVE",
-            "remaining": {"live_slots": 0},
-        },
-    ]
+    deployed = {"deployment_id": "dep_low", "status": "LIVE", "remaining": {"live_slots": 0}}
+    client = live_server({DEPLOY: deployed})
     tool = get("keel_live_deploy")
     token = tool.handler(
         {"strategy_id": "strat_abc", "account_id": "acct_1", "preview": True, "direct": True},
@@ -1038,12 +1007,7 @@ def test_live_deploy_omits_remaining_when_absent(tmp_path, monkeypatch):
 
     write_arm(account_id="acct_1")
 
-    client = MagicMock()
-    client.post.side_effect = [
-        {"strategy_name": "S", "derived_schedule": "0 0 * * *"},
-        {},  # deploy-intent mint response (no handoff_url → omitted)
-        {"deployment_id": "dep_ok", "status": "LIVE"},
-    ]
+    client = live_server({DEPLOY: {"deployment_id": "dep_ok", "status": "LIVE"}})
     tool = get("keel_live_deploy")
     token = tool.handler(
         {"strategy_id": "strat_abc", "account_id": "acct_1", "preview": True, "direct": True},

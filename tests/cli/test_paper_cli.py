@@ -61,7 +61,6 @@ def transport(monkeypatch, tmp_path):
     for key in ("KEEL_SERVER_PROFILE", "KEEL_EXECUTION_MODE", "KEEL_TOOLSETS", "KEEL_APP_URL"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("KEEL_API_KEY", "keel_paper_cli_test")
-    monkeypatch.setenv("KEEL_ANON_AUTO", "0")
     monkeypatch.setattr("keel.config.CONFIG_FILE", tmp_path / "config.yaml")
     monkeypatch.setattr("keel.config.CONFIG_DIR", tmp_path)
     return requests

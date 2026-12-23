@@ -44,7 +44,6 @@ from . import register
 from ._backtest_view import (
     WINDOW_APPROACH_TEXT,
     attach_run_config,
-    backtest_next,
     build_backtest_view,
     era_metrics,
     fetch_curve_and_reference,
@@ -60,6 +59,14 @@ from ._base import (
     present_choice,
     present_param_schema,
     require_applied,
+)
+from ._orders import (
+    DRY_RUN_INPUT,
+    FUNDING_INPUT,
+    asked_dry_run,
+    dry_run_answer,
+    funding_given,
+    order_fields,
 )
 from ._ownership import run_readiness_fields
 from ._surface_hints import tool_ref
@@ -891,6 +898,14 @@ def _applied_fields(submission: Any, *, conditions: bool, varied: bool) -> dict[
             out["applied_line"] = (
                 f"{said} {out['applied_line']}" if out.get("applied_line") else said
             )
+        # Agent-surface-quality D3: a pick day before the earliest the coin rule allows ran as of that earliest day;
+        # keel-api's words say which day the coins were picked as of and which day was asked.
+        pick = variation.get("pick_day")
+        clamped = pick.get("words") if isinstance(pick, dict) and pick.get("clamped") else None
+        if isinstance(clamped, str) and clamped:
+            out["applied_line"] = (
+                f"{out['applied_line']} {clamped}" if out.get("applied_line") else clamped
+            )
     if isinstance(defaults, dict) and isinstance(defaults.get("words"), str) and defaults["words"]:
         out["applied_line"] = (
             f"{out['applied_line']} {defaults['words']}"
@@ -987,12 +1002,44 @@ def _answered(extra: dict[str, Any]) -> dict[str, Any]:
     """The run's answer as served: L2-26 (audit A-5) leaves out what restates another key or names an internal hash
     while level 1 is on (:func:`_backtest_view.without_restatements`); off, ``extra`` itself. Read from the module at
     call time, on every exit of the tool."""
-    from . import _backtest_view
+    from . import _backtest_steps, _backtest_view
 
-    return _backtest_view.without_restatements(extra)
+    # agent-surface-quality (lane K2): `next` leads the answer's own keys, and a step it makes leaves `more`.
+    return _backtest_steps.answered(_backtest_view.without_restatements(extra))
 
 
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
+    from ._backtest_view import ReadPool
+
+    with ReadPool() as reads:
+        return _run(args, ctx, reads)
+
+
+def _prefetch_finished_reads(reads: Any, client: Any, submission: Any, strategy_id: Any) -> Any:
+    """S2 (report M: the tool took 3.2 s around a 1.6 s run): while the run is polled, start the finished run's reads
+    of things that do not change while it runs: the version's source by its commit id (the config line) and the
+    version's settings (L2-90). The finished run's own reads then make them through the returned client, which
+    answers exactly those requests from what was started and sends any other (a different commit, a version the
+    run row names otherwise) as before. Only what the finished run would read on this account is started."""
+    from ._backtest_view import PrefetchClient
+    from ._settings_view import ADDRESSES_PATH, SETTINGS_ROWS_MAX
+    from ._toolsets import level1_on, research_served
+    from .strategy_get import study_ref
+
+    memo = PrefetchClient(client, reads)
+    if not isinstance(submission, dict):
+        return memo
+    commit_id = submission.get("commit_id")
+    if strategy_id and commit_id:
+        memo.prefetch_get(f"/v1/strategies/{seg(strategy_id)}/versions/{seg(commit_id)}/source")
+    if level1_on() and research_served():
+        subject = study_ref(strategy_id, submission.get("sequence_number"))
+        if subject is not None:
+            memo.prefetch_get(ADDRESSES_PATH, subject=subject, limit=SETTINGS_ROWS_MAX)
+    return memo
+
+
+def _run(args: dict, ctx: ToolContext, reads: Any) -> OutcomeResult:
     strategy_id = args.get("strategy_id")
     # `start_date` stays None when the caller omitted it: the platform's
     # timeframe-aware floor decides (Q-1701). `end_date` still defaults to
@@ -1051,7 +1098,21 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     #
     #   * If explicit `commit_id` set → user pinned a version, skip check.
     #   * Hosted server → no caller filesystem, guard no-ops (spec 01 R2).
+    #   * A dry run writes nothing, so it never pushes: it stops at `local_ahead`.
     run_inputs, varied = _run_inputs(args)
+    funding = funding_given("keel_backtest_run", args)
+    dry_run = asked_dry_run("keel_backtest_run", args, ctx)
+    if dry_run and varied:
+        # The variation route has no dry run (contracts.md names POST /v1/backtests alone): sent there, it would run.
+        named = " and ".join(f"`{k}`" for k in varied)
+        raise KeelError(
+            f"A dry run cannot include {named} yet; nothing was sent and nothing was run.",
+            error_code="usage_error",
+            exit_code=2,
+            suggestion=(
+                f"The dry run without {named} says what the same run of the saved version would use."
+            ),
+        )
     divergence_warning: str | None = None
     if not _is_pinned(args) and not args.get("continue_of"):
         from ._sync_guard import write_through_guard
@@ -1061,6 +1122,11 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             strategy_id=strategy_id,
             action="backtest",
             default_message="Auto-push before backtest",
+            check_only=dry_run,
+            check_only_suggestion=(
+                "Push the checkout first (keel strategy push), or name the saved version with `version`, then "
+                "send the dry run again."
+            ),
         )
         if push_result is not None and push_result.get("status") == "pushed":
             # `push()` propagates commit_id via a follow-up GET on
@@ -1103,6 +1169,8 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         # the base.
         path = VARIATIONS_PATH
         body = _variation_body(body, varied)
+    if dry_run:
+        body["dry_run"] = True
 
     client = ctx.get_client()
     try:
@@ -1112,7 +1180,12 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         from ._idempotent import post_keyed
 
         submission = post_keyed(
-            client, path, json=body, kind="backtest", resend=path != VARIATIONS_PATH
+            client,
+            path,
+            json=body,
+            kind="backtest",
+            resend=path != VARIATIONS_PATH,
+            **funding,
         )
     except EntitlementError as e:
         # Quota wall (spec 03 R1): plan-limit 403s become the shared
@@ -1200,6 +1273,13 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             ) from e
         raise
 
+    if dry_run:
+        return OutcomeResult(
+            extra=dry_run_answer(
+                "keel_backtest_run", submission, _retry_args(args), unit="backtest_runs"
+            )
+        )
+
     # The echo (lane D1's rule): every run input sent must be one the service says it applied.
     if run_inputs:
         require_applied("keel_backtest_run", run_inputs, submission.get("applied"))
@@ -1223,9 +1303,13 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     applied_fields.update(repeat_fields(submission))
     # D-04 (Q-2439): an identical re-run answered from the stored run says so, for every account.
     applied_fields.update(reused_fields(submission))
+    applied_fields.update(order_fields(submission, client))
     # 3C-27: a readiness read that fails says so, and that the run is complete, rather than dropping the fields.
-    ownership_fields = (
-        run_readiness_fields(ctx, strategy_id) if not args.get("skip_readiness", False) else {}
+    # S2: read beside the wait (it needs nothing the run says), taken where it was always used.
+    ownership_read = (
+        reads.start(run_readiness_fields, ctx, strategy_id)
+        if not args.get("skip_readiness", False)
+        else None
     )
 
     # Quota visibility (spec 04 R5 + mcp-conversion M1.1/M1.2). Two keys
@@ -1265,6 +1349,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # projects/fable/agent-first-build/orchestration/progress.md).
     wait = args.get("wait", True)
     if not wait:
+        ownership_fields = reads.take(ownership_read) if ownership_read is not None else {}
         info = "Submitted; not waiting (wait=false). Poll status_url or use keel_backtest_summarize when done."
         if divergence_warning:
             info = f"{divergence_warning} {info}"
@@ -1322,7 +1407,9 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
         )
 
     budget_s = run_wait_s(ctx)
+    finished_client = _prefetch_finished_reads(reads, client, submission, strategy_id)
     final = _poll_until_terminal(client, backtest_id, budget_s=budget_s, progress=ctx.is_tty)
+    ownership_fields = reads.take(ownership_read) if ownership_read is not None else {}
     final_status = (final.get("status") or "").lower()
     # The run's verdict, onto the request outcome slot ONLY (Q-1617 / Q-2293):
     # the audit row and mcp_tool_call_total then show a failed run as a
@@ -1459,24 +1546,34 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # commit's source (the config line) and the recent-runs listing (the
     # compare hint) — are independent, so they run at once (Q-1870): in
     # sequence they sat between the worker finishing and the result.
-    from ._backtest_view import parallel_map, run_config
+    from ._backtest_view import run_config
 
     reference = None
     prefetched: dict[str, Any] = {}
     line = None
+    # agent-surface-quality (lane K2, spec 01 §4 K): with level 1 on the listing read answers the account's newest
+    # runs (`recent`), from which the finished run's next step is worded below; the settings read is made through a
+    # pass-through tap that keeps the plan's study types from the answer it is given. No request is added.
+    from . import _backtest_steps as steps
+
+    recent = None
+    plan_tap = steps.PlanTap(finished_client)
     if is_success(view_detail):
-        reads = [
+        finished_reads = [
             lambda: fetch_curve_and_reference(client, backtest_id),
-            lambda: run_config(client, view_detail),
+            # The source and the settings were started during the wait (S2): `finished_client` answers them.
+            lambda: run_config(finished_client, view_detail),
             # The one conditional `next` line (spec 02 §2.4 #1(a)): the
             # compare hint when this run joins a set from the last hour.
-            lambda: backtest_next(client, view_detail, None, strategy_id=strategy_id),
+            lambda: steps.run_listing_read(client, view_detail, strategy_id),
         ]
         level1_reads = _level1_run_reads(client, backtest_id, view_detail)
-        settings_reads = _settings_reads(client, view_detail, varied)
-        (curve, reference), prefetched["config"], line, *level1_answers = parallel_map(
-            lambda read: read(), [*reads, *level1_reads, *settings_reads]
-        )
+        settings_reads = _settings_reads(plan_tap, view_detail, varied)
+        # On the call's one pool (S2), taken in order, so the first failure in that order is the one raised.
+        started = [reads.start(read) for read in [*finished_reads, *level1_reads, *settings_reads]]
+        (curve, reference), prefetched["config"], (line, recent), *level1_answers = [
+            reads.take(read) for read in started
+        ]
         settings = level1_answers.pop() if settings_reads else None
         if curve:
             extra["curve"] = curve
@@ -1500,12 +1597,33 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
 
     note_builder_dex_fees(extra)
 
+    # agent-surface-quality (lane K2): level 1 on, the finished run's next step by what this result is
+    # (`_backtest_steps.run_next`): the dollar line of a run fees destroyed, the compare call for runs of one
+    # strategy or of several (with `set` and the settings map after a row of one-off strategies), a first backtest's
+    # Check, later half and paper start, or the paper start of a run that meets the bar. Off, `line` is today's
+    # compare hint and nothing else.
+    if line is None and is_success(view_detail):
+        line = steps.finished_run_next(
+            extra,
+            recent=recent,
+            # The stored figures by their era's names (`era_metrics`): the fee and holding figures the dollar line
+            # reads are not among this tool's `summary_metrics`.
+            metrics=era_metrics(final["metrics"]) if final.get("metrics") else None,
+            backtest_id=backtest_id,
+            strategy_id=strategy_id,
+            sequence=view_detail.get("sequence_number"),
+            floor=floor_line,
+            templates_included=plan_tap.included,
+            varied=varied or view_detail.get("variation"),
+            # Review C M4: the id of the version this run measured, which a paper start names.
+            commit_id=view_detail.get("commit_id"),
+        )
     # When the compare hint fires, the headroom data rides too (spec 03
     # §2.3, R-7): the 201's ladder when the server sent one, else ONE
     # advisory entitlements read.
     if line:
         extra["next"] = line
-        if "quota" not in extra:
+        if "keel_backtest_compare(" in line and "quota" not in extra:
             extra.update(_quota_envelope_fields(_headroom_blocks(client)))
     # L2-21 (A-9; level 1): a finished run's P&L by source (the funding split), its volatility, the measure behind
     # each number and its periods are one summarize away (3D-32, a1 w16-01). That read only adds, so it is offered in
@@ -1714,7 +1832,8 @@ INPUT_SCHEMA: dict[str, Any] = {
             "description": (
                 "Settings for this run only, as {address: value} (`step[2].period`, `universe.top_n`, "
                 "`execution.rebalance`): the version that runs (`version`, else HEAD) with these applied, and "
-                "no version saved. The result is labelled as that version with those values."
+                "no version saved. Each address with its current value is in `settings` on a finished run's "
+                "answer and on `keel_strategy_get`. The result is labelled as that version with those values."
             ),
             "x-level1": VARIATIONS_CAPABILITY,
         },
@@ -1722,10 +1841,12 @@ INPUT_SCHEMA: dict[str, Any] = {
             "type": "string",
             "description": (
                 "Pick the coin rule's coins as of this day (YYYY-MM-DD, as of 00:00 UTC) for this run only. "
-                "A day before the earliest the rule allows is refused, naming that day."
+                "A day earlier than the first the rule allows runs as of that first day, and the answer says so."
             ),
             "x-level1": VARIATIONS_CAPABILITY,
         },
+        "dry_run": DRY_RUN_INPUT,
+        "funding": FUNDING_INPUT,
     },
 }
 
@@ -1756,22 +1877,47 @@ LISTED_INPUT_SCHEMA: dict[str, Any] = listed_schema(
 )
 
 
-#: Level 1, the hosted connector (QD-85): the reviewed listed copy with its instructions to the model
-#: taken out and no fact cut, served only to a caller whose block says `hosted_definitions: "new"`.
+#: Level 1, every host (agent-surface-quality spec 01 §3, lane K2; ASQ-7, ASQ-10, ASQ-18): what the tool does, in
+#: the person's words, with the tools it is not for in the first line (Q-1798: a host shows one line a tool), then
+#: when to use it, then the facts earlier rounds proved, every name the reviewed copy named kept. One text for the
+#: hosted connector's new definitions and for the CLI and local server with level 1 on.
+#: Sources: the backtest-and-analyze skill ("what a strategy would have done … to run or test it, or to try it on
+#: a period or coins it has not seen"; "one run → summarize; several → compare once"), the strategy-fork-and-iterate
+#: skill and the research_recipes topic ("values tried without a new version": `set`; many values are the map).
 _LISTED_LEVEL1_BACKTEST_RUN = (
-    "Submits a new backtest of a saved strategy's newest version unless `version` pins one (a finished run is"
-    " `keel_backtest_summarize`, a running one `keel_backtest_watch`). By default the window is the "
-    "platform default for the strategy's timeframe, to today UTC (`end_date` exclusive), with a "
-    "realistic cost model (starting capital, ~4.5 bps fees + ~4.5 bps slippage); the result names the"
-    " window, any start move, and the declarations and pipeline that ran. Returns `run_id`; with "
-    "`wait=true` also `summary_metrics` and a tearsheet link, or `status_url` on a timeout. Uses one "
-    "backtest (`keel_plan_usage`), none if an identical re-run returns the stored run."
+    "Tests how a saved strategy would have done, by one backtest on Hyperliquid history; not for reading a "
+    "finished run (`keel_backtest_summarize`) or waiting on a running one (`keel_backtest_watch`). Use this "
+    "when the person wants to test a strategy, a new version, another period, or one setting changed (`set` "
+    "applies settings to that run alone, with no new strategy or version). Runs side by side are "
+    "`keel_backtest_compare`; a range of settings, or a test against costs and chance, is a study "
+    "(`keel_research_plan`). Runs the newest version unless `version` pins one, over the default window for "
+    "the strategy's timeframe to today UTC (`end_date` exclusive), at about 4.5 bps fees and 4.5 bps slippage "
+    "a fill; the result names the window, any start move, the costs and the pipeline that ran. Returns "
+    "`run_id`; with `wait=true` also `summary_metrics` and a tearsheet link, or `status_url` on a timeout. "
+    "Uses one backtest (`keel_plan_usage`), none if an identical re-run returns the stored run."
 )
 
 BACKTEST_RUN = register(
     OutcomeTool(
         name="keel_backtest_run",
         listed_level1_description=_LISTED_LEVEL1_BACKTEST_RUN,
+        # The CLI and the local server, level 1 on: the same text, then the facts that are theirs alone (what a
+        # `version` may be there, the window approach and warm-up lines the hosted schema carries on `start_date`,
+        # and the write-through of a checkout's unpushed edits), each as the level 1 off text words it.
+        level1_description=(
+            _LISTED_LEVEL1_BACKTEST_RUN
+            + " `version` is a sequence number, tag or commit id. "
+            + WINDOW_APPROACH_TEXT
+            + "\n\n"
+            + WARMUP_TEXT
+            + "\n\n"
+            "Write-through on the local server and the CLI (server HEAD is the source of "
+            "truth): a checkout's unpushed edits are pushed first (a generated message, or "
+            "`push_message`) and the run pins to that commit, so the code tested is the "
+            "code held; `auto_push=false` opts out and raises `local_ahead`; a true "
+            "conflict (local edited and server moved) stops with recovery options and "
+            "nothing is overwritten."
+        ),
         required_action="backtest.create",
         rate_tier="backtest",
         cli_path=("backtest", "run"),

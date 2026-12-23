@@ -139,20 +139,17 @@ def test_the_record_tool_is_off_where_records_is_not_listed(tools):
 def test_the_hosted_descriptions_name_facts_and_fit_the_floor(tools):
     from keel.tools.outcomes import find, record
 
+    from tests.test_listed_screens import DESCRIPTION_MAX_CHARS
+    from tests.test_policy_scan import FORBIDDEN_TEXT_RE
+
     for text in (find.LISTED_DESCRIPTION, record.LISTED_DESCRIPTION):
-        assert 200 <= len(text) <= 1_000
+        assert 200 <= len(text) <= DESCRIPTION_MAX_CHARS
         lowered = text.lower()
-        for word in (
-            "use when",
-            "ask the user",
-            "should",
-            "must",
-            "go live",
-            "trade",
-            "deploy",
-            "fund",
-        ):
+        # ASQ-7 (2026-12-21): "Use this when …" is the directories' own shape, so "use when" left this list; the
+        # money words are the hosted copy law's (ASQ-8: "funding" and "trading" pass, "fund" and "trade" do not).
+        for word in ("ask the user", "should", "must"):
             assert word not in lowered, word
+        assert not FORBIDDEN_TEXT_RE.search(text), FORBIDDEN_TEXT_RE.search(text)
     # keel_find's hosted copy names all ten questions (tool spec §3.2: "the description names all seven").
     for question in find.QUESTIONS:
         assert question in find.LISTED_DESCRIPTION, question
@@ -370,7 +367,8 @@ def test_find_serves_no_next_on_the_last_page(tools):
         {"question": "overview", "ref": "str_a"},  # an input overview does not take
         {"question": "get", "refs": ["str_a"], "since": "btr_x"},
         {"question": "markets", "ref": "str_a"},
-        {"question": "everything"},
+        # agent-surface-quality Q5: free text alone answers the overview; with another input it is still refused
+        {"question": "everything", "ref": "str_a"},
     ],
 )
 def test_find_refuses_an_input_its_question_does_not_take_before_any_request(tools, args):
@@ -698,10 +696,19 @@ def test_the_hosted_note_schema_is_todays(tools):
         "about" not in tool.listed_input_schema["properties"]
     )  # hosted: a record is keel_record (QD-85)
     # Q-11050 trimmed one sentence of the hosted level 1 copy to fit keel_backtest_cancel and keel_shares_list in
-    # the budget; a trim only shortens, and it brings no `about` onto hosted.
-    trims = tool.listed_level1_description
-    assert trims and all(len(new) < len(old) for old, new in trims)
-    assert not any("about" in new for _, new in trims)
+    # the budget; that trim only shortens. Agent-surface-quality (spec 01 §3, lane K1) added a second edit: when a
+    # note applies and the record it is not, which lengthens the text by design (ASQ-10 raised the budget). Neither
+    # brings `about` onto hosted.
+    # Review C M3 (2026-12-21) added a third: the hosted text opens "Adds a note …", in the third person.
+    trim, opening, when = tool.listed_level1_description
+    assert opening == (
+        "Add a note to a strategy's saved notes,",
+        "Adds a note to a strategy's saved notes,",
+    )
+    assert len(trim[1]) < len(trim[0])
+    assert when[1].startswith(when[0].split(". ")[0]) and "Use this when" in when[1]
+    assert "`keel_record`" in when[1] and when[1].endswith("Each call appends one note;")
+    assert not any("about" in new for _, new in (trim, when))
 
 
 def test_off_a_note_is_todays_call(tools):

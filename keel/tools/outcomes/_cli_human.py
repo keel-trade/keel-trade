@@ -987,6 +987,62 @@ UNIT_WORDS = {
 }
 
 
+def _work_row_lines(row: dict) -> list[str]:
+    """One job: what it is, its id, how it stands and when it was asked for, then the command for each next step."""
+    effect = row.get("effect")
+    ref = (effect.get("id") if isinstance(effect, dict) else None) or row.get("order_id")
+    head = [_label(str(row.get("type") or "job")), str(ref or "no id yet")]
+    if row.get("work_state"):
+        head.append(_label(str(row["work_state"])))
+    if row.get("payment_state") and row.get("funding") != "plan":
+        head.append(f"payment {_label(str(row['payment_state']))}")
+    at = _when(row.get("created_at"))
+    if at:
+        head.append(at)
+    term = row.get("term")
+    ends = _when(term.get("paid_through")) if isinstance(term, dict) else None
+    if ends:
+        head.append(f"paid through {ends}")
+    return ["- " + " \u00b7 ".join(head), *_command_lines(row.get("next"), indent="    ")]
+
+
+def _work_lines(work: Any) -> list[str]:
+    """Open work (``_work.open_work``, ``keel work``, ``keel find --question work``): the jobs, then what ends soon."""
+    if not isinstance(work, dict):
+        return []
+    if work.get("not_read"):
+        return [str(work.get("words"))]
+    rows = work.get("cards") if isinstance(work.get("cards"), list) else work.get("items")
+    lines = [line for row in rows or [] for line in _work_row_lines(row)]
+    for fact in work.get("expiring") or []:
+        what = "API key" if fact.get("kind") == "key" else "paper run"
+        lines.append(
+            f"- {what} {fact.get('name') or fact.get('id')} ends {_when(fact.get('ends_at'))}"
+        )
+    return lines
+
+
+def work_view(envelope: dict) -> list[str] | None:
+    """`keel work` and `keel find --question work`."""
+    if envelope.get("question") != "work":
+        return None
+    body = ["Work:", *_work_lines(envelope)]
+    if len(body) == 1:
+        body = ["Nothing is running or waiting."]
+    command = _command(envelope.get("next"))
+    if command:
+        body.append(f"next page: {command}")
+    return _finish(body, envelope)
+
+
+def _open_work_lines(work: Any) -> list[str]:
+    lines = _work_lines(work)
+    if not lines or work.get("not_read"):
+        return lines
+    total = work.get("total")
+    return [f"Open work: {total}." if total else "Ending soon:", *lines]
+
+
 def _running_lines(running: Any) -> list[str]:
     if not isinstance(running, dict):
         return []
@@ -1232,6 +1288,7 @@ _OVERVIEW_USED = frozenset(
         "as_of",
         "max_bytes",
         "running",
+        "open_work",
         "had_a_book",
         "folded",
         "open_records",
@@ -1256,6 +1313,7 @@ def overview_body(envelope: dict) -> list[str]:
     body.append(f"Your Keel account{f' as of {when}' if when else ''}.")
     for section in (
         _running_lines(envelope.get("running")),
+        _open_work_lines(envelope.get("open_work")),
         _had_lines(envelope.get("had_a_book")),
         _folded_lines(envelope.get("folded")),
         _records_lines(envelope),
@@ -1352,6 +1410,8 @@ def find_view(envelope: dict) -> list[str] | None:
     the answer's own words (counts, `since`, the next page's command)."""
     if envelope.get("schema") == "keel.overview/1":
         return _finish(overview_body(envelope), envelope)
+    if envelope.get("question") == "work":
+        return work_view(envelope)
     cards = envelope.get("cards")
     if not isinstance(cards, list):
         return None
@@ -1672,7 +1732,71 @@ def get_view(envelope: dict) -> list[str] | None:
 
 #: Each tool with a person view. Every view answers ``None`` for an answer it cannot say, so the command prints as
 #: before.
+# ── an indicator, and what a call would use (agentic-finance) ───────────────────────────────────────────────────────
+
+#: The most values `keel indicator screen --mode history` prints for one coin at a prompt; the JSON has every one.
+_HISTORY_SHOWN = 10
+
+
+def dry_run_view(envelope: dict) -> list[str]:
+    """A dry run (``_orders.dry_run_answer``): what the call would use, what it would run, and the command."""
+    body = _notes(envelope, "summary")
+    body += [f"  {line}" for line in _rest_lines(envelope.get("resolved") or {}, set())]
+    command = _command(envelope.get("next_call"))
+    if command:
+        body.append(f"to run it: {command}")
+    return _finish(body, envelope)
+
+
+def indicator_view(envelope: dict) -> list[str] | None:
+    """`keel indicator screen`: the sentence that says what was read and when, one line a coin, the notes, the cells
+    used and the next command."""
+    rows = envelope.get("rows")
+    if not isinstance(rows, list):
+        return None
+    body = _notes(envelope, "summary")
+    width = max((len(str(r.get("coin"))) for r in rows), default=0)
+    for row in rows:
+        coin = str(row.get("coin")).ljust(width)
+        if isinstance(row.get("values"), list):
+            tail = row["values"][-_HISTORY_SHOWN:]
+            said = ", ".join("none" if v is None else f"{v:g}" for v in tail)
+            said = f"last {len(tail)}: {said}"
+        else:
+            said = "  ".join(
+                f"{'' if k == 'value' else _label(k) + ' '}{'none' if v is None else v if isinstance(v, str) else f'{v:g}'}"
+                for k, v in row.items()
+                if k != "coin"
+            )
+        body.append(f"  {coin}  {said}")
+    notes = _notes(envelope, "notes")
+    if notes:
+        body += ["", *notes]
+    if _count(envelope.get("cells")):
+        body.append(f"Indicator values used: {_count(envelope['cells'])}.")
+    command = _command(envelope.get("next_call"))
+    if command:
+        body.append(f"next: {command}")
+    return _finish(body, envelope)
+
+
+def paper_renew_view(envelope: dict) -> list[str] | None:
+    """`keel paper renew`: until when the run is paid, what was paid, and any time nothing was simulated in."""
+    body = _notes(envelope, "summary")
+    if not body:
+        return None
+    paid = envelope.get("payment")
+    if isinstance(paid, dict) and paid.get("price_usd"):
+        body.append(f"  paid ${paid['price_usd']} in USDC")
+    if envelope.get("order_id"):
+        body.append(f"  order {envelope['order_id']}")
+    for gap in envelope.get("gaps") or []:
+        body.append(f"  not simulated from {gap.get('from')} to {gap.get('to')}")
+    return _finish(body, envelope)
+
+
 HUMAN_VIEWS: dict[str, Callable[[dict], list[str] | None]] = {
+    "keel_indicator_screen": indicator_view,
     "keel_backtest_run": backtest_view,
     "keel_backtest_watch": backtest_view,
     "keel_backtest_summarize": backtest_view,
@@ -1682,10 +1806,12 @@ HUMAN_VIEWS: dict[str, Callable[[dict], list[str] | None]] = {
     "keel_live_monitor": live_monitor_view,
     "keel_overview": overview_view,
     "keel_find": find_view,
+    "keel_work_list": work_view,
     "keel_record": record_view,
     # F185 (lane R10B): the writes and reads level 3 left out.
     "keel_paper_deploy": paper_deploy_view,
     "keel_paper_control": paper_control_view,
+    "keel_paper_renew": paper_renew_view,
     "keel_share_create": share_view,
     "keel_strategy_history": strategy_log_view,
     "keel_get": get_view,
@@ -1700,4 +1826,6 @@ def human_view(tool_name: str | None, envelope: dict) -> list[str] | None:
     view = HUMAN_VIEWS.get(tool_name or "")
     if view is None or not isinstance(envelope, dict) or is_error_envelope(envelope):
         return None
+    if envelope.get("dry_run") is True and isinstance(envelope.get("cost"), dict):
+        return dry_run_view(envelope)
     return view(envelope)

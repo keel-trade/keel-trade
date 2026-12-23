@@ -18,7 +18,9 @@ _bootstrap()
 
 ON = _toolsets.Level1State(on=True, capabilities=_toolsets.LEVEL1_CAPABILITIES)
 SID = "str_0000000000000000000000000a"
-URL = "https://usekeel.io/pricing?utm_source=claude&utm_medium=connector&utm_campaign=plans_link&utm_content="
+URL = "https://app.usekeel.io/settings?tab=billing&utm_source=claude&utm_medium=connector&utm_campaign=plans_link&utm_content="
+#: The plan comparison anchor every plans link ends with (QD-120).
+FRAG = "#compare"
 
 
 class Client:
@@ -82,16 +84,21 @@ def test_the_overview_at_a_full_cap_carries_the_plans_link_in_claude_only():
             "Plan limit reached: the count is in this overview's meters. Keel's plans: "
             + URL
             + "wall"
+            + FRAG
         )
         near = plans_link.instruction_for(_overview(READY_BACKTESTS, NEAR_STUDIES))
-        assert near is not None and near.endswith(URL + "near") and "reset" in near
+        assert near is not None and near.endswith(URL + "near" + FRAG) and "reset" in near
         # Controls: a ready account, and the top plan (served `[]`), carry nothing.
         assert plans_link.instruction_for(_overview(READY_BACKTESTS)) is None
         assert plans_link.instruction_for(_overview(dict(FULL_PAPER, more_plans=[]))) is None
         # Both channels: the last talking point of the structured result.
         envelope = json.loads(plans_link.with_talking_point(json.dumps(full)))
         assert envelope["talking_points"][-1] == line
-    for client in (None, "ChatGPT", "Claude Code"):
+    # ASQ-9 (2026-12-21): every client but ChatGPT and Codex reads it (nothing bound: the local server and the CLI).
+    for client in (None, "Claude Code"):
+        with plans_link.client_context(client):
+            assert plans_link.instruction_for(full) is not None
+    for client in ("ChatGPT", "Codex"):
         with plans_link.client_context(client):
             assert plans_link.instruction_for(full) is None
             assert plans_link.with_talking_point(json.dumps(full)) == json.dumps(full)

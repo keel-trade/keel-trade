@@ -34,6 +34,8 @@ from keel.tools.outcomes._handoff import (
     unlinked_account_handoff,
 )
 
+from ._live_server import DEPLOY, live_server
+
 
 @pytest.fixture(autouse=True)
 def _bootstrap_outcomes():
@@ -227,12 +229,7 @@ def test_actual_deploy_forwards_intent_token(tmp_path, monkeypatch):
 
     write_arm(account_id="acct_1")
 
-    client = MagicMock()
-    client.post.side_effect = [
-        {"strategy_name": "S", "derived_schedule": "0 0 * * *"},  # preview
-        {},  # deploy-intent mint during preview (no handoff_url)
-        {"deployment_id": "dep_9"},  # POST /v1/deployments
-    ]
+    client = live_server({DEPLOY: {"deployment_id": "dep_9"}})
     tool = get("keel_live_deploy")
     token = tool.handler(
         {"strategy_id": "strat_d", "account_id": "acct_1", "preview": True, "direct": True},

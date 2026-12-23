@@ -5,7 +5,8 @@ holding only `args_hash`; what they read was recoverable only by re-hashing
 every bundled topic. The tool now records `doc_ref` — the resolved, canonical
 name the result already carries in `extra["topic"]` — on the audit row
 through the one outcome channel. Never the typed `topic` argument: a lookup
-by any spelling records the canonical name, and a MISS records nothing at all
+by any spelling records the canonical name, and a MISS records no name at all (only that nothing was found:
+`zero_result`, agent-surface-quality M3)
 (a miss's only name is the caller's free text). Founder ruling 2026-10-04:
 audit row only, not PostHog.
 
@@ -89,17 +90,20 @@ def test_the_no_topic_listing_records_the_index(slot):
     assert slot == {"doc_ref": "(index)"}
 
 
-def test_control_a_miss_records_nothing(slot):
+def test_control_a_miss_records_no_name(slot):
+    """A miss records that nothing was found (agent-surface-quality M3: the closed fact ``zero_result``) and nothing
+    else: no ``doc_ref``, and never the typed topic."""
     with pytest.raises(KeelError) as exc:
         _call("capability_boundariez")
     assert exc.value.error_code == "not_found"
-    assert slot == {}
+    assert slot == {"zero_result": True}
 
 
-def test_control_a_free_text_miss_records_nothing(slot):
+def test_control_a_free_text_miss_records_no_name(slot):
     with pytest.raises(KeelError):
         _call("what is my password")
-    assert slot == {}
+    assert slot == {"zero_result": True}
+    assert "password" not in json.dumps(slot)
 
 
 def test_through_the_mcp_adapter_the_result_is_unchanged(slot):
@@ -114,4 +118,4 @@ def test_through_the_mcp_adapter_the_result_is_unchanged(slot):
 
     slot.clear()
     json.loads(handler(topic="what is my password"))
-    assert slot == {"is_error": True}
+    assert slot == {"is_error": True, "zero_result": True}

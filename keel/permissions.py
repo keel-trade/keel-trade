@@ -1,10 +1,9 @@
-"""Local live-trading arming layer.
+"""Local arming: this machine's guard against an accidental live command.
 
-Spec §7 "Live trading arming — the second lock" (lines 855-902).
-
-The OAuth `live` scope says "I trust this client to make live calls"
-at the server level. Arming says "live calls are OK right now" at
-the machine/project level. Two layers, both opt-in.
+A guard against accidental commands, not a security control: anyone who can
+run a command here can write the file it reads. What an agent may do with real
+money is decided by keel-api: the token's live scope, the owner's live limit
+and terms, and a single-use confirmation (agentic-finance spec 08).
 
 Files searched (first match wins):
   1. `<cwd>/.keel/permissions.yaml` — per-project arming
@@ -28,6 +27,12 @@ import yaml
 DEFAULT_TTL = timedelta(days=7)
 ONCE_TTL = timedelta(seconds=60)
 EXPIRY_WARNING_WINDOW = timedelta(hours=24)
+
+#: Said wherever arming refuses.
+GUARD_NOTE = (
+    "Arming guards against accidental commands on this machine; it is not a security control. "
+    "The owner's live trading limit is."
+)
 
 
 def home_permissions_path() -> Path:
@@ -167,8 +172,13 @@ def assert_armed_for_account(account_id: str | None, cwd: Path | None = None) ->
             "Live trading is disarmed on this machine.",
             error_code="live_trading_disarmed",
             exit_code=6,
-            suggestion=status.reason
-            or "Run `keel arm live set --account <account_id>` to arm for 7 days.",
+            suggestion=(
+                (
+                    status.reason
+                    or "Run `keel arm live set --account <account_id>` to arm for 7 days."
+                )
+                + f" {GUARD_NOTE}"
+            ),
         )
     if account_id and status.accounts and account_id not in status.accounts:
         raise KeelError(
@@ -177,7 +187,7 @@ def assert_armed_for_account(account_id: str | None, cwd: Path | None = None) ->
             exit_code=6,
             suggestion=(
                 f"Add the account to the armed list with "
-                f"`keel arm live set --account {account_id}` (or add `--once`)."
+                f"`keel arm live set --account {account_id}` (or add `--once`). {GUARD_NOTE}"
             ),
         )
     return status

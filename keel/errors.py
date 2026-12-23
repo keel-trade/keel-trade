@@ -13,6 +13,7 @@ Exit codes:
 
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -456,17 +457,22 @@ def _expectation_for_422(detail: dict | None) -> str:
     """
     code = detail.get("code") if isinstance(detail, dict) else None
     if code in PLAN_FLOOR_CODES or code in SCREEN_COINS_CODES:
+        # Review C M2: each of the three says "which plans include more" (or "run faster") of a message that, on
+        # ChatGPT, carries none; `suggestion_for_host` takes that half out there and for the top plan.
         served = detail.get("suggestion")
         if isinstance(served, str) and served.strip():
-            return assert_plan_copy(served.strip())
+            return assert_plan_copy(suggestion_for_host(served.strip(), detail))
         if code in SCREEN_COINS_CODES:
             limit = detail.get("limit")
             return assert_plan_copy(
-                _lc.render_suggestion(
-                    "screen_assets_max", limit=limit if _is_count(limit) else None
+                suggestion_for_host(
+                    _lc.render_suggestion(
+                        "screen_assets_max", limit=limit if _is_count(limit) else None
+                    ),
+                    detail,
                 )
             )
-        return assert_plan_copy(PLAN_FLOOR_SUGGESTION)
+        return assert_plan_copy(suggestion_for_host(PLAN_FLOOR_SUGGESTION, detail))
     if code in RUN_SIZE_CODES:
         return (
             "A smaller backtest: fewer symbols, a coarser timeframe, or a shorter "
@@ -1056,13 +1062,11 @@ WEB_APP_SENTENCE = "Plans are changed in the Keel web app."
 #: (doc 07 §5 "Descriptions", rule 8: one clause, no number, no plan name):
 #: `keel_backtest_run` and `keel_screener_run` (a screen run is counted as a
 #: backtest run).
-BACKTEST_ALLOWANCE_CLAUSE = "Uses one backtest from the plan's allowance; see `keel_plan_usage`."
+BACKTEST_ALLOWANCE_CLAUSE = "Uses one backtest from the plan's allowance (`keel_plan_usage`)."
 
 #: The same clause for `keel_research_run`, which spends a study (D-344 (4), CONFORM-MCP F6; doc 07 §5
 #: "Consumable (backtests, compute, studies)": one clause, no number, no plan name).
-RESEARCH_ALLOWANCE_CLAUSE = (
-    "New work uses one study from the plan's allowance; see `keel_plan_usage`."
-)
+RESEARCH_ALLOWANCE_CLAUSE = "New work uses one study from the plan's allowance (`keel_plan_usage`)."
 
 
 def assert_plan_copy(text: str) -> str:
@@ -1319,7 +1323,7 @@ def _quota_context(payload: dict, reasons: list | None) -> dict | None:
     if isinstance(info.get("plan_name"), str) and info["plan_name"].strip():
         out["plan_name"] = info["plan_name"].strip()
     if isinstance(info.get("higher_plans"), list):
-        out["more_plans"] = more_plan_names(info)
+        out.update(projected_more_plans(info))
     # The structured free way forward (spec 02 §L2): `free_one`, `stop_one`
     # with the running ids, `save_for_reset`. It names no other plan.
     if isinstance(payload.get("remedy"), dict):
@@ -1441,6 +1445,7 @@ class LimitUnit:
 LIMIT_UNITS: dict[str, LimitUnit] = {
     "backtest_runs": LimitUnit("backtests", CONSUMABLE),
     "backtest_compute_seconds": LimitUnit("backtest compute time", CONSUMABLE),
+    "indicator_cells": LimitUnit("indicator values", CONSUMABLE),
     "research_studies": LimitUnit("studies", CONSUMABLE),
     "research_compute_seconds": LimitUnit("research time", CONSUMABLE),
     "paper_strategies_max": LimitUnit(
@@ -1571,7 +1576,46 @@ def more_plan_names(info: dict) -> list[str]:
     """The names of the plans that include more of this limit, from served
     data only: the projected ``more_plans`` (names), else keel-api's
     ``higher_plans`` entries' ``name`` (the served plan id capitalised for
-    an entry with none). Absent → ``[]``: no clause is ever guessed."""
+    an entry with none). Absent → ``[]``: no clause is ever guessed.
+
+    On ChatGPT (and Codex) → ``[]`` whatever was served (ASQ-9, O-2's default; ``keel.plans_link.plans_shown`` is the
+    one guard): no limit answer there names another plan, so every more clause and every ``more_plans`` list is
+    empty. What reads an empty list as "the top plan" reads the served keys instead (``_handoff.top_plan_line``)."""
+    from keel.plans_link import plans_shown
+
+    if not plans_shown():
+        return []
+    return served_more_plan_names(info)
+
+
+#: The fact a projection keeps where it withholds the names (ChatGPT and Codex): the server served plans that include
+#: more of this limit. No plan is named; ``true`` or absent.
+OTHER_PLANS_KEY = "other_plans_include_more"
+
+
+def other_plans_served(info: dict) -> bool:
+    """Whether the server served plans that include more of this limit, whatever this host is shown: its served
+    names (:func:`served_more_plan_names`), or the marker a projection left where it withheld them
+    (:data:`OTHER_PLANS_KEY`). False on the top plan and for a server that named none: never guessed."""
+    if not isinstance(info, dict):
+        return False
+    return bool(served_more_plan_names(info)) or info.get(OTHER_PLANS_KEY) is True
+
+
+def projected_more_plans(info: dict) -> dict:
+    """``more_plans`` as an agent surface carries it (:func:`more_plan_names`: names only, none where plans are not
+    shown), with :data:`OTHER_PLANS_KEY` beside an emptied list the server had filled, so what reads the projection
+    still knows other plans include more and says so with no plan named."""
+    names = more_plan_names(info)
+    out: dict = {"more_plans": names}
+    if not names and other_plans_served(info):
+        out[OTHER_PLANS_KEY] = True
+    return out
+
+
+def served_more_plan_names(info: dict) -> list[str]:
+    """:func:`more_plan_names` as served, whatever the host: what :func:`without_other_plans` reads to find the
+    server's own sentence naming them."""
     if not isinstance(info, dict):
         return []
     projected = info.get("more_plans")
@@ -1590,6 +1634,97 @@ def more_plan_names(info: dict) -> list[str]:
         if name and name not in names:
             names.append(name)
     return names
+
+
+_MORE_VERB_RE = r"(?:includes?|runs?) (?:more|faster|it)|screens? every coin"
+
+#: What a row, a step or a study type the account's plan lacks reads where no other plan is named: the research
+#: answers' own clause (``_research_view.NOT_INCLUDED``, ``research.words.NOT_INCLUDED_WORDS``).
+NOT_IN_PLAN = "not included in this account's plan"
+
+
+@functools.lru_cache(maxsize=1)
+def _plan_copy_res() -> tuple[re.Pattern[str], ...]:
+    """The clauses that name plans in a served sentence, recognised by the catalogue's names
+    (``plans_link.CATALOGUE_PLAN_NAMES``; a legacy plan's own name reads "the current Trader plan"): the more clause,
+    an inclusion that is a sentence ("… are included on Quant and Pro."), any other inclusion (a row's "…: included
+    on …"), where plans are changed, and a cheap test for any of them."""
+    from keel.plans_link import CATALOGUE_PLAN_NAMES
+
+    name = "(?:" + "|".join(re.escape(n) for n in CATALOGUE_PLAN_NAMES) + ")"
+    item = rf"(?:[Tt]he current {name} plan|{name})"
+    names = rf"{item}(?:(?:, | and | or ){item})*"
+    changed = re.escape(WEB_APP_SENTENCE)
+    return (
+        re.compile(rf"\b{names} (?P<verb>{_MORE_VERB_RE})\."),
+        re.compile(rf"\b(?P<be>is|are) included on {names}\."),
+        re.compile(rf"\b(?P<i>[Ii])ncluded on {names}"),
+        re.compile(changed),
+        re.compile(rf"ncluded on |{changed}|\b{name}\b"),
+    )
+
+
+def text_without_plans(text: str) -> str:
+    """``text`` (a sentence the server rendered: a wall, a count line, a finding, a locked row, a step) with no plan
+    named, whatever the host: the one text rule of the hosts where plans are not shown (ChatGPT and Codex, ASQ-9 and
+    O-2; review C M1). The callers ask ``plans_link.plans_shown`` first. Each clause that names plans keeps its fact
+    and loses its names, in the same place, in ``plans_link``'s owned words (founder 2026-12-21: the agent is told
+    all the rule allows):
+
+    * the more clause, ``"Trader, Quant and Pro include more."`` → ``"Other plans include more."`` (a feature's
+      ``"… include it."`` → ``"Other plans include it."``);
+    * an inclusion, ``"Signal studies are included on Quant and Pro."`` → ``"Signal studies are not included in this
+      account's plan. Other plans include it."``; a row's ``"Nearby settings: included on …"`` →
+      ``"Nearby settings: not included in this account's plan"`` (a row is one of several: the answer's sentence
+      says the rest once);
+    * ``"Plans are changed in the Keel web app."`` → ``"Plans are managed in the Keel web app."``.
+
+    Each generic sentence is said at most once in a text. A clause is recognised by the plan catalogue's names, never
+    by the names one answer happened to serve beside it (a ready plan's count line serves none). The account's own
+    plan in a sentence about itself (``"Free runs the Check"``, ``"2 of 2 used on Free"``), the numbers and the
+    reset are not clauses of these shapes and stay."""
+    from keel.plans_link import (
+        OTHER_PLANS_INCLUDE_IT,
+        OTHER_PLANS_INCLUDE_MORE,
+        PLANS_MANAGED,
+    )
+
+    if not isinstance(text, str):
+        return text
+    more, sentence, included, changed, any_of = _plan_copy_res()
+    if not any_of.search(text):
+        return text
+
+    def generic(m: re.Match[str]) -> str:
+        return (
+            OTHER_PLANS_INCLUDE_IT if m.group("verb").endswith(" it") else OTHER_PLANS_INCLUDE_MORE
+        )
+
+    out = more.sub(generic, text)
+    out = sentence.sub(lambda m: f"{m.group('be')} {NOT_IN_PLAN}. {OTHER_PLANS_INCLUDE_IT}", out)
+    out = included.sub(lambda m: f"{'N' if m.group('i') == 'I' else 'n'}{NOT_IN_PLAN[1:]}", out)
+    out = changed.sub(PLANS_MANAGED, out)
+    for once in (OTHER_PLANS_INCLUDE_IT, OTHER_PLANS_INCLUDE_MORE, PLANS_MANAGED):
+        first = out.find(once)
+        if first >= 0 and out.count(once) > 1:
+            rest = re.sub(rf"\s*{re.escape(once)}", "", out[first + len(once) :])
+            out = out[: first + len(once)] + rest
+    return out
+
+
+def without_other_plans(text: str, info: dict | None = None) -> str:
+    """``text`` (a server-rendered limit sentence the SDK passes through: a research wall's words, a plan finding, a
+    narrowing notice) with the clauses that name plans taken out where plans are not shown (ChatGPT and Codex, ASQ-9
+    and O-2; :func:`text_without_plans`); anywhere else ``text`` unchanged.
+
+    ``info`` is the limit's served facts. It is no longer read (review C M1, 2026-12-21): until then a clause left
+    only when ``info`` served the names it lists, so a sentence beside facts that served none (a ready plan's count
+    line, a finding's own words) kept its plans on ChatGPT."""
+    from keel.plans_link import plans_shown
+
+    if plans_shown() or not isinstance(text, str):
+        return text
+    return text_without_plans(text)
 
 
 def limit_unit(unit: object) -> LimitUnit | None:
@@ -1622,8 +1757,24 @@ def served_every_coin(info: dict) -> bool | None:
     return flag if isinstance(flag, bool) else None
 
 
+def where_plans_change() -> str:
+    """The sentence after a wall's more clause: ``"Plans are changed in the Keel web app."`` where plans are shown,
+    ``plans_link.PLANS_MANAGED`` where they are not (a fact about where, with no link)."""
+    from keel.plans_link import PLANS_MANAGED, plans_shown
+
+    return WEB_APP_SENTENCE if plans_shown() else PLANS_MANAGED
+
+
 def limit_more_clause(info: dict) -> str | None:
-    """The more clause for this refusal or block, from its served names."""
+    """The more clause for this refusal or block, from its served names. Where plans are not shown (ChatGPT and
+    Codex) and the server served plans that include more of this limit, the same fact with no plan named
+    (``plans_link.other_plans_fact``); with none served (the top plan), nothing, on every host."""
+    from keel.plans_link import other_plans_fact, plans_shown
+
+    if not plans_shown():
+        if not other_plans_served(info):
+            return None
+        return other_plans_fact(feature=limit_kind(info) == FEATURE)
     return more_clause(
         limit_kind(info),
         more_plan_names(info),
@@ -1893,7 +2044,7 @@ def quota_plans_line(info: dict) -> str | None:
     are changed — or ``None`` when no plan includes more (Pro, or a server
     that named none: never guessed)."""
     more = limit_more_clause(info)
-    return f"{more} {WEB_APP_SENTENCE}" if more else None
+    return f"{more} {where_plans_change()}" if more else None
 
 
 #: The units whose wall carries the allowance note on the pre-v3 fallback:
@@ -1946,7 +2097,10 @@ def quota_wall_lines(info: dict, *, free_way: str | None = None) -> list[str]:
     if pieces is not None:
         # The first week is said once: the row's own first-week sentence (R16), else the pre-v3 clause.
         lines = [first_week_head(pieces.head, info, _row_facts(info, "at"))]
-        lines += [p for p in (free_way or pieces.free_way, pieces.more) if p]
+        # Where plans are not shown the row is rendered with no names, so it has no plan line of its own: the wall
+        # then carries the generic one (`quota_plans_line`), only when the server served plans that include more.
+        more = pieces.more or quota_plans_line(info)
+        lines += [p for p in (free_way or pieces.free_way, more) if p]
         return [assert_plan_copy(line) for line in lines]
     after = quota_after_clause(info)
     clause = render_first_week_clause(info)
@@ -2001,8 +2155,32 @@ _ROW_SUGGESTION_HEAD_RE = re.compile(
     r"^Plan limit(?:\.|; a call before the reset is refused the same way\.)\s*"
 )
 
-#: The plans half of a row's suggestion, dropped where no plan includes more.
+#: The plans half of a row's suggestion, dropped where the message names no plan (:func:`suggestion_without_plans`).
 _NO_PLANS_HALF_RE = re.compile(r" and which plans (?:include more|run faster|include this)")
+#: A study type's row says only the plans of its message; without them the sentence starts at what the plan runs.
+_TEMPLATE_PLANS_CLAUSE = "The message carries which plans include this study type; a Check runs"
+
+
+def suggestion_without_plans(said: str) -> str:
+    """A row's suggestion (``keel.limit_copy.render_suggestion``, or the server's own) with what it says of other
+    plans taken out: "… and which plans include more" (run faster, include this), and a study type's "The message
+    carries which plans include this study type;". Everything else, the limit and what runs on this plan, stays."""
+    said = _NO_PLANS_HALF_RE.sub("", said)
+    return said.replace(_TEMPLATE_PLANS_CLAUSE, "A Check runs")
+
+
+def suggestion_for_host(said: str, info: dict | None) -> str:
+    """``said`` as this caller's refusal carries it: without its plans half (:func:`suggestion_without_plans`) where
+    the message names no plan, which is on a host where plans are not shown (ChatGPT and Codex, ASQ-9 and O-2: the
+    message there carries none, so a suggestion that said it did was false; review C M2) and where the server served
+    the plans that include more and there are none (the top plan). A refusal that served no such list is read as
+    sent wherever plans are shown."""
+    from keel.plans_link import plans_shown
+
+    served = isinstance(info, dict) and ("higher_plans" in info or "more_plans" in info)
+    if not plans_shown() or (served and not more_plan_names(info)):
+        return suggestion_without_plans(said)
+    return said
 
 
 def quota_suggestion(info: dict) -> str:
@@ -2021,9 +2199,15 @@ def quota_suggestion(info: dict) -> str:
         body = _ROW_SUGGESTION_HEAD_RE.sub("", said, count=1)
         said = f"{_wall_head(info, limit_kind(info))} {body}"
         if not more_plan_names(info):
-            # The top plan (or a server that named none): no plan to name, so the instruction asks for none
-            # (spec 02 S12: "names no plan").
-            said = _NO_PLANS_HALF_RE.sub("", said)
+            # The top plan (or a server that named none, or a host where plans are not shown): no plan to name, so
+            # the instruction asks for none (spec 02 S12: "names no plan").
+            said = suggestion_without_plans(said)
+        # Agent-surface-quality D5 (ASQ-14): a grid's wall says, to the model, that grids exist and are not on this
+        # plan, and that one setting per backtest runs instead (`keel.limit_copy.grid_wall_words`; the head above
+        # already says a retry is refused the same way).
+        grid = _lc.grid_wall_words(unit, retry=False)
+        if grid is not None:
+            said = f"{said} {grid}"
         return assert_plan_copy(said)
     kind = limit_kind(info)
     tell = "the floor" if kind == FLOOR else "the person's numbers"
@@ -2161,6 +2345,7 @@ def floor_info(detail: dict) -> dict:
         "plan_name",
         "higher_plans",
         "more_plans",
+        OTHER_PLANS_KEY,
         "applies",
         "remedy",
     ):
@@ -2236,14 +2421,14 @@ def floor_wall_lines(info: dict, *, card: bool = False) -> list[str]:
     lines = [floor_headline(info) + ".", floor_change_line(info, card=card)]
     more = limit_more_clause(info)
     if more:
-        lines.append(f"{more} {WEB_APP_SENTENCE}")
+        lines.append(f"{more} {where_plans_change()}")
     return [assert_plan_copy(line) for line in lines]
 
 
 def floor_suggestion(info: dict) -> str:
     """The floor row's instruction (``keel.limit_copy``, the server's words):
     offer the admitted timeframe, never live trading around a paper limit."""
-    return assert_plan_copy(_lc.render_suggestion(_lc.CLOCK_FLOOR_UNIT))
+    return assert_plan_copy(suggestion_for_host(_lc.render_suggestion(_lc.CLOCK_FLOOR_UNIT), info))
 
 
 def floor_notice(block: object) -> str | None:
@@ -2299,7 +2484,7 @@ def plan_limit_detail(detail: dict) -> dict:
     ``more_plans`` (names only; founder Q1)."""
     projected = {k: detail[k] for k in _PLAN_LIMIT_DETAIL_KEYS if detail.get(k) is not None}
     if "higher_plans" in detail or "more_plans" in detail:
-        projected["more_plans"] = more_plan_names(detail)
+        projected.update(projected_more_plans(detail))
     return projected
 
 
@@ -2309,7 +2494,8 @@ def coins_wall(detail: dict) -> str:
     served facts (``keel.limit_copy``, G1)."""
     served = detail.get("message")
     if isinstance(served, str) and served.strip():
-        return assert_plan_copy(served.strip())
+        # the server's own wall names the plans that screen more coins; where plans are not shown, the fact alone
+        return assert_plan_copy(without_other_plans(served.strip(), detail))
     info = {**detail, "unit": "screen_assets_max"}
     lines = quota_wall_lines(info)
     return " ".join(lines)
@@ -2362,7 +2548,8 @@ def _research_refusal(payload: dict) -> "EntitlementError | None":
     if code not in QUOTA_CODES and not own:
         return None
     err = EntitlementError(
-        words.strip(),
+        # ASQ-9 / O-2: on ChatGPT and Codex the server's sentence naming other plans leaves the words.
+        without_other_plans(words.strip(), detail),
         # D-14 rule 5 (ENGINE relay, D-350): a research wall carries the mature tools' suggestion ("Plan limit; the
         # allowance resets Dec 3 …"), from the same quota_suggestion over the unit.
         suggestion=RESEARCH_REFUSAL_EXPECTED
@@ -2377,7 +2564,7 @@ def _research_refusal(payload: dict) -> "EntitlementError | None":
     if "higher_plans" in detail:
         # Round 7 W2 (e): the studies wall now serves the plans that include more; the other plans ride as NAMES
         # only, as every other wall's detail carries them (``plan_limit_detail``, founder Q1)
-        err.detail["more_plans"] = more_plan_names(detail)
+        err.detail.update(projected_more_plans(detail))
     err.recovery_tool = None
     err.recovery_tool_args = None
     return err

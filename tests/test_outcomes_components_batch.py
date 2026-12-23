@@ -11,9 +11,7 @@ from __future__ import annotations
 import json
 from unittest.mock import patch
 
-import httpx
 import pytest
-import respx
 from click.testing import CliRunner
 from keel.cli.main import cli
 from keel.errors import NotFoundError
@@ -188,43 +186,29 @@ def test_cli_describe_batch_zero_args_errors_cleanly():
     assert result.exit_code != 0
 
 
-def test_cli_json_payload_is_stdout_only_notices_go_to_stderr(monkeypatch):
+def test_cli_json_payload_is_stdout_only_notices_go_to_stderr():
     """`--format json` puts ONLY the payload on stdout (spec: `output.emit`
     writes stdout, `emit_error` + notices write stderr).
 
-    Regression, sdk-test run 30684... : the two CLI tests above parsed
-    `result.output`, which on Click ≥8.2 interleaves stderr into stdout.
-    When the CLI happened to print the anonymous instant-start notice
-    ("Running anonymously — …") the parse died with
-    `JSONDecodeError: Extra data` — and whether it printed depended on
-    whether a previous test had already left credentials behind. That is
-    an order-dependent flake, so pin the stream discipline directly.
+    On Click 8.2 and later `result.output` interleaves stderr into stdout, so a caller that parses it reads a notice
+    as JSON. The notice here is the one a stored anonymous workspace prints when it is about to end.
     """
-    monkeypatch.delenv("KEEL_ANON_AUTO", raising=False)  # arm instant start
-    grant = {
-        "access_token": "eyJanon.access.token",
-        "refresh_token": "krt_anon_refresh",
-        "token_type": "Bearer",
-        "expires_in": 3600,
-        "org_id": "org_anon_1",
-        "notice": "Running anonymously — run `keel auth login` to keep your work.",
-    }
-    with respx.mock(assert_all_called=False) as api:
-        mint = api.post("https://api.usekeel.io/v1/auth/anonymous").mock(
-            return_value=httpx.Response(201, json=grant)
-        )
-        # Q-2494: a bundled lookup never mints, so it prints no notice at all.
-        lookup = runner.invoke(cli, ["components", "describe-batch", "ROC", "--format", "json"])
-        assert not mint.called
-        assert json.loads(lookup.stdout)["components"]["ROC"]["name"] == "ROC"
-        # A command that needs auth mints — and its notice stays off stdout.
-        # (`_request` answers its /v1/me read; the mint itself is httpx.post.)
-        with patch("keel.client.KeelClient._request", return_value={"org": {"plan": "anon"}}):
-            result = runner.invoke(cli, ["plan", "status", "--format", "json"])
+    from datetime import datetime, timedelta, timezone
 
-    assert mint.called
+    from keel.config import KeelConfig, save_config
+
+    save_config(
+        KeelConfig(
+            api_key="eyJanon.access.token",
+            anon_org_id="org_anon_1",
+            anon_org_expires_at=datetime.now(timezone.utc) + timedelta(hours=5),
+        )
+    )
+    with patch("keel.client.KeelClient._request", return_value={"org": {"plan": "anon"}}):
+        result = runner.invoke(cli, ["plan", "status", "--format", "json"])
+
     assert result.exit_code == 0, result.output
     # The notice went out — and it is NOT on the machine-readable stream.
-    assert "Running anonymously" in result.stderr
-    assert "Running anonymously" not in result.stdout
+    assert "anonymous workspace expires" in result.stderr
+    assert "anonymous workspace expires" not in result.stdout
     assert json.loads(result.stdout)["plan"] == "anon"

@@ -41,6 +41,7 @@ __all__ = [
     "register_research",
     "usage_refusal",
     "research_url",
+    "answer_for_host",
     "strip_other_plans",
     "study_result",
 ]
@@ -518,6 +519,9 @@ def apply_research_refusal(
     validator refused leads with 07 §4.12's "Plan refused: N issues; nothing was
     planned or spent." and one line per issue.
     """
+    # ASQ-9 and O-2 (review C M1): a refusal is a research answer too, and passes the same per-host boundary before
+    # anything below reads it (a refused plan serves ``plan_fit`` in its detail, whose finding names the plans).
+    refusal_for_host(err)
     code = refusal_code(err)
     detail = err.detail if isinstance(getattr(err, "detail", None), dict) else {}
     caller = tool  # the tool that was called (``tool`` below becomes the next one)
@@ -1482,8 +1486,10 @@ def call(
     body: Mapping[str, Any] | None = None,
     params: Mapping[str, Any] | None = None,
     headers: Mapping[str, str] | None = None,
+    funding: str | None = None,
 ) -> dict[str, Any]:
-    """One keel-api research route. ``None`` values are never sent."""
+    """One keel-api research route. ``None`` values are never sent. ``funding`` is what the caller chose to pay a run
+    with (a POST of a run only)."""
     client = ctx.get_client()
     clean = {k: v for k, v in (body or params or {}).items() if v is not None}
     if method == "get":
@@ -1498,6 +1504,8 @@ def call(
         query = (
             {k: v for k, v in (params or {}).items() if v is not None} if body is not None else {}
         )
+        if funding is not None:
+            query["funding"] = funding
         if headers:
             result = client.post(path, json=clean, headers=dict(headers), **query)
         else:
@@ -1515,34 +1523,27 @@ def call(
     else:  # pragma: no cover - a programming error
         raise ValueError(method)
     out = result if isinstance(result, dict) else {"items": result}
-    from ._toolsets import is_listed_profile
-
-    # Research spec 14 SC-5, SC-6 (Q-8791; value-and-pricing spec 02 §C3.2): the listed profile names no other plan
-    # outside a limit, in the card's data and the text alike, so the strip happens here, where every research tool
-    # reads keel-api. It keeps every row: nothing is hidden.
-    return strip_other_plans(out) if is_listed_profile() else out
+    # ASQ-9 and O-2 (review C M1, C4): the one per-host boundary of every research answer (a plan, a run, a read, a
+    # list), here, where every research tool reads keel-api, so the card's data and the text carry the same answer.
+    return answer_for_host(out)
 
 
-#: The served words that name another plan in the app's or the limit copy's voice (spec 02 §C3.2): ``runs_without``
-#: is the limit copy's sentence for the steps a plan runs without ("Nearby settings and re-pick are included on
-#: Trader, Quant and Pro. The rest of the Check runs on Free. …"), ``adds`` the app's group line ("Trader adds 2 steps
-#: to this Check") and ``runs_on`` the home's capability badge. The fact each states stays: the rows it is about are
-#: kept, and a ready plan says what it runs without by step label (``_research_view.runs_without_line``).
-_OTHER_PLAN_WORDS = frozenset({"runs_without", "adds", "runs_on"})
+#: The served words that name another plan in the APP's voice (spec 02 §C3.2), which leave whole where plans are not
+#: shown: ``adds``, the app's group line ("Trader adds 2 steps to this Check"), and ``runs_on``, the home's capability
+#: badge. ``words.runs_without`` (the limit copy's sentence for the steps a plan runs without) is not one of them: it
+#: stays, with its plans withheld by the text rule, so the answer still says other plans include those steps.
+_OTHER_PLAN_WORDS = frozenset({"adds", "runs_on"})
 
+#: The served lists of the plans that include more, by name: kept as a key, emptied (as ``errors.more_plan_names``
+#: empties every other limit answer's on these hosts). ``higher_plans`` (names with their numbers) leaves whole.
+_PLAN_NAME_LISTS = frozenset({"more_plans"})
 
-def _is_finding(env: Mapping[str, Any]) -> bool:
-    """An answer that is a plan-fit finding (research spec 14 SC-4, SC-6): a plan the account's plan does not run
-    (``run_allowed: false``), or one that serves ``plan_fit`` saying so. A limit met before the run names the plans
-    that include more, in its served clause (MC D-14, R6); every other answer names none."""
-    fit = env.get("plan_fit")
-    return env.get("run_allowed") is False or (
-        isinstance(fit, Mapping) and fit.get("fits") is False
-    )
+#: A value the caller sends back byte for byte (the study document a plan was built from): never rewritten.
+_VERBATIM = frozenset({"source", "document"})
 
 
 def _row_without_plan_names(row: Any) -> Any:
-    """A locked row as the listed profile shows it (research spec 14 SC-5, SC-6): the row stays, the plans do not.
+    """A locked row where plans are not shown (research spec 14 SC-5, SC-6): the row stays, the plans do not.
     ``more`` (the plans that include it, "Trader, Quant and Pro") leaves; its served words keep the step and say the
     plain fact ("Nearby settings: included on Trader, Quant and Pro." reads "Nearby settings: not included in this
     account's plan."), the clause the plan text already writes for a row that names no plan; words that name the
@@ -1568,48 +1569,89 @@ def _row_without_plan_names(row: Any) -> Any:
     return out
 
 
-def _strip(env: Any, finding: bool) -> Any:
+def _strip(env: Any) -> Any:
+    from keel.errors import OTHER_PLANS_KEY, text_without_plans
+
     if isinstance(env, Mapping):
         out: dict[str, Any] = {}
         for key, value in env.items():
-            if key in _OTHER_PLAN_WORDS:
+            if key in _OTHER_PLAN_WORDS or key == "higher_plans":
                 continue
-            if key == "locked" and isinstance(value, Mapping):
+            if key in _VERBATIM:
+                out[key] = value
+            elif key in _PLAN_NAME_LISTS:
+                out[key] = []
+                if value:
+                    out[OTHER_PLANS_KEY] = True  # the fact stays, with no plan named
+            elif key == "locked" and isinstance(value, Mapping):
                 # a plan step's lock ({unit, words, more})
-                out[key] = _row_without_plan_names(value)
+                out[key] = _strip(_row_without_plan_names(value))
             elif key == "locked" and isinstance(value, list):
                 # the answer's locked rows ({step, unit, moment, words, example, name, question, more})
-                out[key] = [_row_without_plan_names(row) for row in value]
-            elif key == "plan_fit" and finding:
-                # the finding is where the plans are named: its served clause and `more_plans`, as served
-                out[key] = value
-            elif key == "more_plans" and not finding:
-                continue
+                out[key] = [_strip(_row_without_plan_names(row)) for row in value]
             else:
-                out[key] = _strip(value, finding)
+                out[key] = _strip(value)
         return out
     if isinstance(env, list):
-        return [_strip(item, finding) for item in env]
+        return [_strip(item) for item in env]
+    if isinstance(env, str):
+        return text_without_plans(env)
     return env
 
 
 def strip_other_plans(env: Any) -> Any:
-    """The LISTED profile's research answer (research spec 14 SC-5, SC-6; Q-8791). Nothing is hidden: every locked
-    check row, every plan step and read step the reader's plan does not run, the ``locked[]`` rows and the issue
-    that says a step is not included all stay, so the answer says what the account's plan runs and what it runs
-    without. What leaves is what names another plan on an answer that is not a limit: the plans inside a locked row
-    (``more``, and its words' "included on …"), the sentences that name them (:data:`_OTHER_PLAN_WORDS`) and
-    ``more_plans`` outside a finding. A limit the person reaches keeps its words, which name the plans (MC D-14,
-    R6): ``words.limit``, ``plan_fit`` on a finding, the refusals, the remedies. So does the served study-count line
-    (``words.allowance``: "Used 1 of 2 studies; resets Dec 30. Trader, Quant and Pro include more. …"), which is
-    D-14's one clause beside a count and ships as served on every profile (spec 14 SC-6 as amended); it is never
-    swapped for the card's no-plan form (``words.card_allowance``, D-381), which stays the card's.
+    """A research answer with no plan named but the account's own, whatever the host: what ChatGPT and Codex read
+    (:func:`answer_for_host`; ASQ-9 and O-2, review C M1 of 2026-12-21, after the 2026-09-28 directory rejection for
+    plan names). Nothing is hidden and every allowed fact stays (founder 2026-12-21, ``keel.plans_link``): every
+    locked check row, every plan step and read step the reader's plan does not run, the ``locked[]`` rows, the
+    finding, the count and its reset, what the plan runs instead, and that other plans include it or more. What
+    changes, in EVERY field (the text reads these, and so does the card):
 
-    Until Q-8791 this removed the rows whole (MC D-12, Q-2080, after the 2026-09-28 directory rejection for plan
-    upsell), including the plain fact that the plan runs without a step, which no rule forbids: a Free Check's answer
-    did not say it runs without re-picking. Returns a new value; ``env`` is not changed."""
-    finding = isinstance(env, Mapping) and _is_finding(env)
-    return _strip(env, finding)
+    * the plans inside a locked row leave (``more``, and its words' "included on …" reads "not included in this
+      account's plan");
+    * the app's sentences that only name plans leave (:data:`_OTHER_PLAN_WORDS`), and so does ``higher_plans``; each
+      ``more_plans`` list is emptied;
+    * in every other string (``words.limit``, ``words.allowance``, ``words.runs_without``, a finding's ``what`` and
+      ``way``, an issue's message and fix, a step's words, the card's copy), each clause that names plans keeps its
+      fact in the owned words with no plan named (``keel.errors.text_without_plans``): "Other plans include more.",
+      "… not included in this account's plan. Other plans include it.", "Plans are managed in the Keel web app.".
+
+    The document a plan was built from (``source``) is never rewritten. Until 2026-12-21 this ran for the listed
+    profile (claude.ai too, which ASQ-9 gives the names) and kept a finding's and the count line's plans as served;
+    the count line's clause and a finding's ``what`` then reached ChatGPT. Returns a new value; ``env`` is not
+    changed."""
+    return _strip(env)
+
+
+def refusal_for_host(err: KeelError) -> KeelError:
+    """:func:`answer_for_host` for a research refusal (every research tool's raised error passes
+    :func:`apply_research_refusal`, which calls this first): where plans are not shown, its served ``detail`` (a
+    refused plan's ``plan_fit`` and ``scope``, its issues and their fixes), its message and its suggestion name no
+    plan but the account's own. On every other host the error is untouched."""
+    from keel.errors import text_without_plans
+    from keel.plans_link import plans_shown
+
+    if plans_shown():
+        return err
+    if isinstance(getattr(err, "detail", None), dict):
+        err.detail = strip_other_plans(err.detail)
+    if err.args and isinstance(err.args[0], str):
+        err.args = (text_without_plans(err.args[0]), *err.args[1:])
+    if isinstance(getattr(err, "suggestion", None), str):
+        err.suggestion = text_without_plans(err.suggestion) or None
+    return err
+
+
+def answer_for_host(env: Any) -> Any:
+    """THE per-host boundary of a research answer (ASQ-9, ASQ-18, O-2): on a host where plans are not shown
+    (``keel.plans_link.plans_shown``: ChatGPT and Codex) the answer names no plan but the account's own
+    (:func:`strip_other_plans`); on every other host (claude.ai, Claude Code, the local server, the CLI) it is the
+    answer as keel-api served it, the plans that include a row, a step or more of a count by name. Called once, in
+    :func:`call`, so a plan, a run, a study read and a list all pass it, and nothing downstream asks the host
+    again."""
+    from keel.plans_link import plans_shown
+
+    return env if plans_shown() else strip_other_plans(env)
 
 
 # ── Level 1 (quant-direction-and-plans tool spec §3.1; lane D5) ──────────────
@@ -1841,6 +1883,12 @@ def study_result(
             nxt = study_next_call(env)
             if nxt is not None:
                 extra["next_call"] = nxt
+            # Agent-surface-quality (lane K3): the line a done study's text carries near its top (checks not met, where
+            # a finding is kept) rides structuredContent too, as `next` (Q-8430's channel: ChatGPT drops the text when
+            # a card draws). The adapter prints no `next` the markdown already holds.
+            from ._study_next import with_after
+
+            with_after(extra, env, text, level1=True)
     hero = (env.get("links") or {}).get("app") if isinstance(env.get("links"), Mapping) else None
     return OutcomeResult(hero_url=hero, extra=extra)
 

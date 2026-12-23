@@ -47,7 +47,7 @@ from keel.api_path import seg
 from keel.errors import KeelError
 
 from . import register
-from ._base import OutcomeResult, OutcomeTool, ToolContext, listed_schema
+from ._base import OutcomeResult, OutcomeTool, ToolContext, listed_schema, with_edits
 from .open_in_app import app_base, app_url_for
 
 
@@ -686,7 +686,7 @@ SHARE_INPUT_SCHEMA: dict[str, Any] = {
             "enum": ["view", "fork"],
             "description": (
                 "`view` (source hidden) or `fork` (source shown and copyable): the same "
-                "choice as `include_source`. Give either one, or both if they agree; a "
+                "choice as `include_source`. Either one, or both if the two match; a "
                 "disagreeing pair is refused before anything is published. Default: `view`."
             ),
         },
@@ -764,6 +764,17 @@ _PAPER_SENTENCE = (
     "(`unsupported_target`); share those from their page in the Keel web app."
 )
 
+#: The level 1 copy as edits of :data:`_DESCRIPTION`, hosted and local alike. agent-surface-quality (spec 01 §3, lane
+#: K1): when a share applies, and the private link it is not.
+LEVEL1_EDITS = (
+    SNAPSHOT_EDIT,
+    (
+        "(ids `str_*`, `btr_*`). The page shows",
+        "(ids `str_*`, `btr_*`). Use this when the person asks to share or publish one. Not for a private "
+        "link into the Keel web app (`keel_app_link`). The page shows",
+    ),
+)
+
 
 SHARE_CREATE = register(
     OutcomeTool(
@@ -779,8 +790,9 @@ SHARE_CREATE = register(
         # (default app URLs are authenticated + private).
         description=_DESCRIPTION,
         # L2-49: level 1 on, the same text with the snapshot sentence (the paper form, as the SDK serves today).
-        level1_description=_DESCRIPTION.replace(*SNAPSHOT_EDIT) + _PAPER_SENTENCE,
-        listed_level1_description=(SNAPSHOT_EDIT,),
+        # The CLI and the local server, level 1 on: the hosted text (ASQ-18; the paper form, as the SDK serves today).
+        level1_description=with_edits(_DESCRIPTION, LEVEL1_EDITS) + _PAPER_SENTENCE,
+        listed_level1_description=LEVEL1_EDITS,
         input_schema=SHARE_INPUT_SCHEMA,
         # The listed twin keeps `permission` (Anthropic review, 2026-10-01):
         # it is the same control as `include_source`, applied as requested.

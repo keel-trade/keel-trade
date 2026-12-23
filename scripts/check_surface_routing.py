@@ -387,6 +387,17 @@ TOOL_GROUPS: dict[str, str] = {
     # run is the forward test of a saved strategy, beside its backtests.
     "keel_paper_deploy": "test",
     "keel_paper_control": "test",
+    # The research tools (LISTED_RESEARCH_TOOLS) and the level 1 tools (LISTED_LEVEL1_TOOLS): hosted to every caller
+    # while keel-api's registry defaults serve Research and level 1 to every org (QD-117; agent-surface-quality D6).
+    "keel_research_plan": "test",
+    "keel_research_run": "test",
+    "keel_research_get": "read",
+    "keel_backtest_cancel": "test",
+    "keel_find": "read",
+    "keel_record": "build",
+    "keel_shares_list": "share",
+    # One catalog indicator across markets (agentic-finance spec 04 A), beside the other reads.
+    "keel_indicator_screen": "read",
 }
 
 # vendor_doc.checked older than this is a checker WARNING naming the URL —
@@ -488,6 +499,13 @@ HAND_TOOL_LIST_CONSUMERS: list[str] = [
 ]
 
 COPY_SCANNER_PATH = REPO_ROOT / "projects/fable/agent-first-build/submission/scan_listing_copy.py"
+
+#: The agent-surface block kinds the copy law reads (arm 3). Not `full` or `short`: those render only into AGENTS.md
+#: files, which carry no hosted-copy ban (agent-surface-quality spec 01 §4 R item 3, 2026-12-21). AS-14 (the live
+#: boundary stated once, as the handoff) still reads them: it is a rule about saying the boundary once, not a word ban.
+COPY_LAW_BLOCK_KINDS: tuple[str, ...] = ("clients", "llms")
+#: The block kinds rendered only into AGENTS.md files.
+AGENTS_MD_BLOCK_KINDS: tuple[str, ...] = ("full", "short")
 
 
 # ── The numbers arm (spec 02 R1 delta; Q-1468) ──────────────────────────
@@ -661,16 +679,16 @@ def prod_listed_screens_all_hosts() -> bool:
 
 
 def today_outcomes() -> dict:
-    """The outcome registry as a caller with level 1 off is served it: every
-    registered tool except those that declare level 1 (``_toolsets.level1_declaration``).
+    """The outcome registry as production serves it: every registered tool while level 1 is served to every org
+    (:func:`level1_every_org`), else every tool except those that declare level 1
+    (``_toolsets.level1_declaration``).
 
-    Level 1 (quant-direction-and-plans, handoffs/D1.md §9): a level 1 tool exists
-    only while its caller's ``/v1/me`` block lists it, and production serves it
-    dark, so no public page, count or inventory names one until the switch is on
-    for everyone. Every generator that reads the tool surface reads it here (this
-    script, ``generate_agent_reference_docs.py``, ``check_agent_surface_docs.py``);
-    a level 1 INPUT on a kept tool is dropped with ``_base.without_level1_inputs``
-    by whichever generator prints a schema.
+    Level 1 (quant-direction-and-plans, handoffs/D1.md §9): a level 1 tool exists only while its caller's ``/v1/me``
+    block lists it. While production served it dark no public page, count or inventory named one. It has been on for
+    every org since 2026-12-17 (release-v1.220, QD-117), so the public pages describe what production serves
+    (agent-surface-quality, coordinator ruling on lane D6: Option A). Every generator that reads the tool surface reads
+    it here (this script, ``generate_agent_reference_docs.py``, ``check_agent_surface_docs.py``), and every one that
+    prints a schema reads it through :func:`served_input_schema`.
     """
     if str(SDK_ROOT) not in sys.path:
         sys.path.insert(0, str(SDK_ROOT))
@@ -678,10 +696,23 @@ def today_outcomes() -> dict:
     from keel.tools.outcomes._toolsets import level1_declaration
 
     _bootstrap()
-    today = {name: tool for name, tool in OUTCOMES.items() if level1_declaration(name) is None}
+    if level1_every_org():
+        today = dict(OUTCOMES)
+    else:
+        today = {name: tool for name, tool in OUTCOMES.items() if level1_declaration(name) is None}
     if not today:
         raise RuntimeError("the outcome registry is empty — _bootstrap() registered nothing")
     return today
+
+
+def served_input_schema(schema: dict) -> dict:
+    """``schema`` as production serves it: whole while level 1 is served to every org, else without its level 1
+    inputs (``_base.without_level1_inputs``). The one rule the generators that print a schema share."""
+    if level1_every_org():
+        return schema
+    from keel.tools.outcomes._base import without_level1_inputs
+
+    return without_level1_inputs(schema)
 
 
 def help_topic_count() -> int:
@@ -712,7 +743,6 @@ def compute_numbers() -> dict:
     """Every number a consumer may print, computed from the live sources."""
     if str(SDK_ROOT) not in sys.path:
         sys.path.insert(0, str(SDK_ROOT))
-    from keel.mcp.server import LISTED_EXCLUDED_SKILLS, LISTED_SCREEN_SKILLS
     from keel.skills import BUNDLED_SKILLS
     from keel.tools.outcomes import _bootstrap
     from keel.tools.outcomes._toolsets import (
@@ -746,8 +776,10 @@ def compute_numbers() -> dict:
     knowledge = sorted(p.stem for p in (SDK_ROOT / "keel" / "data" / "knowledge").glob("*.md"))
     if not knowledge:
         raise RuntimeError("keel/data/knowledge is empty — run build_data.py")
-    screens_all = prod_listed_screens_all_hosts()
-    # Level 1: every number is the surface a caller with level 1 off is served (today_outcomes).
+    # Agent-surface-quality D6: the skills every hosted caller is served, from the index's one owner (it said 7, prod
+    # served 9).
+    hosted_skills, _withheld = _load_sibling("build_skills_manifest").hosted_skill_split()
+    # Level 1: every number is the surface production serves (today_outcomes).
     today = today_outcomes()
     # The help index filters per caller (level 1's `preferences`, Research's
     # topics, xyz's `markets`), and unbound each asks the local caller's own
@@ -766,11 +798,7 @@ def compute_numbers() -> dict:
             if is_tool_loaded(t.toolset, local_default, cli_only=t.cli_only)
         ),
         "tools_live_write": sum(1 for t in today.values() if t.toolset == "live-write"),
-        "skills_hosted": len(
-            set(BUNDLED_SKILLS)
-            - set(LISTED_EXCLUDED_SKILLS)
-            - (set() if screens_all else set(LISTED_SCREEN_SKILLS))
-        ),
+        "skills_hosted": len(hosted_skills),
         "skills_bundled": len(BUNDLED_SKILLS),
         "knowledge_topics": len(knowledge),
         "help_topics": help_topics,
@@ -1279,9 +1307,14 @@ def check_agent_surface_gate() -> list[str]:
             errors.append(f"{rel}: missing AS-14 target")
             continue
         errors.extend(as14_errors(rel, path.read_text(), data["handoff"]))
+    # The copy law reads every rendered consumer but the AGENTS.md blocks (`full`: the public AGENTS.md and its
+    # .well-known copy; `short`: the SDK's AGENTS.md). agent-surface-quality spec 01 §4 R item 3 (2026-12-21) lifted
+    # the hosted-copy bans from AGENTS.md: it is read by an agent the person installed, not by a directory. Every
+    # string those blocks print still reaches a scanned consumer (the source above, the README's `clients` block,
+    # llms.txt, the TS module, the setup page, the briefing), so the law still binds what the SITE publishes.
     rendered: list[tuple[str, str]] = [
         (f"block:{kind}", render_agent_surface_block(data, kind, tools))
-        for kind in ("full", "clients", "short", "llms")
+        for kind in COPY_LAW_BLOCK_KINDS
     ]
     rendered.append(("agent-card.json", render_agent_card(data, tools)))
     rendered.append(("block:agent-hosts", render_agent_hosts_block(data)))
@@ -1356,19 +1389,39 @@ def _hosted_line(text: str) -> str:
     return _PAPER_COMPOUND_PROSE_RE.sub(lambda m: f"{m.group(1)}aper", _one_line(text))
 
 
+def research_every_org() -> bool:
+    """Whether keel-api serves Research to every org: the registry default of ``research.enabled`` (on since QD-117; a
+    stored row can override it and no checked-in file records one, so the default is what the repo says prod runs).
+    Read through the kit builder's one loader of the registry (``build_public_kit.settings_registry``)."""
+    kit = _load_sibling("build_skills_manifest")._load_kit_builder()
+    return kit.settings_registry().setting("research.enabled").default is True
+
+
+def level1_every_org() -> bool:
+    """Whether keel-api serves level 1, with the new hosted definitions, to every org: the kit builder's one reader
+    (``build_public_kit.level1_every_org``, QD-117)."""
+    return _load_sibling("build_skills_manifest").level1_every_org()
+
+
 def hosted_tool_names() -> frozenset[str]:
     """What prod's hosted connector serves every caller: ``LISTED_PROFILE_TOOLS``,
     plus ``LISTED_PAPER_TOOLS`` while prod serves paper to every host (Q-9838)
-    and ``LISTED_SCREEN_TOOLS`` while it serves screens to every host. The
-    same set ``compute_numbers()['tool_count']`` counts, so TOOL_COUNT, the
-    rendered tool list and the count gate cannot disagree with NUMBERS.
-    Research (per caller) and level 1 (dark) are never in it.
+    and ``LISTED_SCREEN_TOOLS`` while it serves screens to every host, plus
+    ``LISTED_RESEARCH_TOOLS`` while keel-api serves Research to every org and
+    ``LISTED_LEVEL1_TOOLS`` while it serves level 1 with the new hosted
+    definitions to every org (agent-surface-quality D6: both are registry
+    defaults since QD-117, and the published count said 35 while prod served
+    42). The same set ``compute_numbers()['tool_count']`` counts, so
+    TOOL_COUNT, the rendered tool list and the count gate cannot disagree with
+    NUMBERS.
     """
     if str(SDK_ROOT) not in sys.path:
         sys.path.insert(0, str(SDK_ROOT))
     from keel.tools.outcomes._toolsets import (
+        LISTED_LEVEL1_TOOLS,
         LISTED_PAPER_TOOLS,
         LISTED_PROFILE_TOOLS,
+        LISTED_RESEARCH_TOOLS,
         LISTED_SCREEN_TOOLS,
     )
 
@@ -1377,6 +1430,10 @@ def hosted_tool_names() -> frozenset[str]:
         tools |= LISTED_PAPER_TOOLS
     if prod_listed_screens_all_hosts():
         tools |= LISTED_SCREEN_TOOLS
+    if research_every_org():
+        tools |= LISTED_RESEARCH_TOOLS
+    if level1_every_org():
+        tools |= LISTED_LEVEL1_TOOLS
     return tools
 
 
@@ -1390,17 +1447,21 @@ def listed_tools() -> list[dict]:
     """
     if str(SDK_ROOT) not in sys.path:
         sys.path.insert(0, str(SDK_ROOT))
-    # A level 1 tool is never on the hosted list a caller with level 1 off is served: naming one is refused here.
+    from keel.tools.outcomes import OUTCOMES
+    from keel.tools.outcomes._toolsets import LISTED_LEVEL1_TOOLS
+
+    # A level 1 tool is on the hosted list only while level 1 is served to every org (hosted_tool_names); any other
+    # name absent from the level-1-off registry is refused here.
     today = today_outcomes()
     hosted = hosted_tool_names()
-    missing = sorted(hosted - set(today))
+    missing = sorted(hosted - set(today) - (set(LISTED_LEVEL1_TOOLS) & set(OUTCOMES)))
     if missing:
         raise RuntimeError(
             f"the hosted surface names tools absent from the registry or declared level 1: {missing}"
         )
     tools = []
     for name in hosted:
-        tool = today[name]
+        tool = today.get(name) or OUTCOMES[name]
         title = tool.listed_title or tool.annotations.get("title")
         if not title:
             raise RuntimeError(f"hosted tool {name!r} carries no title annotation")
@@ -1463,7 +1524,7 @@ def registry_tools() -> list[dict]:
     """
     if str(SDK_ROOT) not in sys.path:
         sys.path.insert(0, str(SDK_ROOT))
-    # Level 1 tools are left out: the inventory is the surface a caller with level 1 off is served.
+    # The inventory is the registry production serves (today_outcomes: level 1 too while it is on for every org).
     today = today_outcomes()
     hosted = hosted_tool_names()
     unknown = sorted({t.toolset for t in today.values()} - set(_INVENTORY_TOOLSET_ORDER))

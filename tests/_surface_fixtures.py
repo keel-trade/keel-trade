@@ -1182,11 +1182,31 @@ class Payload:
     more_plans: tuple[str, ...] = ()
 
     def strings(self) -> list[str]:
-        """The text block plus every string VALUE in the structured content."""
-        return [self.text, *_string_values(self.structured)]
+        """The text block plus every string VALUE in the structured content, each without Keel's plans link line.
+
+        Since ASQ-9 (agent-surface-quality, 2026-12-21) a plan limit carries Keel's plans link on every client but
+        ChatGPT and Codex, the unbound caller these fixtures run as included. The line is vetted where it is written
+        (``keel.plans_link.assert_link_copy``: one link to Keel's own plan page, no price, no pitch, no other tool) and
+        held off ChatGPT by ``test_no_plans_url_off_claude``, so the G4 scans read everything around it."""
+        return [without_plans_link(t) for t in (self.text, *_string_values(self.structured))]
 
     def keys(self) -> list[str]:
         return _json_keys(self.structured)
+
+
+def _plans_link_line_re() -> re.Pattern[str]:
+    from keel.plans_link import PLANS_URL_RE
+
+    lead = r"(?:Plan limit reached|Near the plan limit)[^\n\"]*?Keel's plans: |Keel's plans page: "
+    return re.compile(rf"(?:{lead}){PLANS_URL_RE.pattern}")
+
+
+_PLANS_LINK_LINE_RE = _plans_link_line_re()
+
+
+def without_plans_link(text: str) -> str:
+    """``text`` with every Keel plans link sentence (``keel.plans_link``'s lines, whole) taken out."""
+    return _PLANS_LINK_LINE_RE.sub(" ", text) if isinstance(text, str) else text
 
 
 def _string_values(node: Any) -> list[str]:
