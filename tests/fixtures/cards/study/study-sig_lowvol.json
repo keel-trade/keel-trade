@@ -950,7 +950,7 @@
   },
   "content": [
     {
-      "text": "Study a signal · Size, by 30-day dollar volume · version 1 · Done · Oct 29\nHow well it ranks, next day: −0.010 (t −2.4)\nDays Mar 23, 2025 to Oct 28, 2026, split Apr 17, 2026; the end, Oct 29, 2026, is not included · 100 coins: top 100 by 30-day volume, picked Mar 23, 2025, kept fixed · no costs · data as of Oct 28, 2026\nIn short:\n- How well it ranks, next day: −0.010, −0.019 to −0.002; 556 days · 556 effective days · 100 coins\n- How well it ranks, 7 days ahead: −0.021, −0.040 to −0.003; 550 days · 78 effective days · 100 coins\n- Top fifth minus bottom fifth, next day: −0.06%, −0.14% to 0.02%; 556 days · 556 effective days · 100 coins\n- Random dates it beats: 0, no interval; Mar 23, 2025 to Oct 28, 2026\nRuns: 0 runs, 0 reused, none failed\nTried: Across your account: 0 versions tried.\nCharts (12); keel_research_get(study_id=\"stu_000002\", view=0) reads the numbers behind one (its index as view):\n- 0 How well it ranks, 1 to 30 days ahead\n- 1 Each fifth over time\n- 2 Ranking skill through time\n- 3 Next-day return by fifth\n- 4 Each month\n- 5 Against chance\n- 6 Overlap with Keel's signals\n- 7 How much the top fifth changes\n- 8 How much of the market it scores\n- 9 What it adds beyond Keel's signals\n- 10 Latest ranking\n- 11 Ranking skill before and after the split\nMeasured with how well it ranks, by days ahead, fifths, as bars and as paths and against chance. Returns include funding. The top fifth is the highest 30-day dollar volume.\nView in Keel: https://app.usekeel.io/research/stu_000002",
+      "text": "card: where the host draws Keel cards, the person already sees this result as a card with its name, ids and links; the ids and links in this text are for tool calls and for hosts without cards.\n\nStudy a signal · Size, by 30-day dollar volume · version 1 · Done · Oct 29\nHow well it ranks, next day: −0.010 (t −2.4)\nDays Mar 23, 2025 to Oct 28, 2026, split Apr 17, 2026; the end, Oct 29, 2026, is not included · 100 coins: top 100 by 30-day volume, picked Mar 23, 2025, kept fixed · no costs · data as of Oct 28, 2026\nWhat this study showed is kept in Keel as a record: keel_record(kind=\"finding\", about=\"stu_000002\", fact=<what it showed, one sentence>). `keel_find` returns it in a later session.\nIn short:\n- How well it ranks, next day: −0.010, −0.019 to −0.002; 556 days · 556 effective days · 100 coins\n- How well it ranks, 7 days ahead: −0.021, −0.040 to −0.003; 550 days · 78 effective days · 100 coins\n- Top fifth minus bottom fifth, next day: −0.06%, −0.14% to 0.02%; 556 days · 556 effective days · 100 coins\n- Random dates it beats: 0, no interval; Mar 23, 2025 to Oct 28, 2026\nRuns: 0 runs, 0 reused, none failed\nTried: Across your account: 0 versions tried.\nCharts (12); keel_research_get(study_id=\"stu_000002\", view=0) reads the numbers behind one (its index as view):\n- 0 How well it ranks, 1 to 30 days ahead\n- 1 Each fifth over time\n- 2 Ranking skill through time\n- 3 Next-day return by fifth\n- 4 Each month\n- 5 Against chance\n- 6 Overlap with Keel's signals\n- 7 How much the top fifth changes\n- 8 How much of the market it scores\n- 9 What it adds beyond Keel's signals\n- 10 Latest ranking\n- 11 Ranking skill before and after the split\nMeasured with how well it ranks, by days ahead, fifths, as bars and as paths and against chance. Returns include funding. The top fifth is the highest 30-day dollar volume.\nView in Keel: https://app.usekeel.io/research/stu_000002",
       "type": "text"
     }
   ],
@@ -1143,7 +1143,7 @@
         "units": [
           {
             "limit": 400,
-            "resets_at": "2027-01-16",
+            "resets_at": "2027-01-22",
             "unit": "research_studies",
             "used": 0
           }
@@ -1191,6 +1191,7 @@
       "use_signal": "https://app.usekeel.io/?dest=strategy&q=Build+a+strategy+on+Keel%27s+Size%2C+by+30-day+dollar+volume+signal"
     },
     "locked": [],
+    "next": "What this study showed is kept in Keel as a record: keel_record(kind=\"finding\", about=\"stu_000002\", fact=<what it showed, one sentence>). `keel_find` returns it in a later session.",
     "next_call": {
       "args": {
         "study_id": "stu_000002",

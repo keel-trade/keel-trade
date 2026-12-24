@@ -2511,9 +2511,7 @@
   // renders (what happened, when it resets, on the free plan that paid
   // plans include more, what does not use the allowance) — and every card
   // kind draws it here, in the ordinary text colour. It draws NO link and
-  // no button (mcp-conversion D-12): the "See plans in Keel" button opened
-  // the billing tab, whose plan buttons start Stripe Checkout, and OpenAI
-  // rejected the app for it (Q-2080). A `link` or `paths` key a stale or
+  // no button (mcp-conversion D-12, Q-2080). A `link` or `paths` key a stale or
   // foreign envelope still carries is ignored.
   function planLimitOf(env) {
     if (!env || typeof env !== "object" || env.view) return null;

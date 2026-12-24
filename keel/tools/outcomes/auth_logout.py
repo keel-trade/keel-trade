@@ -1,6 +1,6 @@
-"""`keel_auth_logout` — MCP-only tool that clears stored credentials.
+"""`keel_auth_logout` — MCP-only tool that ends the stored login and clears it.
 
-Wraps `keel.auth.clear_credentials()` so an agent can sign the user
+Wraps `keel.auth.logout()` so an agent can sign the user
 out and switch accounts without dropping back to a terminal. Same
 plumbing as `keel auth logout` (CLI), exposed as an outcome tool.
 
@@ -8,7 +8,7 @@ UX flow:
 
   1. User says "log out of Keel" / "switch accounts".
   2. Agent calls `keel_auth_logout`.
-  3. Tokens in ~/.keel/config.yaml are wiped (api_key + refresh_token
+  3. The login ends on the server, with every key it made. Tokens in ~/.keel/config.yaml are wiped (api_key + refresh_token
      + token_expires_at + client_name). `api_url` is preserved so the
      next login targets the same deployment.
   4. Response includes a next-hint suggesting `keel_auth_login` if the
@@ -26,15 +26,15 @@ from ._base import OutcomeResult, OutcomeTool, ToolContext
 
 
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
-    from keel.auth import clear_credentials
+    from keel.auth import logout
 
-    clear_credentials()
+    ended = logout()
     return OutcomeResult(
         run_id=None,
         hero_url=f"{ctx.app_url}/settings",
         share_url=None,
         extra={
-            "logged_out": True,
+            **ended,
             "authenticated": False,
             "next": [
                 "keel_auth_login   # sign in to a different account",
@@ -51,13 +51,13 @@ AUTH_LOGOUT = register(
         toolset="always",
         local_only=True,  # wipes ~/.keel/config.yaml; hosted sessions are revoked client-side
         mcp_only=True,
-        # grounded-in: auth_logout.py docstring + keel/auth.py clear_credentials
-        # (wipes tokens, preserves api_url so the next login targets the same
+        # grounded-in: auth_logout.py docstring + keel/auth.py logout
+        # (ends the login on the server, wipes tokens, preserves api_url so the next login targets the same
         # deployment); spec 05 (session lifecycle — switch accounts via
         # logout → login).
         description=(
-            "Clear stored Keel credentials from ~/.keel/config.yaml so the "
-            "next tool call is unauthenticated — use it to sign the user out, "
+            "End the stored Keel login, with any key it made, and clear it from "
+            "~/.keel/config.yaml so the next tool call is unauthenticated — use it to sign the user out, "
             "or to switch accounts (logout → `keel_auth_login`). Wipes the "
             "api_key, refresh_token, token_expires_at, and client_name; "
             "preserves api_url so the next login targets the same deployment. "
@@ -74,7 +74,7 @@ AUTH_LOGOUT = register(
         },
         annotations={
             "title": "Log Out of Keel",
-            "readOnlyHint": False,  # wipes ~/.keel/config.yaml
+            "readOnlyHint": False,  # ends the login, wipes ~/.keel/config.yaml
             "destructiveHint": True,  # removes user's session
             "idempotentHint": True,
             "openWorldHint": False,

@@ -85,14 +85,66 @@ def store_api_key(api_key: str, api_url: str | None = None) -> dict:
     return info
 
 
+def logout() -> dict:
+    """End the stored login on the server, then clear what :func:`clear_credentials` clears.
+
+    Returns what to tell the person. The file is cleared whatever the server answers. ``login_ended`` is there only for a login the server can end
+    (a browser or paired sign-in): False means it did not confirm, and ``warning`` says where to end it. ``note``
+    names what a logout cannot end: a pasted API key, which others may use, and a wallet's session.
+    ``KEEL_API_KEY`` is not a stored credential and is not touched."""
+    from datetime import datetime, timezone
+
+    from keel.config import _parse_expires_at, app_origin_for_api
+    from keel.token_store import clear_oauth_tokens, revoke_login, stored_login_lock
+
+    answer: dict = {"logged_out": True}
+    notes = []
+    try:
+        # Held so that no other process refreshes the login between the revoke and the clear.
+        with stored_login_lock(10.0):
+            stored = load_file_config()
+            try:
+                app = app_origin_for_api(stored.api_url)
+                if stored.refresh_token:
+                    answer["login_ended"] = revoke_login(stored)
+                    if not answer["login_ended"]:
+                        answer["warning"] = (
+                            "Keel's server did not confirm the logout, so this login and any key it made may "
+                            f"still work. Disconnect it on the Agents page: {app}/agents"
+                        )
+                elif stored.api_key:
+                    notes.append(
+                        "The API key was removed from this machine and still works elsewhere. "
+                        f"To end it, revoke it at {app}/settings?tab=api-keys"
+                    )
+            finally:
+                clear_oauth_tokens()
+        ends = _parse_expires_at((stored.wallet_session or {}).get("expires_at"))
+        if ends is not None and ends > datetime.now(timezone.utc):
+            notes.append(f"The wallet's session ends by itself at {ends:%Y-%m-%d %H:%M} UTC.")
+    finally:
+        _clear_wallet_and_pairing()
+    if notes:
+        answer["note"] = " ".join(notes)
+    return answer
+
+
 def clear_credentials() -> None:
-    """Remove stored credentials: the login (legacy PAT and OAuth state) and the wallet session."""
-    from keel.token_store import clear_oauth_tokens, clear_wallet_session
+    """Remove stored credentials: the login (legacy PAT and OAuth state) and the wallet session. Local only."""
+    from keel.token_store import clear_oauth_tokens
 
     # clear_oauth_tokens wipes api_key + refresh_token + token_expires_at
     # + client_name; leaves api_url. That's exactly logout behavior.
     clear_oauth_tokens()
+    _clear_wallet_and_pairing()
+
+
+def _clear_wallet_and_pairing() -> None:
+    from keel import pending_pairing
+    from keel.token_store import clear_wallet_session
+
     clear_wallet_session()
+    pending_pairing.clear()
 
 
 def browser_login(
@@ -173,6 +225,28 @@ def pair_login(
         client_name=client_name or _default_client_name(),
         attach_decision=attach_decision,
         confirm_attach=confirm_attach,
+    )
+
+
+def pair_login_in_steps(api_url: str | None = None, *, attach_decision: bool | None = None) -> dict:
+    """:func:`pair_login` for a caller whose output is read only when it ends (an agent's shell).
+
+    The first call answers at once with ``sign_in: "waiting"``, the link and the code; a later one waits a short while
+    and returns the identity once a person has approved it (:mod:`keel.pending_pairing`)."""
+    from keel.pending_pairing import start_or_finish
+
+    prior_config = load_file_config()
+    resolved_url = api_url or stored_login_api_url()
+    result, waiting = start_or_finish(resolved_url)
+    if waiting is not None:
+        return waiting
+    return _finish_login(
+        result,
+        prior_config,
+        api_url=resolved_url,
+        client_name=_default_client_name(),
+        attach_decision=attach_decision,
+        confirm_attach=None,
     )
 
 
@@ -268,7 +342,7 @@ def credential_view(config: KeelConfig | None = None) -> dict:
     ``{owner, selected_by, credential_source, funding, x402_max_usd, wallet}``. ``owner`` is ``None`` when nothing is
     configured, and when ``choice_required`` is true because an account credential and a wallet are both configured
     and nothing chooses. ``wallet`` is ``None`` with no wallet; its address is masked."""
-    from keel.config import OWNER_ENV
+    from keel.config import OWNER_CHOICE
     from keel.errors import KeelError
     from keel.signer import load_signer, mask_address, signer_capabilities, signer_configured
     from keel.wallet_session import is_live
@@ -305,7 +379,7 @@ def credential_view(config: KeelConfig | None = None) -> dict:
     }
     if config.owner_conflict:
         view["choice_required"] = True
-        view["choose"] = f"Set {OWNER_ENV}=account or {OWNER_ENV}=wallet, or run `keel auth use`."
+        view["choose"] = OWNER_CHOICE
     return view
 
 

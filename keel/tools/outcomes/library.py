@@ -273,8 +273,8 @@ def _get_handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     nxt = answer_next_call(
         "keel_library_fork",
         {"slug": result.get("slug") or slug},
-        "Forks this entry into your strategies (its default variant; variant_id picks another); the fork's answer "
-        "names the backtest of the copy.",
+        "Forks this entry into your strategies (its default variant; variant_id picks another), to backtest or to "
+        "start on paper.",
     )
     if nxt is not None:
         extra["next_call"] = nxt

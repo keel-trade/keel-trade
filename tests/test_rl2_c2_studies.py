@@ -73,7 +73,12 @@ def _catalogue() -> dict:
         "catalog_version": "keel.research.steps/1#43",
         "steps": steps,
         "steps_total": len(steps),
-        "grammar": {"references": [{}] * 4, "addresses": {}, "builders": [], "rules": {"A": {}, "B": {}}},
+        "grammar": {
+            "references": [{}] * 4,
+            "addresses": {},
+            "builders": [],
+            "rules": {"A": {}, "B": {}},
+        },
     }
 
 
@@ -116,7 +121,9 @@ def test_l2_41_steps_with_no_name_is_an_index_under_10000_characters():
     assert "keel research steps --name <name>" in text and "keel research steps --all" in text
     assert "grammar (4 reference forms and 2 rules with their fixes)" in text
     # one request, as today's
-    assert [(c[0], c[1], c[2].get("name")) for c in client.calls] == [("get", "/v1/research/steps", None)]
+    assert [(c[0], c[1], c[2].get("name")) for c in client.calls] == [
+        ("get", "/v1/research/steps", None)
+    ]
 
 
 def test_l2_41_one_step_by_name_and_all_are_todays_answer():
@@ -268,7 +275,16 @@ def test_l2_81_a_90s_study_answers_done_in_its_run_call_or_one_read(monkeypatch)
         structured, card = _channels.partition(first, "study", move_card=True)
         assert len(json.dumps(structured, ensure_ascii=False)) < 2_000, structured
         assert "card_data" in card and len(first["view"]["markdown"]) < 1_000
-        for gone in ("footing", "counts", "tried", "locked", "page", "steps", "views", "card_summary"):
+        for gone in (
+            "footing",
+            "counts",
+            "tried",
+            "locked",
+            "page",
+            "steps",
+            "views",
+            "card_summary",
+        ):
             assert gone not in first, gone
         assert first["progress"]["words"] == "4 of 12 settings done"
         assert first["next_call"]["tool"] == "keel_research_get"
@@ -306,7 +322,6 @@ def test_l2_81_a_read_past_the_bound_answers_at_once_and_level1_off_is_today(mon
     assert today["footing"] and today["tried"] and today["counts"]
 
 
-
 def test_l2_81_research_watch_polls_the_state_and_answers_short_while_running(monkeypatch):
     """L2-81: ``keel research watch`` (CLI, JSON: 90 s) polls the state alone, reads the study whole once at the end,
     and answers short while it still runs. SEED: drop the level 1 branch in ``research_cli._watch`` -> red (every
@@ -341,6 +356,8 @@ I1_STUDY_FIT_STEPS = (
     ("footing", "words", "progress"),
     # Q-10581 (d431f57b42): level 1's view rows leave before the reasons and the rows, so a 9-check read keeps all.
     ("views.rows",),
+    # AF F8: so does ``page``, the app's grouping of the views, which no model reads.
+    ("page",),
     ("checks.rows[].withheld_reason",),
     ("checks.rows",),
 )
@@ -349,10 +366,19 @@ I1_STUDY_FIT_STEPS = (
 def _w40_with_eight_rows() -> dict:
     """W40's Check read (``43-keel_research_get``, ids and hashes replaced; its card cut to a stand-in) served 5 rows
     of 8: the three it left out, in the shape of its own rows."""
-    env = json.loads((Path(__file__).parent / "fixtures" / "rl2_c2" / "check_five_rows_w40.json").read_text())
+    env = json.loads(
+        (Path(__file__).parent / "fixtures" / "rl2_c2" / "check_five_rows_w40.json").read_text()
+    )
     rows = env["checks"]["rows"]
-    labels = ("Sharpe without its best 3 coins", "Beats shuffled dates", "Sharpe discounted for versions tried")
-    extra = [{**rows[2], "label": label, "ref": f"r{i}", "bar_index": 5 + i} for i, label in enumerate(labels)]
+    labels = (
+        "Sharpe without its best 3 coins",
+        "Beats shuffled dates",
+        "Sharpe discounted for versions tried",
+    )
+    extra = [
+        {**rows[2], "label": label, "ref": f"r{i}", "bar_index": 5 + i}
+        for i, label in enumerate(labels)
+    ]
     env["checks"]["rows"] = rows + extra
     return env
 
@@ -384,7 +410,9 @@ def test_l2_32_a_check_read_holds_every_row_under_8000_bytes():
 def _w18_page() -> dict:
     """W18's map read (``09-keel_research_get``, view 0: 9 settings of one lookback axis; ids and hashes replaced): the
     served page, its rows as the card held them."""
-    return json.loads((Path(__file__).parent / "fixtures" / "rl2_c2" / "map_page_w18.json").read_text())
+    return json.loads(
+        (Path(__file__).parent / "fixtures" / "rl2_c2" / "map_page_w18.json").read_text()
+    )
 
 
 def _data_read(page_for, state, *, args=None, draws_cards=False):
@@ -410,7 +438,9 @@ def _read(page_for, state, *, args=None):
 
     ctx, client = _ctx(answer)
     with _toolsets.level1_context(state):
-        result = OUTCOMES["keel_research_get"].handler({"study_id": STUDY, "view": 0, **(args or {})}, ctx)
+        result = OUTCOMES["keel_research_get"].handler(
+            {"study_id": STUDY, "view": 0, **(args or {})}, ctx
+        )
     return result.to_envelope(), client
 
 
@@ -432,7 +462,9 @@ def test_l2_31_w18s_map_rows_are_in_structured_content_for_a_client_with_no_card
         structured, card = _channels.partition(got, "study", move_card=True)
     with _toolsets.level1_context(ON), _toolsets.client_cards_context(True):
         card_client, card_client_card = _channels.partition(got, "study", move_card=True)
-    assert "data" not in card_client and len(card_client_card["data"]) == 9  # a card client: today's split
+    assert (
+        "data" not in card_client and len(card_client_card["data"]) == 9
+    )  # a card client: today's split
     assert no_card_data(structured) == structured  # applied once, by the partition
     rows = structured["data"]
     assert len(rows) == 9 and "data" not in card
@@ -552,6 +584,8 @@ def test_l2_91_a_finished_checks_answer_has_one_line_a_view_by_what_it_holds():
     assert views["total"] == 4 and [r["index"] for r in views["rows"]] == [0, 1, 2, 3]
     assert views["rows"][2]["holds"].startswith("Sharpe a day late: ")
     today = study_text(env, level1=False)
-    assert "Charts (4): Your bars · Costs from none to six times" in today and "- 1 Costs" not in today
+    assert (
+        "Charts (4): Your bars · Costs from none to six times" in today and "- 1 Costs" not in today
+    )
     with _toolsets.level1_context(OFF):
         assert structured_study(env)["views"] == {"total": 4}

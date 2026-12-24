@@ -117,7 +117,7 @@ def _kind(uri: str) -> str:
 
 @pytest.mark.parametrize("profile", ["listed", "full"])
 def test_every_card_resource_says_what_its_card_shows(monkeypatch, profile: str) -> None:
-    """Seeds (2026-12-16, each reversed): the twin's ``openai/widgetDescription`` line taken out -> red on every twin;
+    """Seeds (2026-12-16, each reversed): an ``openai/widgetDescription`` line taken out -> red on every such address;
     the old ``"Keel {title} card (… widget)."`` descriptions back -> red on every resource."""
     resources = _read_card_resources(monkeypatch, profile)
     twins = [u for u in resources if u.endswith(".openai.html")]
@@ -125,21 +125,9 @@ def test_every_card_resource_says_what_its_card_shows(monkeypatch, profile: str)
     # Non-vacuity: the listed profile serves at least its four kinds, the full profile six (the preflight card rides
     # the live-write toolset, off by default).
     assert len(twins) == len(apps) >= (4 if profile == "listed" else 6), sorted(resources)
-    for uri in twins:
+    for uri in twins + apps:
         assert (
             resources[uri]["meta"].get("openai/widgetDescription")
             == WIDGET_DESCRIPTIONS[_kind(uri)]
         ), uri
-    for uri in twins + apps:
         assert resources[uri]["description"] == WIDGET_DESCRIPTIONS[_kind(uri)], uri
-
-
-def test_control_the_mcp_apps_resource_carries_no_chatgpt_key(monkeypatch) -> None:
-    resources = _read_card_resources(monkeypatch, "listed")
-    apps = [u for u in resources if not u.endswith(".openai.html")]
-    assert apps
-    for uri in apps:
-        assert not [k for k in resources[uri]["meta"] if k.startswith("openai/")], (
-            uri,
-            resources[uri]["meta"],
-        )

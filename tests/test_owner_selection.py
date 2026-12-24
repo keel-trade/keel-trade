@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 import respx
@@ -9,7 +11,7 @@ from click.testing import CliRunner
 from keel.auth import clear_credentials, credential_view, get_status, use_owner
 from keel.cli.main import cli
 from keel.client import KeelClient
-from keel.config import load_config, load_file_config
+from keel.config import load_config, load_file_config, save_config
 from keel.errors import AuthError, UsageError
 from keel.signer import use_signer
 from keel.token_store import store_oauth_tokens, store_wallet_session
@@ -61,7 +63,8 @@ def test_both_with_no_choice_is_an_error_and_sends_nothing(keel, monkeypatch, ac
         with pytest.raises(AuthError) as caught:
             call(KeelClient())
         assert caught.value.error_code == "owner_choice_required"
-        assert "KEEL_OWNER=account" in caught.value.suggestion
+        for way in ("keel auth use account", "keel auth use wallet", "KEEL_OWNER=account"):
+            assert way in caught.value.suggestion
         assert caught.value.recovery_tool is None
     assert keel.requests == []
 
@@ -101,6 +104,35 @@ def test_a_failed_owner_is_not_replaced_by_the_other(keel, monkeypatch):
     with pytest.raises(AuthError) as caught:
         KeelClient().get("/v1/me")
     assert caught.value.error_code == "wallet_not_configured" and keel.requests == []
+
+
+def _anonymous_workspace():
+    _login()
+    config = load_file_config()
+    config.anon_org_id = "org_anon"
+    save_config(config)
+
+
+def test_status_leaves_the_owner_choice_to_the_view_that_says_it():
+    from keel.tools.outcomes._cli_adapter import signed_out_lead
+
+    signed_out = {"authenticated": False, "credential": {}}
+    assert signed_out_lead("keel_account_status", signed_out)[0].startswith("Not signed in")
+    choice = {"authenticated": False, "credential": {"choice_required": True, "choose": "x"}}
+    assert signed_out_lead("keel_account_status", choice) is None
+
+
+def test_an_anonymous_workspace_is_no_account_to_choose_beside_a_wallet(keel, monkeypatch):
+    _anonymous_workspace()
+    assert load_config().selected_owner == "account"  # alone, it is still what this process uses
+    store_wallet_session(stored_session())
+    use_signer(StubWallet().signer)
+    assert _used(keel) == f"Bearer {TOKEN}"
+    assert "anonymous workspace" in load_config().selected_by
+    # Nothing of it is lost: its tokens stay in the file, and naming the account reaches it.
+    assert (load_file_config().api_key, load_file_config().anon_org_id) == ("acct", "org_anon")
+    monkeypatch.setenv("KEEL_OWNER", "account")
+    assert _used(keel) == "Bearer acct"
 
 
 def test_a_misspelt_choice_is_refused(monkeypatch):
@@ -194,6 +226,85 @@ def test_auth_status_shows_the_owner_and_the_masked_wallet(keel):
 def test_logout_clears_both():
     _login()
     store_wallet_session(stored_session())
-    assert _run("logout").exit_code == 0
+    with respx.mock:
+        respx.post(f"{API}/v1/auth/oauth/revoke").respond(200)
+        assert _run("logout").exit_code == 0
     stored = load_file_config()
     assert stored.api_key is None and stored.wallet_session is None
+
+
+def _human(*args):
+    return CliRunner().invoke(cli, ["--format", "human", *args]).output
+
+
+def test_at_a_prompt_the_choice_is_said_with_its_commands(keel):
+    _login()
+    use_signer(StubWallet().signer)
+    for said in (_human("auth", "whoami"), _human("auth", "status"), _human("status")):
+        assert "keel auth use account" in said and "keel auth use wallet" in said
+        assert "Not signed in" not in said
+    assert keel.requests == []
+
+
+def test_at_a_prompt_a_refusal_with_no_tool_still_says_what_to_do():
+    said = _human("auth", "wallet")
+    assert "KEEL_WALLET_KEY_FILE" in said and "selected" not in said
+
+
+def test_auth_status_at_a_prompt_is_a_few_lines(keel):
+    _login()
+    keel.script = [
+        httpx.Response(200, json={"org": {"id": "org_a", "name": "Desk", "plan": "free"}}),
+        httpx.Response(200, json={"balances": [{"unit": "backtest_runs"}]}),
+    ]
+    said = _human("auth", "status")
+    assert "Signed in with your Keel account: Desk (free plan)." in said and "stored login" in said
+    assert len(said.splitlines()) < 6 and "backtest_runs" not in said
+
+
+def test_a_login_beside_a_wallet_says_how_later_commands_use_it(keel):
+    from keel.cli.commands.auth import _login_summary
+
+    _login()
+    assert not any("auth use" in line for line in _login_summary({})["next"])
+    use_signer(StubWallet().signer)
+    assert _login_summary({})["next"][0].startswith("keel auth use account")
+    use_owner("account")
+    assert not any("auth use" in line for line in _login_summary({})["next"])
+
+
+def test_auth_wallet_says_its_workspace_and_whether_it_exists_yet(keel):
+    use_signer(StubWallet().signer)
+    said = json.loads(_run("wallet").output)
+    said = said.get("result", said)
+    assert (said["org_id"], said["org_created"]) == ("org_w", False)
+
+
+@pytest.mark.parametrize("limit", [None, "2.50"])
+@pytest.mark.parametrize("server", ["today", "older"])
+def test_status_of_a_wallet_says_it_pays_per_run_and_no_quota(keel, monkeypatch, limit, server):
+    """An older server still lists a wallet's metered units at zero."""
+    if limit:
+        monkeypatch.setenv("KEEL_X402_MAX_USD", limit)
+    store_wallet_session(stored_session())
+    use_signer(StubWallet().signer)
+    cap = {"unit": "live_strategies_max", "granted": 20, "spent": 0, "available": 20}
+    zero = {"unit": "backtest_runs", "granted": 0, "spent": 0, "available": 0}
+    me = {"principal": {"id": "prn_w"}, "org": {"id": "org_w", "name": "Wallet", "plan": "wallet"}}
+    keel.script = [
+        httpx.Response(200, json=me),
+        httpx.Response(200, json={"balances": [cap, *([zero] if server == "older" else [])]}),
+    ]
+    from keel.tools.outcomes import OUTCOMES, _bootstrap
+    from keel.tools.outcomes._base import ToolContext
+
+    _bootstrap()
+    body = OUTCOMES["keel_account_status"].handler(
+        {}, ToolContext(is_tty=False, app_url="https://app.usekeel.io")
+    )
+    body = body.to_envelope()
+    said = body["view"]["markdown"]
+    assert "This wallet pays for each run; it has no plan allowance." in said
+    assert f"One call may cost at most ${limit or '1.00'} (KEEL_X402_MAX_USD)." in said
+    assert "backtest runs left" not in said and "0 of 0" not in said and "wallet plan" not in said
+    assert [e["unit"] for e in body["entitlements"]["summary"]] == ["live_strategies_max"]

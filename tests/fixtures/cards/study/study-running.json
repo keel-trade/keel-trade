@@ -116,7 +116,7 @@
   },
   "content": [
     {
-      "text": "Check a strategy · Momentum rotation v3 · version 1 · Running\nRunning · 9 of 26 runs done\nWaited 90 s in this call; it is still running.\nThe study is still running (9 of 26 runs done); read it again in about 30 s. keel_research_get(study_id=\"stu_000008\", version=1)\nView in Keel: https://app.usekeel.io/research/stu_000008",
+      "text": "card: where the host draws Keel cards, the person already sees this result as a card with its name, ids and links; the ids and links in this text are for tool calls and for hosts without cards.\n\nCheck a strategy · Momentum rotation v3 · version 1 · Running\nRunning · 9 of 26 runs done\nWaited 90 s in this call; it is still running.\nThe study is still running (9 of 26 runs done); read it again in about 30 s. keel_research_get(study_id=\"stu_000008\", version=1)\nView in Keel: https://app.usekeel.io/research/stu_000008",
       "type": "text"
     }
   ],

@@ -1100,19 +1100,8 @@ def _run(args: dict, ctx: ToolContext, reads: Any) -> OutcomeResult:
     #   * Hosted server → no caller filesystem, guard no-ops (spec 01 R2).
     #   * A dry run writes nothing, so it never pushes: it stops at `local_ahead`.
     run_inputs, varied = _run_inputs(args)
-    funding = funding_given("keel_backtest_run", args)
+    funding = funding_given("keel_backtest_run", args, ctx)
     dry_run = asked_dry_run("keel_backtest_run", args, ctx)
-    if dry_run and varied:
-        # The variation route has no dry run (contracts.md names POST /v1/backtests alone): sent there, it would run.
-        named = " and ".join(f"`{k}`" for k in varied)
-        raise KeelError(
-            f"A dry run cannot include {named} yet; nothing was sent and nothing was run.",
-            error_code="usage_error",
-            exit_code=2,
-            suggestion=(
-                f"The dry run without {named} says what the same run of the saved version would use."
-            ),
-        )
     divergence_warning: str | None = None
     if not _is_pinned(args) and not args.get("continue_of"):
         from ._sync_guard import write_through_guard
@@ -1170,6 +1159,7 @@ def _run(args: dict, ctx: ToolContext, reads: Any) -> OutcomeResult:
         path = VARIATIONS_PATH
         body = _variation_body(body, varied)
     if dry_run:
+        # Both routes take it (F10). A keel-api whose variation route does not know it refuses the key: it never runs.
         body["dry_run"] = True
 
     client = ctx.get_client()

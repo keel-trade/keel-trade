@@ -505,13 +505,15 @@ def browser_can_open() -> bool:
 
 
 def print_pairing_code(code: PairingCode) -> None:
-    """The code and where to enter it, on stderr."""
+    """Where to approve and the code to compare, on stderr. The link that carries the code is first: it is one step."""
     minutes = max(1, code.expires_in // 60)
     print(
-        f"\nTo sign in, open {code.verification_uri} on any device and enter this code:\n\n"
+        f"\nOpen this link on any device and approve the sign-in:\n\n"
+        f"  {code.verification_uri_complete}\n\n"
+        f"Approve only if the page shows this code:\n\n"
         f"  {code.user_code}\n\n"
-        f"Or open {code.verification_uri_complete}\n"
-        f"The code works for {minutes} minutes. Waiting for approval.\n",
+        f"To type the code instead, open {code.verification_uri}\n"
+        f"Waiting for you to approve. The code works for {minutes} minutes.\n",
         file=sys.stderr,
         flush=True,
     )
@@ -535,21 +537,21 @@ def _json_object(response: httpx.Response) -> dict[str, Any]:
     return body if isinstance(body, dict) else {}
 
 
-def run_pairing(
-    *,
-    api_url: str,
-    on_code: Callable[[PairingCode], None] = print_pairing_code,
-    sleep: Callable[[float], None] = time.sleep,
-    clock: Callable[[], float] = time.monotonic,
-) -> BrowserLoginResult:
-    """Sign in by a code a person approves elsewhere. Never grants live trading.
+@dataclass
+class Pairing:
+    """One pairing in progress: what to show, and the device code that collects the tokens (a secret, never shown)."""
 
-    ``on_code`` is called once, with what to show. Polls at the server's interval, longer after each ``slow_down``,
-    until the code is approved, denied or expires. Raises AuthError on anything but approval."""
-    base = api_url.rstrip("/")
+    shown: PairingCode
+    device_code: str = field(repr=False)
+    interval: int
+    api_url: str
+
+
+def start_pairing(api_url: str) -> Pairing:
+    """Ask Keel for a code. Raises AuthError when it gives none."""
     try:
         started = httpx.post(
-            base + DEVICE_AUTHORIZATION_PATH,
+            api_url.rstrip("/") + DEVICE_AUTHORIZATION_PATH,
             data={
                 "client_id": PAIRING_CLIENT_ID,
                 "scope": "base",
@@ -565,16 +567,19 @@ def run_pairing(
         raise _pairing_error("This Keel server has no sign-in by code.", "pairing_unavailable")
     grant = _json_object(started) if started.status_code == 200 else {}
     try:
-        device_code = str(grant["device_code"])
-        shown = PairingCode(
-            user_code=str(grant["user_code"]),
-            verification_uri=str(grant["verification_uri"]),
-            verification_uri_complete=str(
-                grant.get("verification_uri_complete") or grant["verification_uri"]
+        return Pairing(
+            shown=PairingCode(
+                user_code=str(grant["user_code"]),
+                verification_uri=str(grant["verification_uri"]),
+                verification_uri_complete=str(
+                    grant.get("verification_uri_complete") or grant["verification_uri"]
+                ),
+                expires_in=int(grant["expires_in"]),
             ),
-            expires_in=int(grant["expires_in"]),
+            device_code=str(grant["device_code"]),
+            interval=max(1, int(grant.get("interval") or _DEFAULT_INTERVAL)),
+            api_url=api_url,
         )
-        interval = max(1, int(grant.get("interval") or _DEFAULT_INTERVAL))
     except (KeyError, TypeError, ValueError):
         raise _pairing_error(
             "Keel could not start a sign-in by code.",
@@ -582,16 +587,33 @@ def run_pairing(
             retryable=started.status_code == 429 or started.status_code >= 500,
         ) from None
 
-    deadline = clock() + shown.expires_in
-    on_code(shown)
+
+def wait_for_approval(
+    pairing: Pairing,
+    *,
+    expires_in: float,
+    patience: float | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> BrowserLoginResult | None:
+    """Poll until the code is approved, denied or expired; ``expires_in`` is what is left of it.
+
+    Polls at the server's interval, longer after each ``slow_down``. Raises AuthError on anything but approval. With
+    ``patience`` (seconds), returns None when that runs out first: the code still works and can be waited on again."""
+    base = pairing.api_url.rstrip("/")
+    interval = pairing.interval
+    began = clock()
+    deadline = began + expires_in
     while clock() + interval < deadline:
+        if patience is not None and clock() + interval > began + patience:
+            return None
         sleep(interval)
         try:
             polled = httpx.post(
                 base + TOKEN_PATH,
                 data={
                     "grant_type": DEVICE_CODE_GRANT,
-                    "device_code": device_code,
+                    "device_code": pairing.device_code,
                     "client_id": PAIRING_CLIENT_ID,
                 },
                 timeout=30.0,
@@ -608,7 +630,7 @@ def run_pairing(
                     expires_in=int(body["expires_in"]),
                     scope=body.get("scope"),
                     token_type=body.get("token_type", "Bearer"),
-                    api_url=api_url,
+                    api_url=pairing.api_url,
                 )
             except (KeyError, TypeError, ValueError):
                 raise _pairing_error(
@@ -628,15 +650,37 @@ def run_pairing(
     raise _pairing_error("The code expired before it was approved.", "expired_token")
 
 
+def run_pairing(
+    *,
+    api_url: str,
+    on_code: Callable[[PairingCode], None] = print_pairing_code,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> BrowserLoginResult:
+    """Sign in by a code a person approves elsewhere. Never grants live trading.
+
+    ``on_code`` is called once, with what to show; then :func:`wait_for_approval` for as long as the code lasts."""
+    pairing = start_pairing(api_url)
+    on_code(pairing.shown)
+    result = wait_for_approval(
+        pairing, expires_in=pairing.shown.expires_in, sleep=sleep, clock=clock
+    )
+    assert result is not None  # no patience was set
+    return result
+
+
 __all__ = [
     "BrowserLoginResult",
     "DEFAULT_TIMEOUT_SECONDS",
+    "Pairing",
     "PairingCode",
     "browser_can_open",
     "discover_endpoints",
     "print_pairing_code",
     "run",
     "run_pairing",
+    "start_pairing",
+    "wait_for_approval",
 ]
 
 

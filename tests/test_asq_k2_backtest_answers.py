@@ -142,7 +142,7 @@ def _labelled(text: str) -> list[str]:
 ALL_ON = _toolsets.Level1State(on=True, capabilities=_toolsets.LEVEL1_CAPABILITIES)
 
 
-def test_a_first_backtest_leads_with_the_check_the_later_half_and_paper():
+def test_a_first_backtest_leads_with_the_paper_start_and_the_check():
     # where the paper tool's schema takes no `commit_id`, no paper start is offered: never one for another version
     assert "keel_paper_deploy" not in _run({"wait": True}, _finished(), ON)["next"]
     env = _run({"wait": True}, _finished(), ALL_ON)
@@ -152,10 +152,7 @@ def test_a_first_backtest_leads_with_the_check_the_later_half_and_paper():
         f"{CHECK} adds the Sharpe discounted for the configs tried, and the result under higher costs"
         in said
     )
-    assert (
-        f'keel_backtest_run(strategy_id="{STRATEGY}", version=3, start_date="2026-06-13", end_date="2026-12-13") '
-        "runs the later half of this window alone" in said
-    )
+    assert said.index("keel_paper_deploy(") < said.index("keel_research_plan(")
     # the paper start of THIS run's version, by its id
     assert (
         f'keel_paper_deploy(strategy_id="{STRATEGY}", commit_id="{COMMIT}") starts a paper run of that version'

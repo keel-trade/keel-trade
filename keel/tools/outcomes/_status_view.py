@@ -27,11 +27,13 @@ from ._base import election_key
 __all__ = [
     "CAPABILITY_PHRASE",
     "CAPABILITY_PHRASE_PAPER_LISTED",
+    "WALLET_PLAN",
     "LIVE_WRITE_TOOLS",
     "build_status_view",
     "capabilities_for",
     "capability_line",
     "capability_phrase",
+    "pays_per_run_line",
     "served_org_name",
     "status_next",
 ]
@@ -56,6 +58,8 @@ def served_org_name(name: Any) -> Any:
 LIVE_WRITE_TOOLS = frozenset({"keel_live_deploy", "keel_live_control", "keel_live_update"})
 
 KIND_STATUS = "status"
+#: The plan id of every organization a wallet owns: no allowance, each run is paid for.
+WALLET_PLAN = "wallet"
 
 _UNLIMITED = 2147483647
 
@@ -282,6 +286,22 @@ def quota_sentences(summary: Any) -> str | None:
     return " ".join(sentences) if sentences else None
 
 
+def pays_per_run_line(body: dict) -> str | None:
+    """Line 2 for a wallet's workspace, which has no plan allowance: it pays for each run, up to this machine's own
+    limit for one call. ``None`` for every other plan, and on a listed connector, where what pays is not said."""
+    from ._orders import off_listed
+
+    identity = body.get("identity")
+    if not isinstance(identity, dict) or identity.get("plan") != WALLET_PLAN or not off_listed():
+        return None
+    line = "This wallet pays for each run; it has no plan allowance."
+    credential = body.get("credential")
+    limit = credential.get("x402_max_usd") if isinstance(credential, dict) else None
+    if limit:
+        line += f" One call may cost at most ${limit} (KEEL_X402_MAX_USD)."
+    return line
+
+
 def status_next(body: dict, *, hosted: bool, profile: str) -> str | None:
     """The ONE `next` string (spec 02 §2.5) — the first condition that holds."""
     if body.get("authenticated") is False:
@@ -294,13 +314,13 @@ def status_next(body: dict, *, hosted: bool, profile: str) -> str | None:
         if isinstance(credential, dict):
             from keel.browser_login import browser_can_open
 
-            from ._task_status import sign_in_step
+            from ._task_status import sign_in_step, sign_in_words
 
             if credential.get("choice_required"):
                 return str(credential.get("choose"))
             step = sign_in_step(credential, browser=browser_can_open())
             if step != "keel auth login":
-                return f"Not signed in — `{step}` signs in from here."
+                return f"Not signed in — sign in with {sign_in_words(step)}."
         return (
             "Not signed in — keel_auth_login opens the browser sign-in "
             "(keel auth login from a terminal)."
@@ -334,7 +354,7 @@ def _header(body: dict) -> str:
         bits.append(f"signed in as {identity['org_name']}")
     elif body.get("authenticated"):
         bits.append("signed in")
-    if identity.get("plan"):
+    if identity.get("plan") and identity["plan"] != WALLET_PLAN:
         plan = f"{identity['plan']} plan"
         grant = identity.get("plan_grant")
         if isinstance(grant, dict) and grant.get("free_until"):
@@ -394,6 +414,9 @@ def build_status_view(
         entitlements = body.get("entitlements")
         summary = entitlements.get("summary") if isinstance(entitlements, dict) else None
         quota = quota_sentences(summary)
+    pays = pays_per_run_line(body)
+    if pays:
+        lines.append(pays)
     if quota:
         lines.append(
             f"{quota} Quota is per org and shared across the web app, the CLI and other chats."

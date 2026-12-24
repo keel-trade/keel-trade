@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import click
 
-from keel.tools.outcomes._cli_adapter import HandWrittenCardGroup
-
 from keel.cli.agent_mode import is_agent_mode
 from keel.cli.main import _get_format
 from keel.errors import KeelError
 from keel.output import emit, emit_error
+from keel.tools.outcomes._cli_adapter import HandWrittenCardGroup
 
 
 def _login_summary(info: dict) -> dict:
@@ -52,7 +51,46 @@ def _login_summary(info: dict) -> dict:
             0,
             "keel auth login --attach-anon            # attach your anonymous workspace to this account",
         )
+    later = _later_commands_line()
+    if later:
+        summary["next"].insert(0, later)
     return summary
+
+
+def _signed_in_line(who: str, name: str | None, plan: str | None) -> str:
+    return f"Signed in with {who}{f': {name} ({plan} plan)' if name else ''}."
+
+
+def _emit_login(info: dict, fmt: str) -> None:
+    """:func:`_login_summary`; at a prompt, one sentence and the commands that come next."""
+    summary = _login_summary(info)
+    if fmt != "human":
+        emit(summary, fmt)
+        return
+    said = {k: v for k, v in summary.items() if k in ("claimed_anon_org", "pending_claim")}
+    click.echo(
+        _signed_in_line(
+            "your Keel account", summary["org_name"] or summary["org_id"], summary["plan"]
+        )
+    )
+    if summary["tier"] == "live":
+        click.echo("It may trade live, within the limits set in the Keel app.")
+    if said:
+        emit(said, fmt)
+    click.echo("\nNext:")
+    for line in summary["next"]:
+        click.echo(f"  {line}")
+
+
+def _later_commands_line() -> str | None:
+    """The command that makes later commands act as the account just signed in, when they would not: a wallet is set
+    up here too, and either it is chosen or nothing is. None when they already do."""
+    from keel.config import OWNER_WALLET, load_config
+
+    config = load_config()
+    if not config.owner_conflict and config.selected_owner != OWNER_WALLET:
+        return None
+    return "keel auth use account                    # act as this account; a wallet is set up here too"
 
 
 _PAIR_NEVER_LIVE = "Signing in with a code never grants live trading. Sign in with --scope live on a machine with a browser."
@@ -107,7 +145,9 @@ def auth() -> None:
     default=False,
     help=(
         "Sign in with a short code approved on another device. The default where no browser "
-        "can open (SSH, no display). Never grants live trading."
+        "can open (SSH, no display). At a terminal it waits for the approval; in a script or an "
+        "agent's shell it answers at once with the link and the code, and running it again "
+        "finishes the sign-in. Never grants live trading."
     ),
 )
 @click.pass_context
@@ -126,7 +166,7 @@ def login(
     instead (--pair). For CI: use --key with a token from
     https://app.usekeel.io/settings?tab=api-keys.
     """
-    from keel.auth import browser_login, pair_login
+    from keel.auth import browser_login, pair_login, pair_login_in_steps
     from keel.browser_login import browser_can_open
 
     if pair and key:
@@ -162,7 +202,8 @@ def login(
                 {
                     "error": "usage_error",
                     "message": (
-                        "No API key on stdin. In agent mode, pipe the key in or pass --key <token>."
+                        "No API key on stdin. To sign a person in, run `keel auth login --pair`: it answers "
+                        "with a link and a code for them to approve. To use a key, pipe it in or pass --key <token>."
                     ),
                 },
                 _get_format(ctx),
@@ -194,7 +235,12 @@ def login(
             raise click.UsageError(f"No browser can open here. {_PAIR_NEVER_LIVE}")
         pair = True
     try:
-        if pair:
+        if pair and not _sys.stderr.isatty():
+            info = pair_login_in_steps(api_url=api_url, attach_decision=attach_anon)
+            if info.get("sign_in") == "waiting":
+                emit(info, _get_format(ctx))
+                return
+        elif pair:
             info = pair_login(api_url=api_url, attach_decision=attach_anon, confirm_attach=confirm)
         else:
             info = browser_login(
@@ -203,7 +249,7 @@ def login(
                 attach_decision=attach_anon,
                 confirm_attach=confirm,
             )
-        emit(_login_summary(info), _get_format(ctx))
+        _emit_login(info, _get_format(ctx))
     except KeelError as e:
         emit_error(e, _get_format(ctx))
         ctx.exit(e.exit_code)
@@ -218,7 +264,7 @@ def _do_api_key_login(ctx: click.Context, key: str, api_url: str | None) -> None
 
     try:
         info = store_api_key(key, api_url=api_url)
-        emit(_login_summary(info), _get_format(ctx))
+        _emit_login(info, _get_format(ctx))
     except KeelError as e:
         emit_error(e, _get_format(ctx))
         ctx.exit(e.exit_code)
@@ -251,6 +297,8 @@ def wallet(ctx: click.Context, api_url: str | None) -> None:
             "address": mask_address(address),
             "network": chain,
             "org_id": session["org_id"],
+            # False until the wallet's first saved work creates that workspace.
+            "org_created": session["org_created"],
             "expires_at": session["expires_at"],
             "selected": view["owner"] == "wallet",
         }
@@ -288,11 +336,14 @@ def use(ctx: click.Context, owner: str) -> None:
 @auth.command()
 @click.pass_context
 def logout(ctx: click.Context) -> None:
-    """Clear stored credentials: the login and the wallet session."""
-    from keel.auth import clear_credentials
+    """End this login and clear stored credentials: the login and the wallet session.
 
-    clear_credentials()
-    emit({"logged_out": True}, _get_format(ctx))
+    A browser or paired login ends on the server too, with every key it made.
+    An API key you pasted in is only removed from this machine.
+    """
+    from keel.auth import logout as end_login
+
+    emit(end_login(), _get_format(ctx))
 
 
 @auth.command()
@@ -309,6 +360,42 @@ def whoami(ctx: click.Context) -> None:
         ctx.exit(e.exit_code)
 
 
+def _status_lines(info: dict) -> list[str]:
+    """`keel auth status` at a prompt: who this terminal acts as, and what to run when it cannot act. Every field is in
+    ``--format json``; the limits are in `keel status`."""
+    from keel.tools.outcomes._status_view import served_org_name
+
+    credential = info["credential"]
+    wallet = credential["wallet"]
+    lines = []
+    if credential.get("choice_required"):
+        lines += ["A Keel account and a wallet are both set up here.", credential["choose"]]
+    elif info.get("authenticated") is False:
+        lines += ["The wallet is not signed in. Run `keel auth wallet`."]
+    else:
+        org = info.get("org") or {}
+        name = served_org_name(org.get("name")) or org.get("id")
+        who = "the wallet" if credential["owner"] == "wallet" else "your Keel account"
+        lines += [_signed_in_line(who, name, org.get("plan"))]
+        lines += [f"Credential: {info['credential_source']} ({credential['selected_by']})."]
+    if wallet:
+        can = [
+            word
+            for key, word in (("sign_in", "sign in"), ("pay_x402", "pay"))
+            if wallet["can"].get(key)
+        ]
+        lines += [
+            f"Wallet: {wallet['address'] or 'unknown address'}, "
+            + (f"can {' and '.join(can)}." if can else "cannot sign here.")
+        ]
+        if wallet.get("problem"):
+            lines += [wallet["problem"]]
+    return [
+        *lines,
+        "Limits and running work: `keel status`. Every field: `keel --format json auth status`.",
+    ]
+
+
 @auth.command()
 @click.pass_context
 def status(ctx: click.Context) -> None:
@@ -317,7 +404,10 @@ def status(ctx: click.Context) -> None:
 
     try:
         info = get_status()
-        emit(info, _get_format(ctx))
+        if _get_format(ctx) == "human":
+            click.echo("\n".join(_status_lines(info)))
+        else:
+            emit(info, _get_format(ctx))
     except KeelError as e:
         emit_error(e, _get_format(ctx))
         ctx.exit(e.exit_code)

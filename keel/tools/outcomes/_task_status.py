@@ -30,6 +30,7 @@ __all__ = [
     "environment_facts",
     "read_me",
     "sign_in_step",
+    "sign_in_words",
     "signed_out_task",
     "task_facts",
     "task_line",
@@ -50,8 +51,8 @@ READINESS = frozenset(_READINESS_WORDS)
 TASK_INPUT: dict[str, Any] = {
     "type": "string",
     "description": (
-        "One job to check before starting it, such as indicator.screen, backtest.run, research.run or paper.deploy: "
-        "whether it can run now, and what to do first if it cannot."
+        "One job, such as indicator.screen, backtest.run, research.run or paper.deploy: whether it can run now, and "
+        "what it needs if not."
     ),
     LEVEL1_INPUT_KEY: ORDERS_CAPABILITY,
 }
@@ -143,7 +144,7 @@ def signed_out_task(config: Any, task: str) -> dict[str, Any]:
         "id": task,
         "readiness": "needs_authority",
         "reason": "signed_out" if step else "owner_not_chosen",
-        "next": f"Sign in with `{step}`." if step else view["choose"],
+        "next": f"Sign in with {sign_in_words(step)}." if step else view["choose"],
     }
 
 
@@ -214,6 +215,24 @@ def sign_in_step(view: dict[str, Any], *, browser: bool) -> str | None:
     if view.get("owner") == "wallet" and isinstance(can, dict) and can.get("sign_in"):
         return "keel auth wallet"
     return "keel auth login" if browser else "keel auth login --pair"
+
+
+def sign_in_words(step: str) -> str:
+    """``step`` (:func:`sign_in_step`) in this surface's words, to follow "sign in with". The CLI is told the command.
+    A caller with tools is told the tool first, since that is what it can call, then the command. A wallet signs in by
+    command everywhere: ``keel_auth_login`` signs in a person. A connector signs in through its client."""
+    from keel.surface import current_surface
+
+    if not off_listed():
+        return "the connector's own sign-in (reconnect it in the client)"
+    if current_surface() == "cli" or step == "keel auth wallet":
+        return f"`{step}`"
+    if step == "keel auth login":
+        return "keel_auth_login (`keel auth login` from a terminal)"
+    return (
+        f"keel_auth_login if its page can be opened on this machine, or `{step}` from a terminal (no browser was "
+        "found here)"
+    )
 
 
 def environment_facts(config: Any) -> dict[str, Any]:

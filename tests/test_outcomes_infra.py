@@ -527,23 +527,36 @@ def test_cli_agent_mode_false_keeps_non_tty_script_compat(monkeypatch):
     assert data["deleted"] is True
 
 
-def test_cli_status_unauth_includes_next_hint_to_keel_auth_login(monkeypatch, tmp_path):
-    """Unauthed status must tell the agent how to recover (v0.4.2)."""
+@pytest.mark.parametrize(
+    "browser, said",
+    [
+        # ONE `next` string (spec 02 §2.5), the local profile's sign-in arm.
+        (
+            True,
+            "Not signed in — keel_auth_login opens the browser sign-in "
+            "(keel auth login from a terminal).",
+        ),
+        (False, "Not signed in — sign in with `keel auth login --pair`."),
+    ],
+    ids=["browser", "no-browser"],
+)
+def test_cli_status_unauth_includes_next_hint_to_keel_auth_login(
+    monkeypatch, tmp_path, browser, said
+):
+    """Unauthed status must tell the agent how to recover (v0.4.2). Which machine runs the test is no part of the
+    answer: a CI runner has no display, a laptop has one."""
     # CONFIG_FILE is module-level, so HOME alone won't unauth us — patch
     # the resolved path AND clear the env override.
     import keel.config as _config
 
     monkeypatch.setattr(_config, "CONFIG_FILE", tmp_path / "does-not-exist.yaml")
     monkeypatch.delenv("KEEL_API_KEY", raising=False)
+    monkeypatch.setattr("keel.browser_login.browser_can_open", lambda: browser)
     result = runner.invoke(cli, ["status", "--format", "json"])
     assert result.exit_code == 0, result.output
     data = json.loads(result.stdout)
     assert data["authenticated"] is False
-    # ONE `next` string (spec 02 §2.5), the local profile's sign-in arm.
-    assert data["next"] == (
-        "Not signed in — keel_auth_login opens the browser sign-in "
-        "(keel auth login from a terminal)."
-    )
+    assert data["next"] == said
 
 
 def test_keel_status_identity_reads_nested_me_shape(monkeypatch, tmp_path):
@@ -1110,7 +1123,8 @@ def test_keel_status_identity_network_error_does_not_suggest_reauth(monkeypatch,
     )
 
 
-def test_keel_status_identity_auth_error_suggests_reauth(monkeypatch, tmp_path):
+@pytest.mark.parametrize("browser", [True, False], ids=["browser", "no-browser"])
+def test_keel_status_identity_auth_error_suggests_reauth(monkeypatch, tmp_path, browser):
     """An actual AuthError (401 from /v1/me) DOES suggest re-auth and
     flips `authenticated` to false — the stored tokens are real but the
     server rejected them, which is the legitimate re-login path."""
@@ -1128,6 +1142,7 @@ def test_keel_status_identity_auth_error_suggests_reauth(monkeypatch, tmp_path):
         raise AuthError("tokens rejected")
 
     monkeypatch.setattr("keel.auth.get_identity", _auth_fail)
+    monkeypatch.setattr("keel.browser_login.browser_can_open", lambda: browser)
     monkeypatch.setattr(
         "keel.client.KeelClient.get",
         lambda self, path, **kw: {"balances": []},
@@ -1139,7 +1154,9 @@ def test_keel_status_identity_auth_error_suggests_reauth(monkeypatch, tmp_path):
     assert env["authenticated"] is False, "AuthError must flip authenticated to false"
     assert "identity_error" in env
     assert "next" in env
+    # The next call an agent can make is a tool; a machine with no browser is told the terminal's way beside it.
     assert "keel_auth_login" in env["next"]
+    assert ("keel auth login --pair" in env["next"]) is not browser
 
 
 def test_keel_status_entitlements_probe_fails_soft(monkeypatch, tmp_path):

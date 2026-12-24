@@ -243,17 +243,21 @@ def funding_choice(value: str | None, *, name: str = "funding") -> str | None:
     return _choice(name, value, FUNDINGS)
 
 
+#: How to choose, in every place that asks for it: the command that settles it, then the per-process setting.
+OWNER_CHOICE = (
+    "Run `keel auth use account` to act as your Keel account, or `keel auth use wallet` to act as the wallet. "
+    f"{OWNER_ENV}=account or {OWNER_ENV}=wallet chooses for one process."
+)
+
+
 def owner_conflict_error():
     """An account credential and a wallet are both configured, and nothing says which one to act as."""
     from keel.errors import AuthError
 
     err = AuthError(
-        "This process has both a Keel account credential and a wallet, and they own separate workspaces.",
+        "A Keel account and a wallet are both set up here, and each owns its own workspace.",
         error_code="owner_choice_required",
-        suggestion=(
-            f"Set {OWNER_ENV}=account or {OWNER_ENV}=wallet, or run `keel auth use account` or "
-            "`keel auth use wallet` to choose for every command."
-        ),
+        suggestion=OWNER_CHOICE,
     )
     err.recovery_tool = None  # signing in again would not choose
     return err
@@ -263,13 +267,18 @@ def _select_owner(config: KeelConfig, *, account: bool, wallet: bool) -> KeelCon
     """Resolve which owner ``config`` acts as and say what decided it.
 
     A named owner wins, with no look at whether the other exists. With none named, the only one configured is used;
-    both is a conflict, and no credential is selected."""
+    both is a conflict, and no credential is selected. A stored login that is only an anonymous workspace is nobody's
+    account, so beside a wallet it is no conflict and the wallet is used. Nothing is lost: ``account`` still reaches
+    that workspace, its tokens stay in the file, and signing in still moves its work into the account."""
     stated = os.environ.get(OWNER_ENV)
     if stated and stated.strip():
         config.selected_owner, config.selected_by = _choice(OWNER_ENV, stated, OWNERS), OWNER_ENV
     elif config.owner:
         config.selected_owner = _choice("owner in config.yaml", config.owner, OWNERS)
         config.selected_by = "config.yaml"
+    elif account and wallet and config.anon_org_id:
+        config.selected_owner = OWNER_WALLET
+        config.selected_by = "the wallet, before an anonymous workspace"
     elif account and wallet:
         config.owner_conflict = True
     elif account or wallet:

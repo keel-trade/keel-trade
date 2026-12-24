@@ -232,6 +232,11 @@ class KeelClient:
         if not self._config.api_key:
             raise _not_signed_in()
 
+    @property
+    def configured_funding(self) -> str | None:
+        """What this process is set to pay with (``KEEL_FUNDING``, or ``funding`` in the file); None when unset."""
+        return self._config.funding
+
     # ── compute: one key per call, one payment per key ───────────────────
 
     def _compute(

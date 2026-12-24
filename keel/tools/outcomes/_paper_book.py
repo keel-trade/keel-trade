@@ -463,11 +463,9 @@ def eval_counts_line(row: Any, gap: Any) -> str | None:
     )
 
 
-#: 3C-19: what the graduation block gates, beside it.
+#: 3C-19: what the graduation block is, beside it. It holds nothing back (AF F10).
 GRADUATION_MEANS = (
-    "`graduation` gates the go-live hand-off only: `ready` turns true once the book has run its minimum days and "
-    "evaluations within its drawdown bound, and then `graduation_next` offers the link. It is no test of the "
-    "strategy."
+    "The go-live hand-off is open at any time; `graduation` shows how far the paper run has come."
 )
 
 

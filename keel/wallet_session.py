@@ -86,13 +86,13 @@ def _refused(message: str, *, code: str, suggestion: str, retryable: bool = Fals
 
 
 def needs_wallet_error() -> AuthError:
-    """The wallet owner is selected and there is no wallet to sign in with."""
+    """A wallet sign-in, asked for or needed by the selected owner, with no wallet to do it."""
     return _refused(
-        "The wallet workspace is selected, but no wallet is configured to sign in with.",
+        "No wallet is set up here to sign in with.",
         code="wallet_not_configured",
         suggestion=(
-            "Set KEEL_WALLET_KEY_FILE to a file holding the wallet's key (or KEEL_WALLET_KEY), or act as your "
-            "account with KEEL_OWNER=account."
+            "Set KEEL_WALLET_KEY_FILE to a file holding the wallet's key (or KEEL_WALLET_KEY), then run "
+            "`keel auth wallet`. To use a Keel account instead, run `keel auth use account`."
         ),
     )
 
@@ -188,7 +188,8 @@ def _post(api_url: str, path: str, body: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _session_slot(answer: Mapping[str, Any], *, account: str, api_url: str) -> dict[str, Any]:
-    """The stored slot for a session answer: ``{access_token, token_type, expires_in, scope, principal_id, org_id}``."""
+    """The stored slot for a session answer: ``{access_token, token_type, expires_in, scope, principal_id, org_id,
+    org_created}``. The organization is created by the wallet's first write; its id is the same before and after."""
     token, lifetime = answer.get("access_token"), answer.get("expires_in")
     if (
         not isinstance(token, str)
@@ -210,6 +211,7 @@ def _session_slot(answer: Mapping[str, Any], *, account: str, api_url: str) -> d
         "api_url": api_url.rstrip("/"),
         "principal_id": answer.get("principal_id"),
         "org_id": answer.get("org_id"),
+        "org_created": answer.get("org_created"),
         "scope": answer.get("scope"),
     }
 

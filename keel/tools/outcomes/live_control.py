@@ -44,9 +44,8 @@ _ACTIONS: dict[str, tuple[str, str]] = {
 #: own flow needs no limit, so a person always has that way.
 OWNER_STEPS: dict[str, str] = {
     "live_limits_unset": (
-        "The account's owner sets a live trading limit: a person on the Keel web app's Agents page, a wallet with "
-        "`keel live limits set`. An API key or CLI login cannot. A person can instead go live in the Keel web app: "
-        "`keel_live_deploy` with `direct=false` returns the link."
+        "The account's owner sets a live trading limit on the Keel web app's Agents page (a wallet: `keel live limits "
+        "set`). Or go live in the web app: `keel_live_deploy` with `direct=false` returns the link."
     ),
     "live_limit_exceeded": (
         "A lower leverage cap in the strategy, a smaller balance or a higher limit fits it. Only the account's owner "

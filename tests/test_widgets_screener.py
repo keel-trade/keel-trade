@@ -4,7 +4,13 @@ import re
 import subprocess
 from pathlib import Path
 
-from keel.widgets import CARD_KINDS, CARD_TOOLS, LISTED_EXCLUDED_CARDS, build_card_html
+from keel.widgets import (
+    CARD_KINDS,
+    CARD_TOOLS,
+    LISTED_EXCLUDED_CARDS,
+    _served_asset,
+    build_card_html,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +46,8 @@ def test_card_registration_and_sandbox():
     assert "keel_screener_passing" not in CARD_TOOLS
     html = build_card_html("screener")
     source = (ROOT / "keel/widgets/assets/card-screener.js").read_text()
-    assert source and source in html
+    served = _served_asset("card-screener.js")
+    assert served and served in html
     for banned in ("fetch(", "XMLHttpRequest", "<iframe", "<img", "new Image"):
         assert banned not in source, banned
     assert "anchor_values" in source and "--sc-" in source

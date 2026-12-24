@@ -477,7 +477,7 @@ LIMIT_ROWS: dict[str, LimitRow] = {
             _METER_BEFORE,
             _METER_NEAR,
             _METER_AT,
-            "One value is one coin at one bar. Your results, paper runs and saved screens keep working.",
+            "One value is one market at one bar. Your results, paper runs and saved screens keep working.",
         ),
         LimitRow(
             "research_studies",

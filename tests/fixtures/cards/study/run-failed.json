@@ -73,7 +73,7 @@
   },
   "content": [
     {
-      "text": "Check a strategy · Momentum rotation v3 · version 1 · Didn't finish\nDays Mar 23, 2025 to Oct 28, 2026, split Apr 17, 2026; the end, Oct 29, 2026, is not included · 100 coins: the coins Momentum rotation trades · costs 9 bp a fill (fee 4.5 bp, slippage 4.5 bp) · data as of Oct 28, 2026\nStopped after 30 seconds: the run took too long. Use fewer coins or days, then run it again. 23 runs can be retried in Keel.\nRuns: 3 runs, 0 reused, 23 didn't finish on our side\nCharts (13); keel_research_get(study_id=\"stu_000010\", view=0) reads the numbers behind one (its index as view):\n- 0 Your checks\n- 1 Growth of 1\n- 2 Before and after the split\n- 3 Sharpe as costs rise\n- 4 Sharpe when trading late\n- 5 Sharpe on the top coins\n- 6 Sharpe without the best coins\n- 7 150 random books\n- 8 A year ahead, resampled\n- 9 Re-picking the settings\n- 10 Where the return came from\n- 11 Up and down markets\n- 12 How it moves with what you run\nMeasured with the backtest, costs from none to six times, trading 1 to 3 days late and 10 more checks.\nMomentum rotation v3 has a newer version, v4. Plan it in the app: keel_app_link(id=\"stu_000010\")\nView in Keel: https://app.usekeel.io/research/stu_000010",
+      "text": "card: where the host draws Keel cards, the person already sees this result as a card with its name, ids and links; the ids and links in this text are for tool calls and for hosts without cards.\n\nCheck a strategy · Momentum rotation v3 · version 1 · Didn't finish\nDays Mar 23, 2025 to Oct 28, 2026, split Apr 17, 2026; the end, Oct 29, 2026, is not included · 100 coins: the coins Momentum rotation trades · costs 9 bp a fill (fee 4.5 bp, slippage 4.5 bp) · data as of Oct 28, 2026\nStopped after 30 seconds: the run took too long. Use fewer coins or days, then run it again. 23 runs can be retried in Keel.\nRuns: 3 runs, 0 reused, 23 didn't finish on our side\nCharts (13); keel_research_get(study_id=\"stu_000010\", view=0) reads the numbers behind one (its index as view):\n- 0 Your checks\n- 1 Growth of 1\n- 2 Before and after the split\n- 3 Sharpe as costs rise\n- 4 Sharpe when trading late\n- 5 Sharpe on the top coins\n- 6 Sharpe without the best coins\n- 7 150 random books\n- 8 A year ahead, resampled\n- 9 Re-picking the settings\n- 10 Where the return came from\n- 11 Up and down markets\n- 12 How it moves with what you run\nMeasured with the backtest, costs from none to six times, trading 1 to 3 days late and 10 more checks.\nMomentum rotation v3 has a newer version, v4. Plan it in the app: keel_app_link(id=\"stu_000010\")\nView in Keel: https://app.usekeel.io/research/stu_000010",
       "type": "text"
     }
   ],
@@ -116,7 +116,7 @@
         "units": [
           {
             "limit": 400,
-            "resets_at": "2027-01-16",
+            "resets_at": "2027-01-22",
             "unit": "research_studies",
             "used": 0
           }

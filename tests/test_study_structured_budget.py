@@ -72,7 +72,9 @@ def _envelope(name: str = "study-chk_v3") -> dict:
     fx = json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
     env = copy.deepcopy(fx["structuredContent"])
     _channels._merge(env, copy.deepcopy((fx.get("_meta") or {}).get("keel/card") or {}))
-    env.pop("level1", None)  # the card's own level 1 marker, which the adapter writes, never keel-api
+    env.pop(
+        "level1", None
+    )  # the card's own level 1 marker, which the adapter writes, never keel-api
     return env
 
 
@@ -150,14 +152,21 @@ def test_a_real_read_keeps_every_check_row_and_its_reason(caplog) -> None:
     why = [r.get("withheld_reason") for r in env["checks"]["rows"]]
     assert any(why) and [r.get("withheld_reason") for r in rows] == why
     assert not any("bar" in r or "op" in r for r in rows)  # control: the raw bar and op left first
+    assert (
+        structured["next"] and "page" not in structured and card["page"]
+    )  # AF F8: the app's grouping, not the line
     # the view rows rode the card, and every view is still said in the text this answer carries
-    assert "rows" not in structured["views"] and structured["views"]["total"] == len(card["views"]["rows"])
+    assert "rows" not in structured["views"] and structured["views"]["total"] == len(
+        card["views"]["rows"]
+    )
     text = fx["content"][0]["text"]
     assert all(v["title"] in text for v in card["views"]["rows"])
     assert "keel_research_get(" in text and "view=" in text
     [moved] = [r.getMessage() for r in caplog.records if "moved" in r.getMessage()]
     assert "'views.rows'" in moved and "'checks.rows'" not in moved
-    assert int(moved.split(" B over ")[0].rsplit(" ", 1)[1]) > STRUCTURED_MAX  # non-vacuity: the read was over
+    assert (
+        int(moved.split(" B over ")[0].rsplit(" ", 1)[1]) > STRUCTURED_MAX
+    )  # non-vacuity: the read was over
 
 
 def _nine_rows() -> dict:
@@ -189,9 +198,7 @@ def test_the_rows_note_is_the_first_member_the_fit_gives_up(monkeypatch, caplog)
     bound = max(STRUCTURED_MAX, _b(base) + 256)
     note = base["checks"]["rows_note"]
     assert note == "The text lists all 9." and base["checks"]["rows_total"] == 9
-    assert (
-        len(base["checks"]["rows"]) == 5 and _b(base) < bound
-    )  # not vacuous: room to pad
+    assert len(base["checks"]["rows"]) == 5 and _b(base) < bound  # not vacuous: room to pad
     env = _nine_rows()
     env["saved"] = "x" * (bound + 4 - _b(base) - len(',"saved":""'))
     whole, _ = _channels.partition(copy.deepcopy(env), "study")
@@ -240,7 +247,9 @@ def test_a_row_keeps_why_it_has_no_number_when_the_fit_starts(monkeypatch, caplo
     assert all("bar" in r and "op" in r for r in card["checks"]["rows"])  # the card has what left
 
 
-def test_a_real_read_with_more_rows_than_it_keeps_carries_the_total_and_the_note(monkeypatch, caplog) -> None:
+def test_a_real_read_with_more_rows_than_it_keeps_carries_the_total_and_the_note(
+    monkeypatch, caplog
+) -> None:
     """Control: on the listed profile's five-row cut (Q-9717), under the bound nothing is fitted and the note is
     served. The bound is the read's own when the read is over 8,000 B (Q-10361's next call)."""
     monkeypatch.setenv("KEEL_SERVER_PROFILE", "listed")

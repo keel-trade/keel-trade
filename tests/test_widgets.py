@@ -1,4 +1,4 @@
-"""Widget bundle tests (spec 06 R2) — cards, dialect twins, gating,
+"""Widget bundle tests (spec 06 R2) — cards, one page per card, gating,
 and the non-negotiable URL fallback.
 
 The deploy-preflight LISTED-absence proof lives in the policy scan
@@ -34,6 +34,8 @@ from keel.widgets import (
 _bootstrap()
 
 ALL_TOOLSETS_ENV = "read-only,backtest,share,live-read,live-write,paper"
+
+_ASSET_DIR = pathlib.Path(__file__).resolve().parents[1] / "keel" / "widgets" / "assets"
 
 _PROFILE_KEYS = ("KEEL_SERVER_PROFILE", "KEEL_EXECUTION_MODE", "KEEL_TOOLSETS", "KEEL_APP_URL")
 
@@ -147,13 +149,15 @@ def test_one_resource_per_kind_however_many_tools_share_it():
     assert len(uris) == len(set(uris)) == 2 * len(CARD_KINDS)
 
 
-def test_tool_ui_meta_carries_both_dialects(monkeypatch):
+def test_a_tool_names_one_page_for_every_host(monkeypatch):
+    """Q-11239: OpenAI's alias holds the standard key's URI. SEED:
+    ``openai_card_resource_uri(kind)`` in ``tool_ui_meta`` reds this."""
     monkeypatch.delenv("KEEL_SERVER_PROFILE", raising=False)
     for tool_name, kind in CARD_TOOLS.items():
         meta = tool_ui_meta(tool_name)
         assert meta is not None
         assert meta["ui"]["resourceUri"] == card_resource_uri(kind)
-        assert meta["openai/outputTemplate"] == openai_card_resource_uri(kind)
+        assert meta["openai/outputTemplate"] == card_resource_uri(kind)
     assert tool_ui_meta("keel_account_status") is None
 
 
@@ -180,7 +184,7 @@ def test_full_profile_all_toolsets_registers_all_cards():
     metas = {t.name: (t.to_mcp_tool().meta or {}) for t in tools}
     for tool_name, kind in CARD_TOOLS.items():
         assert metas[tool_name].get("ui", {}).get("resourceUri") == card_resource_uri(kind)
-        assert metas[tool_name].get("openai/outputTemplate") == openai_card_resource_uri(kind)
+        assert metas[tool_name].get("openai/outputTemplate") == card_resource_uri(kind)
     # Non-card tools advertise no widget.
     assert "ui" not in metas["keel_account_status"]
 
@@ -205,7 +209,10 @@ def test_card_mime_types_per_dialect():
         assert ui[openai_card_resource_uri(kind)].mime_type == "text/html+skybridge"
 
 
-def test_dialect_twins_serve_identical_html():
+def test_the_older_chatgpt_address_serves_the_same_page():
+    """A ChatGPT connection keeps the tool list it was made with, and lists
+    made before Q-11239 name ``.openai.html``: it must go on answering, with
+    the page every other host draws."""
     _, _, resources = _server_with_env(KEEL_SERVER_PROFILE="full", KEEL_TOOLSETS=ALL_TOOLSETS_ENV)
     ui = _ui_resources(resources)
 
@@ -215,7 +222,7 @@ def test_dialect_twins_serve_identical_html():
     for kind in CARD_KINDS:
         a = _text(ui[card_resource_uri(kind)])
         b = _text(ui[openai_card_resource_uri(kind)])
-        assert a == b, f"{kind}: dialect twins drifted"
+        assert a == b, f"{kind}: the two addresses drifted"
 
 
 def test_csp_allows_only_the_host_font_and_cards_are_borderless():
@@ -226,10 +233,8 @@ def test_csp_allows_only_the_host_font_and_cards_are_borderless():
     `https://assets.claude.ai`; with an empty `resourceDomains` the font
     file is blocked by the iframe CSP and the card silently paints in a
     fallback face while the conversation around it does not. The origin
-    is therefore declared by name on the MCP Apps resource. The ChatGPT
-    twin declares NO resource origin (O-1, 2026-09-25): only Claude's
-    hostContext injects that font, ChatGPT requires system fonts, and its
-    review checks the declared CSP against behaviour. Both stay
+    is therefore declared by name on the page every tool names. The older
+    ChatGPT address declares NO resource origin (O-1, 2026-09-25). Both stay
     borderless — Claude web draws no border by default and the card is
     transparent."""
     _, _, resources = _server_with_env(
@@ -259,7 +264,7 @@ def test_csp_allows_only_the_host_font_and_cards_are_borderless():
 def test_every_card_kind_declares_the_font_origin():
     """Not vacuous: every kind carries it on the MCP Apps resource — a
     single kind passing would hide the rest as blocked fonts — and no
-    kind carries it on the ChatGPT twin (system fonts there)."""
+    kind carries it on the older ChatGPT address (system fonts there)."""
     _, _, resources = _server_with_env(KEEL_SERVER_PROFILE="full", KEEL_TOOLSETS=ALL_TOOLSETS_ENV)
     ui = _ui_resources(resources)
     seen = 0
@@ -281,18 +286,21 @@ def test_every_card_kind_declares_the_font_origin():
 # plugin with UI; must be unique per plugin)", and review "checks the
 # declared policy against the UI behavior". Claude's `ui.domain` is a
 # different, strictly validated format (`{hash}.claudemcpcontent.com`; any
-# other value replaces the card with an error), so the domain rides the
-# ChatGPT twin only and the Claude resource is pinned byte-for-byte below.
+# other value replaces the card with an error), so the domain is declared
+# under OpenAI's alias only, on the page every host draws and on the older
+# ChatGPT address (Q-11239).
 
 _KEEL_OWNED = re.compile(r"^https://([a-z0-9-]+\.)*usekeel\.io$")
 
-#: The MCP Apps (Claude) resource `_meta`, exactly as served under the prod
-#: defaults. The control arm: an O-1 twin change must leave it untouched.
-_CLAUDE_RESOURCE_META = {
+#: The one page's `_meta`, exactly as served under the prod defaults, less its
+#: description (`test_widget_descriptions.py` holds that).
+_PAGE_META = {
     "ui": {
         "csp": {"connectDomains": [], "resourceDomains": ["https://assets.claude.ai"]},
         "prefersBorder": False,
-    }
+    },
+    "openai/widgetCSP": {"redirect_domains": ["https://app.usekeel.io", "https://usekeel.io"]},
+    "openai/widgetDomain": "https://app.usekeel.io",
 }
 
 
@@ -345,16 +353,123 @@ def test_the_chatgpt_twin_declares_only_keel_production_origins():
     assert checked >= 2 * len(CARD_KINDS)
 
 
-def test_the_claude_resource_metadata_is_unchanged():
-    """Control arm: the MCP Apps resource keeps its exact `_meta` — the
-    host-font CSP Claude needs, no `ui.domain` (Claude would refuse a
-    non-hash value), and no ChatGPT-only key."""
+def test_the_one_page_declares_what_each_host_reads():
+    """Q-11239: Claude reads the `ui` keys (the host-font CSP, and no
+    `ui.domain`: it refuses a value that is not its own hash); ChatGPT reads
+    those plus its link targets and app domain under its own keys."""
     _, _, resources = _server_with_env(KEEL_SERVER_PROFILE="full", KEEL_TOOLSETS=ALL_TOOLSETS_ENV)
     ui = _ui_resources(resources)
     for kind in CARD_KINDS:
-        meta = ui[card_resource_uri(kind)].meta
-        assert meta == _CLAUDE_RESOURCE_META, kind
+        meta = dict(ui[card_resource_uri(kind)].meta)
+        assert meta.pop("openai/widgetDescription"), kind
+        assert meta == _PAGE_META, kind
         assert "domain" not in meta["ui"], kind
+
+
+# ─── What a directory's scan reads (Q-11239) ───────────────────────────
+#
+# Claude's directory refused the 2026-12 listing edit: "Check that each page
+# is under 2048 KB, that together they are under 2 MB, that their code isn't
+# scrambled, and that payments happen outside the chat." It reads the served
+# pages, comments included, and it does not say which rule a page broke.
+
+_PAGE_LIMIT = 2048 * 1024
+#: Under the directory's 2 MB, and under the listed six with their comments
+#: (1,488,090 bytes on 2026-12-24; 987,067 without), so the strip going reds.
+_TOGETHER_BUDGET = 1_350_000
+_PAYMENT_WORDS = re.compile(
+    r"stripe|paypal|braintree|checkout|billing|payment|credit.?card|card.?number"
+    r"|\bcv[cv]\b|\bcc-(?:number|exp|csc|name)\b",
+    re.IGNORECASE,
+)
+
+
+def _scan_findings(pages: dict[str, str]) -> list[str]:
+    """What the directory's stated rules would say about these pages."""
+    found = [
+        f"{uri}: {len(html.encode())} bytes, over the page limit"
+        for uri, html in pages.items()
+        if len(html.encode()) >= _PAGE_LIMIT
+    ]
+    together = sum(len(html.encode()) for html in pages.values())
+    if together >= _TOGETHER_BUDGET:
+        found.append(f"together: {together} bytes, over the budget")
+    for uri, html in pages.items():
+        found += [f"{uri}: names {m.group(0)!r}" for m in _PAYMENT_WORDS.finditer(html)]
+        longest = max(len(line) for line in html.splitlines())
+        if longest > 400:
+            found.append(f"{uri}: a {longest}-character line reads as minified")
+    return found
+
+
+def _pages_named_by_tools(profile: str) -> dict[str, str]:
+    """Every card page a tool of this profile names, under either host's key,
+    with Research, screens and paper on, as production serves them."""
+    from keel.mcp.server import create_server
+    from keel.tools.outcomes._toolsets import research_served_context
+
+    env = {
+        "KEEL_SERVER_PROFILE": profile,
+        "KEEL_TOOLSETS": ALL_TOOLSETS_ENV,
+        "KEEL_LISTED_PAPER_HOSTS": "all",
+        "KEEL_LISTED_SCREENS_HOSTS": "all",
+    }
+
+    async def read(server) -> dict[str, str]:
+        named = set()
+        for tool in await server.list_tools():
+            meta = tool.to_mcp_tool().meta or {}
+            named |= {(meta.get("ui") or {}).get("resourceUri"), meta.get("openai/outputTemplate")}
+        ui = _ui_resources(await server.list_resources())
+        return {uri: (await ui[uri].read()).contents[0].content for uri in sorted(named - {None})}
+
+    with patch.dict(os.environ, env), research_served_context(True):
+        return asyncio.run(read(create_server()))
+
+
+@pytest.mark.parametrize(("profile", "cards"), [("listed", 6), ("full", 7)])
+def test_the_pages_pass_a_directory_scan(profile: str, cards: int):
+    """SEEDS (2026-12-24, in a copy): the alias back on the older address ->
+    both arms red on the page count; ``_served_asset`` returning the source ->
+    both red on the size; "Open Stripe Checkout" in ``card-live.js`` -> both
+    red on the words."""
+    pages = _pages_named_by_tools(profile)
+    assert len(pages) == cards, sorted(pages)  # not vacuous: every card was read
+    assert all("KeelHost" in html for html in pages.values())
+    assert _scan_findings(pages) == []
+
+
+def test_the_scan_can_fail():
+    """Each rule reds on a page that breaks it, and an ordinary page passes."""
+    clean = {"ui://a": "<script>\n  var total = 1;\n</script>"}
+    assert _scan_findings(clean) == []
+    for seed, says in (
+        ("// opens Stripe Checkout", "names 'Stripe'"),
+        ('<input autocomplete="cc-number">', "names 'cc-number'"),
+        ("x" * 401, "reads as minified"),
+        ("a\n" * (_TOGETHER_BUDGET // 2), "over the budget"),
+        ("a\n" * (_PAGE_LIMIT // 2), "over the page limit"),
+    ):
+        found = _scan_findings({**clean, "ui://b": seed})
+        assert any(says in line for line in found), (says, found)
+
+
+def test_a_page_serves_the_source_without_its_comments():
+    """Only whole comment lines go. The strip never parses strings, so it is
+    safe exactly while no asset holds a template literal, the one string that
+    can span lines; the last assertion is that condition."""
+    from keel.widgets import _asset, _served_asset
+
+    names = sorted(p.name for p in _ASSET_DIR.iterdir() if p.suffix in (".js", ".css"))
+    assert len(names) >= 14
+    for name in names:
+        source, served = _asset(name).splitlines(), _served_asset(name).splitlines()
+        assert 0 < len(served) < len(source), name
+        rest = iter(source)
+        assert all(line in rest for line in served), f"{name}: a line was edited, not dropped"
+        assert not [ln for ln in served if ln.lstrip().startswith(("//", "/*"))], name
+        if name.endswith(".js"):
+            assert not [ln for ln in served if "`" in ln.split("//")[0]], name
 
 
 def test_the_host_background_token_is_not_mapped():

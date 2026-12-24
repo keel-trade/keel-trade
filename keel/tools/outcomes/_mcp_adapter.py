@@ -590,6 +590,7 @@ def _make_handler(tool: OutcomeTool, toolsets: frozenset[str]):
         ctx = ToolContext(
             api_client=request_client,
             is_tty=False,
+            model_call=True,
             toolsets=toolsets,
             **({"app_url": _app_url} if _app_url else {}),
             **({"share_url_root": _share_url_root} if _share_url_root else {}),

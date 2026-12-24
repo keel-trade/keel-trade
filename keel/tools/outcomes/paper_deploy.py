@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from keel.errors import EntitlementError, KeelError
+from keel.errors import EntitlementError, KeelError, tool_on_surface
 
 from . import _toolsets, register
 from ._base import (
@@ -208,56 +208,40 @@ def _test_words(test: Any, fees: dict[str, Any]) -> str:
     return f"{line}. {pays}: at that fee the same trades return about {_signed_pct(after)}."
 
 
-def dry_run_evidence(
-    answer: Any, strategy_id: str
-) -> tuple[dict[str, Any], str | None, dict[str, Any] | None]:
-    """``(fields, sentences, call to make first)`` from the ``evidence`` keel-api sends with a dry run: the test the
-    run rests on after the run's own fee, and whether a Check has tested the version. ``({}, None, None)`` from a
-    service that sends none.
+def dry_run_evidence(answer: Any, strategy_id: str) -> tuple[dict[str, Any], str | None]:
+    """``(fields, sentences)`` from the ``evidence`` keel-api sends with a dry run: the test the run rests on after the
+    run's own fee, and the Check of the version. ``({}, None)`` from a service that sends none.
 
-    agentic-finance F7 (rig J02 Opus): the dry run offered the start and nothing else. The strategy's +115.9% was
-    +91.0% at the fee paper charges and no Check had tested it, and it said neither."""
-    from ._handoff import answer_next_call
+    A run's fee is not its backtest's, so the return is said at the fee this run pays. The Check is one optional entry
+    of ``more``: nothing here is a step before the start (founder, 2026-12-23: tools suggest, they do not hold a
+    paper or live start back)."""
+    from ._backtest_view import more_entry
     from .strategy_get import study_ref
 
     if not isinstance(answer, dict) or "evidence" not in answer:
-        return {}, None, None
+        return {}, None
     held = answer["evidence"]
     if not isinstance(held, dict):
-        return {}, "The test this run would rest on could not be read just now.", None
+        return {}, "The test this run would rest on could not be read just now."
     version, test, check = held.get("version"), held.get("test"), held.get("check")
     fees = held.get("fees") if isinstance(held.get("fees"), dict) else {}
-    said, first = [_test_words(test, fees)], None
-    start = "The paper start is the same call without `dry_run`."
-    if test is None:
-        first = answer_next_call(
-            "keel_backtest_run",
-            {"strategy_id": strategy_id, **({"version": version} if version else {})},
-            f"Tests this version first. {start}",
-        )
+    said, more = [_test_words(test, fees)], None
+    subject = study_ref(strategy_id, version)
     if isinstance(check, dict) and check.get("of_this_version"):
         said.append(f"A Check has tested this version ({check.get('study_id')}).")
-    else:
-        if isinstance(check, dict) and check.get("version"):
-            earlier = f" ({check.get('study_id')} tested version {check['version']})"
-        else:
-            earlier = ""
-        said.append(f"No Check has tested this version{earlier}.")
-        subject = study_ref(strategy_id, version)
-        if first is None and subject is not None:
-            first = answer_next_call(
-                "keel_research_plan",
-                {"template": "check", "subjects": [subject]},
-                "Plans the Check of this version (higher costs, delay, chance); planning uses nothing. "
-                + start,
-            )
+    elif subject is not None and tool_on_surface("keel_research_plan"):
+        more = more_entry(
+            "keel_research_plan",
+            {"template": "check", "subjects": [subject]},
+            "the Check of this version: higher costs, delay and chance",
+        )
     fields = {
         "version": version,
         "test": test,
         "fee_bps": {"this_run": fees.get("paper_bps"), "its_backtest": fees.get("test_bps")},
         "check": check,
     }
-    return {"evidence": fields}, " ".join(said), first
+    return {"evidence": fields, **({"more": [more]} if more else {})}, " ".join(said)
 
 
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
@@ -278,7 +262,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # Level 1: the version, what the book rests on, its terms and the book it follows go in the body; the repeat key
     # goes in the Idempotency-Key header. With level 1 on the answer is asked for its `book` block; with it off the
     # request is today's, byte for byte.
-    funding = funding_given("keel_paper_deploy", args)
+    funding = funding_given("keel_paper_deploy", args, ctx)
     dry_run = asked_dry_run("keel_paper_deploy", args, ctx)
     sent = level1_given(PAPER_DEPLOY_INPUT_SCHEMA, args)
     for own in ("dry_run", "funding"):  # how the call is made, never the book's
@@ -344,14 +328,13 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             raise server from e
         raise
     if dry_run:
-        held, notes, first = dry_run_evidence(response, strategy_id)
+        held, notes = dry_run_evidence(response, strategy_id)
         answered = dry_run_answer(
             "keel_paper_deploy",
             response,
             args,
             unit="paper_strategies_max",
             notes=notes,
-            first=first,
         )
         return OutcomeResult(extra={**answered, **held})
     if not isinstance(response, dict) or not response.get("deployment_id"):

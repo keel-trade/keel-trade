@@ -123,6 +123,27 @@ def clear_oauth_tokens() -> None:
     save_config(config)
 
 
+def revoke_login(config: KeelConfig, *, timeout: float = 10.0) -> bool:
+    """End ``config``'s login on the server it came from; True when the server confirmed it.
+
+    RFC 7009: presenting the login's own refresh token is all it takes, and one already rotated or ended
+    answers the same. keel-api then refuses the login's access token and every key it made. A token that
+    could not be sent or was refused is False, never an error: a logout goes on without it."""
+    url = config.api_url.rstrip("/") + "/v1/auth/oauth/revoke"
+    try:
+        response = httpx.post(
+            url,
+            json={"token": config.refresh_token, "token_type_hint": "refresh_token"},
+            timeout=timeout,
+        )
+    except (httpx.HTTPError, httpx.InvalidURL) as error:
+        logger.debug("Could not end the login on the server: %s", error)
+        return False
+    if response.status_code != 200:
+        logger.debug("The server did not end the login (HTTP %s).", response.status_code)
+    return response.status_code == 200
+
+
 def store_wallet_session(session: dict) -> KeelConfig:
     """Persist a wallet session in its own slot; the stored login is untouched.
 
@@ -341,6 +362,7 @@ __all__ = [
     "clear_oauth_tokens",
     "clear_wallet_session",
     "needs_refresh",
+    "revoke_login",
     "store_oauth_tokens",
     "store_wallet_session",
     "stored_login_lock",

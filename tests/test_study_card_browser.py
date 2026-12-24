@@ -100,16 +100,14 @@ def _card_html(
     css_extra: str = "",
     seed: tuple[str, str] | None = None,
 ) -> Path:
-    from keel.widgets import build_card_html
+    from keel.widgets import _served_asset, build_card_html
 
     html = build_card_html("study")
     if seed is not None:  # a seeded defect: one exact edit of the served card (adapter, js or css)
         assert html.count(seed[0]) == 1, seed[0]
         html = html.replace(seed[0], seed[1])
     if js is not None:
-        served = (
-            REPO / "packages/keel-trade/keel-sdk/keel/widgets/assets/card-study.js"
-        ).read_text()
+        served = _served_asset("card-study.js")
         assert html.count(served) == 1
         html = html.replace(served, js)
     if css_extra:

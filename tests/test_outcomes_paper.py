@@ -1257,7 +1257,8 @@ def test_the_live_card_stamp_marks_practice_runs_only(tmp_path):
     }
     # Served ahead of the card's own script, and only when asked for.
     html = build_card_html("live", paper_stamp=True)
-    assert html.index("PAPER — simulated") < html.index("/* Live view card")
+    card_script = widgets._served_asset("card-live.js")
+    assert card_script and html.index("PAPER — simulated") < html.index(card_script)
     assert "PAPER — simulated" not in build_card_html("live")
 
 

@@ -1014,10 +1014,13 @@ _STUDY = ChannelSpec(
     # says WHY a check has no number ("not measured" beside nothing, on the journeys' Free Check). It used to leave
     # first, with the row's raw `bar` and `op`. Those two repeat `bar_words` and still go first; the card's top rows
     # and its tiles' samples (which repeat the check rows and their `sample_words`) go next; the reason goes after.
+    # AF F13: `page` (how the app groups the views, never the model's) leaves before the reason and the rows here too:
+    # with level 1 off the same `next` line cost a 9-check read every check row.
     fit_steps=(
         ("checks.rows_note",),
         ("checks.rows[].bar", "checks.rows[].op"),
         ("card_summary.numbers[].sample", "card_summary.top5"),
+        ("page",),
         ("checks.rows[].withheld_reason",),
         ("footing", "words", "progress"),
         ("checks.rows", "card_summary.numbers"),
@@ -1028,6 +1031,8 @@ _STUDY = ChannelSpec(
     # Q-10581: level 1's view rows (L2-91, ~80 B a view; a Check has 13) leave before the reasons and the rows. The
     # text block says each view by what it holds and keel_research_get(view=) reads one; a real 9-check Check read
     # (11.5 KB with Q-10361's next call) otherwise gave up every check row, so Claude Code's model read none.
+    # AF F8: ``page`` (how the app groups the views, 503 B on that read) leaves after them for the same reason: the
+    # ``next`` line of agent-surface-quality (565 B) put the read back over, and every check row left again.
     level1_fit_steps=(
         ("checks.rows_note",),
         ("checks.rows[].bar", "checks.rows[].op"),
@@ -1035,6 +1040,7 @@ _STUDY = ChannelSpec(
         ("card_summary.numbers",),
         ("footing", "words", "progress"),
         ("views.rows",),
+        ("page",),
         ("checks.rows[].withheld_reason",),
         ("checks.rows",),
     ),

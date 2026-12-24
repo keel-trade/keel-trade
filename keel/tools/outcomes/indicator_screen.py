@@ -73,7 +73,8 @@ def find_indicator(asked: Any) -> dict[str, Any]:
         str(asked or "").lower().replace(" ", "-"), slugs, n=3, cutoff=0.5
     )
     err = UsageError(
-        f"There is no indicator called {asked!r}; nothing was read. The {len(slugs)} indicators: {', '.join(slugs)}.",
+        f"There is no indicator called {asked!r}; nothing was read."
+        + ("" if near else f" The {len(slugs)} indicators: {', '.join(slugs)}."),
         suggestion=(
             f"The nearest {'is' if len(near) == 1 else 'are'} {', '.join(near)}."
             if near
@@ -316,7 +317,7 @@ def _summary(
 
 
 def _next(entry: dict[str, Any], args: dict, form: str, rows: list[dict[str, Any]]) -> dict | None:
-    """One offered call. The history uses indicator values, so that one is offered as its dry run."""
+    """One offered call."""
     from ._handoff import answer_next_call
 
     if form == "latest" and rows:
@@ -328,10 +329,9 @@ def _next(entry: dict[str, Any], args: dict, form: str, rows: list[dict[str, Any
                 "universe": coin,
                 "timeframe": args.get("timeframe") or DEFAULT_TIMEFRAME,
                 "mode": "history",
-                "dry_run": True,
                 **({"params": args["params"]} if args.get("params") else {}),
             },
-            f"{coin}'s last {HISTORY_BARS} bars of it. This says what that would use; without `dry_run` it reads them.",
+            f"{coin}'s last {HISTORY_BARS} bars of it.",
         )
     return answer_next_call(
         "keel_components_get",
@@ -340,13 +340,43 @@ def _next(entry: dict[str, Any], args: dict, form: str, rows: list[dict[str, Any
     )
 
 
-def _service_refusal(err: KeelError) -> KeelError:
-    """The service's refusal with its own fix as the next step (RFC 9457 ``fix`` and ``param``)."""
+def _service_refusal(err: KeelError, entry: dict[str, Any], args: dict) -> KeelError:
+    """The service's refusal with its own fix as the next step (RFC 9457 ``fix`` and ``param``), and for a setting out
+    of its range the same call at the nearest value the range allows (agentic-finance F10: every rig pass asked a
+    Bollinger width for period 1 and got a sentence with no call)."""
     detail = err.detail if isinstance(getattr(err, "detail", None), dict) else {}
     fix = detail.get("fix")
     if isinstance(fix, str) and fix:
         err.suggestion = f"{fix[:1].upper()}{fix[1:].rstrip('.')}."
+    call = _in_range_call(detail.get("param"), entry, args)
+    if call is not None and err.error_code == "arg_out_of_range":
+        err.next_call = call
     return err
+
+
+def _in_range_call(param: Any, entry: dict[str, Any], args: dict) -> dict[str, Any] | None:
+    """The refused call with ``param`` at the bound of its range nearest the value given, else ``None``."""
+    from ._handoff import answer_next_call
+
+    given = args.get("params") if isinstance(args.get("params"), dict) else {}
+    value = given.get(param) if isinstance(param, str) else None
+    spec = next((a for a in entry["args"] if a["name"] == param), None)
+    low, high = (spec or {}).get("min"), (spec or {}).get("max")
+    if (
+        low is None
+        or high is None
+        or isinstance(value, bool)
+        or not isinstance(value, (int, float))
+    ):
+        return None
+    if low <= value <= high:
+        return None
+    bound = low if value < low else high
+    return answer_next_call(
+        "keel_indicator_screen",
+        {**args, "params": {**given, param: bound}},
+        f"The nearest {param} it takes: {bound}, where {value} was asked for.",
+    )
 
 
 def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
@@ -354,7 +384,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     mode = args.get("mode") or "latest"
     rank = args.get("rank") or "highest"
     query = build_query(args, entry, datetime.now(timezone.utc))
-    funding = funding_given("keel_indicator_screen", args)
+    funding = funding_given("keel_indicator_screen", args, ctx)
     dry_run = asked_dry_run("keel_indicator_screen", args, ctx, capability=INDICATORS_CAPABILITY)
     path = f"/v1/indicators/{seg(entry['slug'])}"
     client = ctx.get_client()
@@ -372,7 +402,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
             raise handoff from err
         raise
     except KeelError as err:
-        raise _service_refusal(err) from None
+        raise _service_refusal(err, entry, args) from None
     if dry_run:
         return OutcomeResult(
             extra=dry_run_answer("keel_indicator_screen", body, args, unit=PLAN_UNIT)

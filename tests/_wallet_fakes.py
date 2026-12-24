@@ -124,7 +124,8 @@ def session_answer(token: str = TOKEN, expires_in: int = 3600) -> dict:
         "expires_in": expires_in,
         "scope": "strategy.read",
         "principal_id": "prn_w",
-        "org_id": None,
+        "org_id": "org_w",
+        "org_created": False,
     }
 
 

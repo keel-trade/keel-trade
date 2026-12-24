@@ -1,4 +1,4 @@
-"""`keel_auth_login` — MCP-only tool that runs the loopback OAuth flow.
+"""`keel_auth_login` — MCP-only tool that signs a person in: the loopback OAuth flow, or a code where no browser opens.
 
 Stdio MCP servers (Keel's v1 surface) cannot use Claude Code's built-in
 HTTP-MCP auth ceremony — that ceremony is HTTP-transport-only. So we
@@ -29,6 +29,11 @@ stderr, which hosts hide. The auth is unchanged: the same PKCE pair,
 loopback redirect, client name, token exchange and token store
 (`keel.auth.browser_login`); only where the wait happens moved.
 
+Where no browser can finish that redirect (SSH, no display), the same call
+starts a pairing instead (`keel.auth.pair_login`, RFC 8628) and answers with a
+link and the code to compare; the person approves it on any device. A pairing
+never grants live trading, so `scope="live"` keeps the loopback flow.
+
 No CLI binding — `keel auth login` is already hand-rolled in
 `keel.cli.commands.auth`. Setting `mcp_only=True` keeps the CLI
 adapter from registering a duplicate command.
@@ -58,6 +63,9 @@ class _SignIn:
     def __init__(self, key: tuple) -> None:
         self.key = key
         self.url: str | None = None
+        #: The code to compare, and how long it lasts, when this sign-in is a pairing.
+        self.code: str | None = None
+        self.window = SIGN_IN_WINDOW_SECONDS
         self.info: dict | None = None
         self.error: BaseException | None = None
         self.started = time.monotonic()
@@ -70,16 +78,25 @@ _OPEN: _SignIn | None = None
 
 
 def _start(key: tuple, *, api_url, include_live: bool, attach) -> _SignIn:
-    from keel.auth import browser_login
+    from keel.auth import browser_login, pair_login
+    from keel.browser_login import browser_can_open
 
     sign_in = _SignIn(key)
+    pairs = not include_live and not browser_can_open()
 
     def on_url(url: str) -> None:
         sign_in.url = url
         sign_in.url_ready.set()
 
+    def on_code(shown) -> None:
+        sign_in.code, sign_in.window = shown.user_code, shown.expires_in
+        on_url(shown.verification_uri_complete)
+
     def run() -> None:
         try:
+            if pairs:
+                sign_in.info = pair_login(api_url=api_url, attach_decision=attach, on_code=on_code)
+                return
             sign_in.info = browser_login(
                 api_url=api_url,
                 include_live=include_live,
@@ -99,11 +116,19 @@ def _start(key: tuple, *, api_url, include_live: bool, attach) -> _SignIn:
 
 def _waiting(sign_in: _SignIn) -> dict:
     """The answer while the sign-in page is open: its URL, as facts (QD-103)."""
-    left = max(0, int(SIGN_IN_WINDOW_SECONDS - (time.monotonic() - sign_in.started)))
+    left = max(0, int(sign_in.window - (time.monotonic() - sign_in.started)))
     out: dict = {"authenticated": False, "sign_in": "waiting", "sign_in_seconds_left": left}
     if sign_in.url:
         out["sign_in_url"] = sign_in.url
         out["url_line"] = f"Sign in to Keel: {sign_in.url}"
+        if sign_in.code:
+            out["code"] = sign_in.code
+            out["sign_in_line"] = (
+                f"Open {sign_in.url} on any device, check that the page shows the code {sign_in.code}, and approve. "
+                f"The code works for about {max(1, left // 60)} more minute(s); keel_account_status reads the "
+                "signed-in account once it is approved."
+            )
+            return out
         out["sign_in_line"] = (
             f"The sign-in page is {sign_in.url} (Keel asked this computer's browser to open it). It stays good for "
             f"about {max(1, left // 60)} more minute(s); the login finishes when the sign-in there completes, and "
@@ -229,9 +254,10 @@ AUTH_LOGIN = register(
             "non-default Keel deployment such as staging. The signed-in "
             "summary is the same as the CLI's `keel auth login`. "
             "Do NOT use to refresh an existing session (the client refreshes "
-            "transparently). Headless environments (CI, SSH without browser "
-            "forwarding) cannot open the browser; there `keel auth login --key "
-            "<token>` in a terminal signs in instead. "
+            "transparently). Where no browser can open (SSH, no display) the "
+            "answer is a link and a `code` instead: the person opens the link "
+            "on any device and approves if the page shows that code. A code "
+            "never grants live trading. "
             "If the result carries `pending_claim`, the signed-in account "
             "already has strategies and the anonymous workspace's work is "
             "not in it yet: this tool called again with "

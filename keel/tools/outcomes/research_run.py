@@ -231,7 +231,7 @@ def _refusal(message: str, tool: str, args: dict, reason: str):
 
 def _handler(args, ctx):
     form = plan_body(args)
-    funding = funding_given("keel_research_run", args).get("funding")
+    funding = funding_given("keel_research_run", args, ctx).get("funding")
     if args.get("plan_id"):
         if form or args.get("max_runs") is not None:
             raise _refusal(

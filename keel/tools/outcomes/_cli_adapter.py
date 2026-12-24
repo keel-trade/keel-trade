@@ -1110,8 +1110,14 @@ def _render_comparison(envelope: dict, markdown: str) -> None:
 
 
 def signed_out_lead(tool_name: str | None, envelope: dict) -> list[str] | None:
-    """`keel status` signed out, at a prompt: the two lines that sign a terminal in, first (Q-9819). None otherwise."""
+    """`keel status` signed out, at a prompt: the two lines that sign a terminal in, first (Q-9819). None otherwise.
+
+    None too with an account and a wallet both set up and neither chosen: signing in again would not settle it, and
+    the view below says the choice and its commands."""
     if tool_name != "keel_account_status" or envelope.get("authenticated") is not False:
+        return None
+    credential = envelope.get("credential")
+    if isinstance(credential, dict) and credential.get("choice_required"):
         return None
     from keel.browser_login import no_browser_line
 

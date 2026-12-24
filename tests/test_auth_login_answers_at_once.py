@@ -40,7 +40,9 @@ ME = {
 
 
 @pytest.fixture(autouse=True)
-def _fresh():
+def _fresh(monkeypatch):
+    # A machine with a browser; a CI box has no display, and there the tool answers with a code (below).
+    monkeypatch.setattr("keel.browser_login.browser_can_open", lambda: True)
     auth_login_mod._OPEN = None
     yield
     auth_login_mod._OPEN = None
@@ -148,3 +150,40 @@ def test_the_terminal_names_the_api_key_way_in_with_the_link(monkeypatch, capsys
     assert "keel auth login --key <your-api-key>" in err
     assert "settings?tab=api-keys" in err
     assert err.index(URL) < err.index("--key")  # the link, then the way in where it cannot finish
+
+
+def test_where_no_browser_opens_it_answers_with_a_link_and_the_code(monkeypatch):
+    from keel.browser_login import PairingCode
+
+    link = "https://app.usekeel.io/oauth/device?user_code=BCDF-GHJK"
+    approved = threading.Event()
+    calls: list[dict] = []
+
+    def pair(**kwargs):
+        calls.append(kwargs)
+        kwargs["on_code"](
+            PairingCode("BCDF-GHJK", "https://app.usekeel.io/oauth/device", link, 600)
+        )
+        approved.wait(3.0)
+        return ME
+
+    monkeypatch.setattr("keel.browser_login.browser_can_open", lambda: False)
+    monkeypatch.setattr("keel.auth.pair_login", pair)
+    env = _call({"attach_anonymous_work": True}).to_envelope()
+    assert (env["sign_in"], env["sign_in_url"], env["code"]) == ("waiting", link, "BCDF-GHJK")
+    assert link in env["sign_in_line"] and "BCDF-GHJK" in env["sign_in_line"]
+    assert 590 <= env["sign_in_seconds_left"] <= 600
+    assert calls[0]["attach_decision"] is True
+    approved.set()
+    assert _call({"attach_anonymous_work": True}).to_envelope()["authenticated"] is True
+    assert len(calls) == 1
+
+
+def test_a_live_sign_in_never_becomes_a_code(monkeypatch):
+    """A pairing cannot grant live trading, so asking for it keeps the browser flow."""
+    fake = _FakeSignIn()
+    monkeypatch.setattr("keel.browser_login.browser_can_open", lambda: False)
+    monkeypatch.setattr("keel.auth.browser_login", fake)
+    env = _call({"scope": "live"}).to_envelope()
+    assert env["sign_in_url"] == URL and "code" not in env
+    fake.signed_in.set()

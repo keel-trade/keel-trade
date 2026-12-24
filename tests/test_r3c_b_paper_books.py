@@ -180,7 +180,7 @@ def test_on_the_overview_row_holds_no_internals_and_graduation_once(paper_sdk_re
     assert "cron(" not in text
     assert env["data"]["next_run_at"] == "2099-01-01T12:00:00Z" and env["next_run"]["text"]
     assert "graduation" not in env["data"] and env["graduation"]["ready"] is False
-    assert env["graduation_means"].startswith("`graduation` gates the go-live hand-off only")
+    assert env["graduation_means"].startswith("The go-live hand-off is open at any time;")
 
 
 def test_off_the_overview_row_is_todays(paper_sdk_released):

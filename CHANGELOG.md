@@ -6,6 +6,16 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- `keel auth logout` (and `keel_auth_logout`) now ends the login on Keel's server, with every key it made, before it
+  clears this machine. Before, it only deleted the local file. If the server cannot confirm it, the file is still
+  cleared and the answer says so and links the Agents page. A pasted API key is only removed from this machine.
+- `keel auth login --pair` in a script or an agent's shell answers at once with the link and the code, and signs in
+  when it is run again after the approval. At a terminal it still waits. `keel_auth_login` on a machine with no
+  browser answers with a link and a code too, instead of a page that machine cannot open.
+- With an account and a wallet both set up, the refusal and every status name the command that settles it: `keel auth
+use account` or `keel auth use wallet`. An anonymous workspace from an older version no longer counts as the account
+  there: the wallet is used, and nothing in that workspace is lost.
+- `keel auth status` at a prompt says who you are signed in as in a few lines; `--format json` still has every field.
 - A wallet pays only on the chain the Keel server it calls settles on: Base for `api.usekeel.io`, Base Sepolia for a
   staging or local server. A wallet set to another chain (by `KEEL_WALLET_CHAIN_ID` or a host wallet) is refused and
   signs nothing, so a test server is never paid real money. `KEEL_WALLET_CHAIN_ID` still states the chain for any

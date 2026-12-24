@@ -73,6 +73,8 @@ class ToolContext:
     is_tty: bool = False
     toolsets: frozenset[str] = field(default_factory=frozenset)
     dry_run: bool = False
+    #: The arguments are a model's (an MCP tool call), not a person's command: they may not widen a setting.
+    model_call: bool = False
     app_url: str = field(default_factory=_default_app_url)
     share_url_root: str = "https://usekeel.io/share"
 

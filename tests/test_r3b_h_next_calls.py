@@ -157,7 +157,10 @@ def _me(paper_used, paper_limit):
 @pytest.mark.parametrize(
     "used, said",
     [
-        (0, "the step after a tested result (1 of 1 paper slots free)"),
+        (
+            0,
+            "`keel_paper_deploy` starts it on paper now, resting on its source's backtest (1 of 1 paper slots free).",
+        ),
         (1, "No paper slot is free"),
     ],
 )
@@ -171,7 +174,7 @@ def test_a_fork_names_the_backtest_of_the_copy_whatever_the_paper_slots(used, sa
     with _toolsets.level1_context(ON):
         nxt, slots = fork_next_call(ToolContext(api_client=client), SID)
     assert nxt["tool"] == "keel_backtest_run" and nxt["args"] == {"strategy_id": SID}
-    assert said in nxt["reason"] and "has none of its own" in nxt["reason"]
+    assert said in nxt["reason"]
     assert slots == {
         "unit": "paper_strategies_max",
         "used": used,

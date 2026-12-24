@@ -24,8 +24,9 @@ from keel.tools.outcomes._base import ToolContext
 
 
 @pytest.fixture(autouse=True)
-def _no_open_sign_in():
-    """Each test starts with no sign-in open in the background (Q-9818)."""
+def _no_open_sign_in(monkeypatch):
+    """Each test starts with no sign-in open in the background (Q-9818), on a machine with a browser."""
+    monkeypatch.setattr("keel.browser_login.browser_can_open", lambda: True)
     _auth_login_mod._OPEN = None
     yield
     _auth_login_mod._OPEN = None

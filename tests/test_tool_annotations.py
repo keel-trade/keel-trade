@@ -519,7 +519,7 @@ EXPECTED_BEHAVIOUR_HINTS: dict[str, tuple[bool, bool, str]] = {
     "keel_auth_logout": (
         True,
         False,
-        "clearing an already-cleared session is a no-op; local token store only",
+        "clearing an already-cleared session is a no-op; ends the caller's own login through the Keel API",
     ),
     "keel_backtest_compare": (True, False, "read; reads the Keel API"),
     "keel_backtest_positions": (True, False, "read; reads the Keel API"),

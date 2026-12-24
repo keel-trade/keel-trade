@@ -173,8 +173,8 @@ def create_server() -> FastMCP:
 
     # ── Widget cards (spec 06 R2) ───────────────────────────────────
     # One bundle, four cards (backtest / strategy glass-box / live /
-    # deploy-preflight), registered as `ui://keel/cards/*` resources in
-    # both MCP Apps and ChatGPT Apps SDK dialects. Gated by the same
+    # deploy-preflight), registered as `ui://keel/cards/*` resources, one
+    # page per card for every host (Q-11239). Gated by the same
     # profile/toolset machinery as the owning tools — the preflight
     # card exists only where keel_live_deploy does (never listed).
     from keel.widgets import register_card_resources

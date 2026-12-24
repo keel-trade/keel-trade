@@ -87,7 +87,7 @@ def test_rank_and_top_order_and_cut_the_rows_and_say_so():
     assert "1 of 3 coins, lowest value first" in out["summary"]
 
 
-def test_the_offered_history_is_its_dry_run_and_the_history_offers_the_component():
+def test_the_latest_values_offer_the_history_and_the_history_offers_the_component():
     out, _ = call({"slug": "rsi", "universe": "BTC,ETH", "params": {"period": 21}}, LATEST)
     offered = out["next_call"]
     assert offered["tool"] == NAME and offered["args"] == {
@@ -95,7 +95,6 @@ def test_the_offered_history_is_its_dry_run_and_the_history_offers_the_component
         "universe": "ETH",
         "timeframe": "1h",
         "mode": "history",
-        "dry_run": True,
         "params": {"period": 21},
     }
     index = ["2026-12-22T18:00:00Z", "2026-12-22T19:00:00Z"]
@@ -176,6 +175,31 @@ def test_the_services_fix_is_the_next_step():
     with pytest.raises(KeelError) as err:
         call({"slug": "rsi", "universe": "BTC", "params": {"period": 1}}, refused)
     assert err.value.suggestion == "Use period=14 (default) or any integer 2..1000."
+
+
+def test_a_setting_out_of_its_range_names_the_call_that_works():
+    """agentic-finance F10 (one refused call in every rig pass, no next call). Seed: ``err.next_call = call`` removed
+    reds the first two."""
+
+    def refused_with(params, param="period", code="arg_out_of_range"):
+        refused = UsageError("out of range", error_code=code)
+        refused.detail = {"code": code, "fix": "use another", "param": param}
+        args = {"slug": "rsi", "universe": "BTC", "params": params}
+        with level1_context(ON), pytest.raises(KeelError) as err:
+            OUTCOMES[NAME].handler(args, ToolContext(api_client=Client(refused)))
+        with level1_context(ON):
+            return err.value.to_envelope().get("next_call")
+
+    low = refused_with({"period": 1})
+    assert (low["tool"], low["args"]) == (
+        NAME,
+        {"slug": "rsi", "universe": "BTC", "params": {"period": 2}},
+    )
+    assert refused_with({"period": 5000})["args"]["params"] == {"period": 1000}
+    # Controls: a value this release's range allows, a setting it does not know, and another refusal guess nothing.
+    assert refused_with({"period": 50}) is None
+    assert refused_with({"period": 1}, param="length") is None
+    assert refused_with({"period": 1}, code="invalid_arg") is None
 
 
 def test_a_price_level_indicator_says_its_order_is_not_a_comparison():
@@ -278,7 +302,7 @@ def test_a_listed_host_never_publishes_funding_and_refuses_it(listed):
         refused = json.loads(run(slug="rsi", universe="BTC", funding="x402"))
         assert "unexpected argument(s) funding" in json.dumps(refused)
         with pytest.raises(UsageError):
-            _orders.funding_given(NAME, {"funding": "plan"})
+            _orders.funding_given(NAME, {"funding": "plan"}, ToolContext())
 
 
 def test_a_hosted_answer_names_no_price_or_payment(listed):

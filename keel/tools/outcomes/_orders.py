@@ -91,17 +91,30 @@ def asked_dry_run(
     return asked
 
 
-def funding_given(tool_name: str, args: dict) -> dict[str, str]:
+def funding_given(tool_name: str, args: dict, ctx: ToolContext) -> dict[str, str]:
     """``{"funding": …}`` for the client call when the caller named one, else ``{}``. Refused on a listed surface:
-    dropping it would run the call on a source the caller did not choose."""
+    dropping it would run the call on a source the caller did not choose.
+
+    ``KEEL_FUNDING=plan`` is a limit for a model: its argument may choose the plan over a payment, never a payment
+    over the plan (Q-11283). A person's ``--funding`` still wins over their own setting."""
     value = args.get("funding")
     if value is None:
         return {}
     if not off_listed():
         raise level1_input_refusal(tool_name, ["funding"], {"funding": ORDERS_CAPABILITY})
-    from keel.config import funding_choice
+    from keel.config import FUNDING_ENV, FUNDING_PLAN, FUNDING_X402, funding_choice
 
     chosen = funding_choice(value)
+    if (
+        chosen == FUNDING_X402
+        and ctx.model_call
+        and ctx.get_client().configured_funding == FUNDING_PLAN
+    ):
+        raise KeelError(
+            "This Keel server is set to run on the plan only, so it did not pay for this run.",
+            error_code="funding_not_allowed",
+            suggestion=f"Leave funding out to use the plan. To allow payments, its owner removes {FUNDING_ENV}=plan.",
+        )
     return {"funding": chosen} if chosen else {}
 
 
@@ -184,12 +197,10 @@ def dry_run_answer(
     *,
     unit: str,
     notes: str | None = None,
-    first: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The envelope fields of a dry run: what would run, what it would use, and the call that runs it.
 
-    ``notes`` are sentences said after what it would use. ``first`` is a ``next_call`` that belongs before the run
-    (the Check of an unchecked version), served in place of the same call without ``dry_run``."""
+    ``notes`` are sentences said after what it would use."""
     if not isinstance(answer, dict) or answer.get("dry_run") is not True:
         err = KeelError(
             f"Keel did not confirm this {tool_name} call was a dry run, so it may have run.",
@@ -214,7 +225,7 @@ def dry_run_answer(
         out["reused"] = answer["reused"]
     from ._handoff import answer_next_call
 
-    call = first or answer_next_call(
+    call = answer_next_call(
         tool_name,
         {k: v for k, v in args.items() if k != "dry_run" and v is not None},
         "The same call without `dry_run` runs it.",

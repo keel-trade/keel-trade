@@ -68,7 +68,7 @@ def test_a_run_that_meets_the_marker_offers_the_paper_start_of_its_own_version()
     line = steps.bar_met_paper_line(GOOD, STRATEGY, commit_id=COMMIT)
     assert line == (
         f"This run meets the thresholds in `good_result`. {PAPER_CALL} starts a paper run of that version at live "
-        f"prices, with simulated fills. {steps.PRICE_FIRST_WORDS}"
+        f"prices, with simulated fills."
     )
     assert _call_args(line) == {"strategy_id": STRATEGY, "commit_id": COMMIT}
     assert "newest" not in line and "Keel's bar" not in line
@@ -108,14 +108,13 @@ def test_a_summary_and_a_first_backtest_name_the_runs_version_too() -> None:
         tried=None,
         strategy_id=STRATEGY,
         sequence=2,
-        window=None,
         total_return=12.0,
         commit_id=older,
     )
     assert first is not None and _call_args(first) == {"strategy_id": STRATEGY, "commit_id": older}
     assert "starts a paper run of that version at live prices" in first
     without = steps.first_backtest_line(
-        recent, tried=None, strategy_id=STRATEGY, sequence=2, window=None, total_return=12.0
+        recent, tried=None, strategy_id=STRATEGY, sequence=2, total_return=12.0
     )
     assert without is None or "keel_paper_deploy" not in without
 

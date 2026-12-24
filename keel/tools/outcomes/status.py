@@ -411,7 +411,7 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
     # paths return the truth.
     from . import all_tools
     from ._mcp_adapter import loaded_tool_names
-    from ._status_view import capabilities_for
+    from ._status_view import WALLET_PLAN, capabilities_for
     from ._toolsets import load_toolsets, server_profile
 
     profile = server_profile()
@@ -615,12 +615,15 @@ def _handler(args: dict, ctx: ToolContext) -> OutcomeResult:
                     "billed by that host's LLM provider, NOT by Keel."
                 ),
             }
+            pays_per_run = (body.get("identity") or {}).get("plan") == WALLET_PLAN
             summary: list[dict] = []
             for b in balances:
                 unit = b.get("unit")
                 if unit not in CONSUMED_BY:
                     continue
                 granted = b.get("granted")
+                if pays_per_run and not granted:
+                    continue  # nothing is granted to a wallet: "0 of 0 left" would read as used up
                 entry: dict = {
                     "unit": unit,
                     "granted": granted,

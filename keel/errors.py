@@ -23,6 +23,10 @@ from dataclasses import dataclass
 from keel import limit_copy as _lc
 
 
+#: ``what_was_expected`` when an error says nothing more: no reader is told to act on it.
+NOTHING_SAID = "Valid input matching the tool's schema."
+
+
 class KeelError(Exception):
     """Base error with structured fields for agent consumption."""
 
@@ -132,7 +136,7 @@ class KeelError(Exception):
         envelope = {
             "code": self.error_code,
             "message": str(self),
-            "what_was_expected": self.suggestion or "Valid input matching the tool's schema.",
+            "what_was_expected": self.suggestion or NOTHING_SAID,
             "example": self.input or {},
             "suggested_next_action": next_action,
             **({"detail": dict(self.detail)} if self.detail else {}),

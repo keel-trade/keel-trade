@@ -894,7 +894,7 @@
   },
   "content": [
     {
-      "text": "Compare · Signals, side by side · version 1 · Done · Oct 29\nEffective number of different results: 1.77\nDays May 4, 2026 to Oct 29, 2026; the end, Oct 30, 2026, is not included · 60 coins: top 60 by 30-day volume, picked Oct 31, kept fixed · no costs · data as of Oct 29, 2026\nIn short:\n- Effective number of different results: 1.77, no interval; May 4 to Oct 29, 2026\n- How well it ranks, next day, 7-day momentum: −0.018, −0.039 to 0.002; 157 days · 157 effective days · 60 coins\n- How well it ranks, next day, Skill-weighted mix of Size, by 30-day dollar volume, 28-day momentum, 7-day funding carry: 0.014, −0.005 to 0.032; 173 days · 173 effective days · 60 coins\n- How well it ranks, next day, Size, by 30-day dollar volume: −0.015, −0.036 to 0.006; 150 days · 150 effective days · 60 coins\nRuns: 0 runs, 0 reused, none failed\nTried: Across your account: 0 versions tried.\nHow alike they are (rank correlation), by Compared with down and Result across 28-day momentum, 7-day funding carry, 7-day momentum, Size, by 30-day dollar volume: 1-day reversal: −0.579 −0.504 −0.447 −0.380; 28-day momentum: not measured not measured 0.751 not measured; 7-day funding carry: 0.844 not measured 0.870 not measured; Size, by 30-day dollar volume: 0.632 0.732 0.827 not measured.\nCharts (7); keel_research_get(study_id=\"stu_000003\", view=0) reads the numbers behind one (its index as view):\n- 0 How alike they are\n- 1 Ranking skill, 1 to 14 days ahead\n- 2 Which led, and when\n- 3 Side by side\n- 4 What each adds beyond the others\n- 5 How they move together over time\n- 6 Your mix against its parts\nMeasured with how alike they are and how well it ranks, by days ahead. Returns include funding.\nView in Keel: https://app.usekeel.io/research/stu_000003",
+      "text": "card: where the host draws Keel cards, the person already sees this result as a card with its name, ids and links; the ids and links in this text are for tool calls and for hosts without cards.\n\nCompare · Signals, side by side · version 1 · Done · Oct 29\nEffective number of different results: 1.77\nDays May 4, 2026 to Oct 29, 2026; the end, Oct 30, 2026, is not included · 60 coins: top 60 by 30-day volume, picked Oct 31, kept fixed · no costs · data as of Oct 29, 2026\nWhat this study showed is kept in Keel as a record: keel_record(kind=\"finding\", about=\"stu_000003\", fact=<what it showed, one sentence>). `keel_find` returns it in a later session.\nIn short:\n- Effective number of different results: 1.77, no interval; May 4 to Oct 29, 2026\n- How well it ranks, next day, 7-day momentum: −0.018, −0.039 to 0.002; 157 days · 157 effective days · 60 coins\n- How well it ranks, next day, Skill-weighted mix of Size, by 30-day dollar volume, 28-day momentum, 7-day funding carry: 0.014, −0.005 to 0.032; 173 days · 173 effective days · 60 coins\n- How well it ranks, next day, Size, by 30-day dollar volume: −0.015, −0.036 to 0.006; 150 days · 150 effective days · 60 coins\nRuns: 0 runs, 0 reused, none failed\nTried: Across your account: 0 versions tried.\nHow alike they are (rank correlation), by Compared with down and Result across 28-day momentum, 7-day funding carry, 7-day momentum, Size, by 30-day dollar volume: 1-day reversal: −0.579 −0.504 −0.447 −0.380; 28-day momentum: not measured not measured 0.751 not measured; 7-day funding carry: 0.844 not measured 0.870 not measured; Size, by 30-day dollar volume: 0.632 0.732 0.827 not measured.\nCharts (7); keel_research_get(study_id=\"stu_000003\", view=0) reads the numbers behind one (its index as view):\n- 0 How alike they are\n- 1 Ranking skill, 1 to 14 days ahead\n- 2 Which led, and when\n- 3 Side by side\n- 4 What each adds beyond the others\n- 5 How they move together over time\n- 6 Your mix against its parts\nMeasured with how alike they are and how well it ranks, by days ahead. Returns include funding.\nView in Keel: https://app.usekeel.io/research/stu_000003",
       "type": "text"
     }
   ],
@@ -1066,7 +1066,7 @@
         "units": [
           {
             "limit": 400,
-            "resets_at": "2027-01-16",
+            "resets_at": "2027-01-22",
             "unit": "research_studies",
             "used": 0
           }
@@ -1111,6 +1111,7 @@
       "app": "https://app.usekeel.io/research/stu_000003"
     },
     "locked": [],
+    "next": "What this study showed is kept in Keel as a record: keel_record(kind=\"finding\", about=\"stu_000003\", fact=<what it showed, one sentence>). `keel_find` returns it in a later session.",
     "next_call": {
       "args": {
         "study_id": "stu_000003",

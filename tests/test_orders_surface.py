@@ -14,7 +14,7 @@ import json
 
 import pytest
 from keel.errors import KeelError, UsageError
-from keel.tools.outcomes import OUTCOMES, _backtest_steps, _bootstrap, _task_status, _work
+from keel.tools.outcomes import OUTCOMES, _bootstrap, _task_status, _work
 from keel.tools.outcomes._base import ToolContext
 from keel.tools.outcomes._toolsets import (
     LEVEL1_CAPABILITIES,
@@ -117,53 +117,56 @@ def _paper_dry_run(evidence, *, research=True):
         return run(PAPER[0], args, Client({("post", PAPER[1]): body}))
 
 
-def test_a_paper_dry_run_says_the_result_after_its_fee_and_that_nothing_checked_it():
-    """F7 (rig J02 Opus: +115.9% was +91.0% at the fee paper charges, and the dry run said neither that nor that no
-    Check had run). The Check's plan is the next call; the start is named as the same call."""
+def _start_and_more(out):
+    """The dry run's next call is the start, whatever the evidence: no call stands before it."""
+    call = out["next_call"]
+    assert (call["tool"], call["args"]) == ("keel_paper_deploy", {"strategy_id": STRATEGY}), call
+    assert call["reason"] == "The same call without `dry_run` runs it."
+    return out.get("more")
+
+
+def test_a_paper_dry_run_says_the_result_after_its_fee_and_offers_the_check_beside_the_start():
+    """F7 (rig J02 Opus: +115.9% was +91.0% at the fee paper charges, and the dry run did not say it). F10: the start
+    is the next call and the Check one optional entry. Seed: the Check served as ``next_call`` reds every arm."""
     out = _paper_dry_run(UNCHECKED)
     for said in (
         "Nothing ran",
         "1 paper strategy slot ",
         "Its backtest btr_1 returned +115.9% at 4.5 bp a fill. This run pays 9.5 bp a fill, 5 of it Keel's fee: at "
         "that fee the same trades return about +91.2%.",
-        "No Check has tested this version.",
     ):
         assert said in out["summary"], (said, out["summary"])
-    call = out["next_call"]
-    assert call["tool"] == "keel_research_plan"
-    assert call["args"] == {"template": "check", "subjects": [f'Strategy("{STRATEGY}@3")']}
-    assert "without `dry_run`" in call["reason"]
+    assert "Check" not in out["summary"]  # a fact of `evidence`, not a caution before a start
+    (offer,) = _start_and_more(out)
+    assert offer["tool"] == "keel_research_plan"
+    assert offer["args"] == {"template": "check", "subjects": [f'Strategy("{STRATEGY}@3")']}
     assert out["evidence"]["fee_bps"] == {"this_run": 9.5, "its_backtest": 4.5}
-    assert "builder" not in str(out)
+    assert out["evidence"]["check"] is None and "builder" not in str(out)
 
 
-def test_a_paper_dry_run_of_a_checked_version_offers_the_start():
+def test_a_paper_dry_run_of_a_checked_version_offers_the_start_alone():
     check = {"study_id": "stu_1", "version": 3, "of_this_version": True}
     out = _paper_dry_run({**UNCHECKED, "check": check})
     assert "A Check has tested this version (stu_1)." in out["summary"]
-    assert out["next_call"]["tool"] == "keel_paper_deploy"
+    assert _start_and_more(out) is None
     # A Check of an earlier version is not this version's.
     out = _paper_dry_run({**UNCHECKED, "check": {**check, "version": 1, "of_this_version": False}})
-    assert "No Check has tested this version (stu_1 tested version 1)." in out["summary"]
-    assert out["next_call"]["tool"] == "keel_research_plan"
+    assert "Check" not in out["summary"] and len(_start_and_more(out)) == 1
 
 
 def test_a_paper_dry_run_says_what_it_could_not_read_and_what_is_missing():
     untested = {**FEES, "test": None, "test_bps": None}
     out = _paper_dry_run({**UNCHECKED, "test": None, "fees": untested})
     assert "No finished backtest of this version was found" in out["summary"]
-    call = out["next_call"]
-    assert (call["tool"], call["args"]["version"]) == ("keel_backtest_run", 3)
+    _start_and_more(out)
     out = _paper_dry_run({**UNCHECKED, "test": {**TESTED, "return_at_paper_fee_pct": None}})
     assert "could not be worked out" in out["summary"] and "91.2" not in out["summary"]
     assert "could not be read just now" in _paper_dry_run(None)["summary"]
-    # Research not served: the missing Check is still said; the call is the start.
-    out = _paper_dry_run(UNCHECKED, research=False)
-    assert "No Check has tested" in out["summary"]
-    assert out["next_call"]["tool"] == "keel_paper_deploy"
+    # Research not served: nothing is offered beside the start.
+    assert _start_and_more(_paper_dry_run(UNCHECKED, research=False)) is None
     # Control: a service that sends no evidence is answered as before.
     out = _paper_dry_run(...)
-    assert "evidence" not in out and "Check" not in out["summary"]
+    assert "evidence" not in out and "Check" not in out["summary"] and _start_and_more(out) is None
 
 
 @pytest.mark.parametrize("name,path", [BACKTEST[:2], PAPER[:2]], ids=["backtest", "paper"])
@@ -204,13 +207,22 @@ def test_the_cli_dry_run_is_refused_when_the_service_has_none(name):
     assert client.calls == []
 
 
-def test_a_dry_run_of_a_variation_is_refused_before_a_request():
-    """The variation route has no dry run, so sending one there would run it."""
-    client = Client({})
-    args = {"strategy_id": "str_1", "commit_id": "cmt_1", "set": {"a.b": 2}, "dry_run": True}
-    with pytest.raises(KeelError) as e:
-        run("keel_backtest_run", args, client)
-    assert "dry run cannot include `set`" in str(e.value) and client.calls == []
+def test_a_dry_run_of_a_variation_is_asked_of_the_route_that_would_run_it():
+    """F10 (staging re-walk): ``set`` was refused beside ``dry_run`` though the tool describes both. Seeds: the plain
+    path kept for a dry run, or ``dry_run`` dropped from the body, reds this; an older keel-api refuses the key it
+    does not know, so the call never runs."""
+    route = "/v1/backtests/variations"
+    body = {**DRY, "cost": {"funding": "plan", "units": {"backtest_runs": 1}}}
+    client = Client({("post", route): body})
+    args = {"strategy_id": STRATEGY, "version": 2, "set": {"step[2].period": 14}, "dry_run": True}
+    out = run("keel_backtest_run", args, client)
+    ((_, path, sent),) = [c for c in client.calls if c[0] == "post"]
+    assert path == route and sent["json"]["dry_run"] is True
+    assert sent["json"]["set"] == {"step[2].period": 14}
+    assert out["summary"].startswith("Nothing ran") and "1 backtest " in out["summary"]
+    assert "backtest_id" not in out
+    kept = {k: v for k, v in args.items() if k != "dry_run"}
+    assert (out["next_call"]["tool"], out["next_call"]["args"]) == ("keel_backtest_run", kept)
 
 
 @pytest.mark.parametrize("name,path,unit", [BACKTEST[:3], PAPER[:3]], ids=["backtest", "paper"])
@@ -223,6 +235,36 @@ def test_funding_reaches_the_client_and_never_the_body(name, path, unit):
     assert sent["funding"] == "x402" and "funding" not in sent["json"]
     assert "It would cost $0.12 in USDC" in out["summary"]
     assert out["next_call"]["args"]["funding"] == "x402"
+
+
+PLANNED = {**DRY, "cost": {"funding": "plan", "units": {"backtest_runs": 1}}}
+
+
+@pytest.mark.parametrize(
+    "setting,by_model,asked,allowed",
+    [
+        ("plan", True, "x402", False),
+        ("plan", True, "plan", True),
+        (None, True, "x402", True),
+        ("x402", True, "plan", True),
+        ("plan", False, "x402", True),  # a person's own --funding
+    ],
+)
+@pytest.mark.parametrize("name,path,unit", [BACKTEST[:3], PAPER[:3]], ids=["backtest", "paper"])
+def test_a_model_cannot_pay_where_the_operator_chose_the_plan(
+    name, path, unit, setting, by_model, asked, allowed
+):
+    client = Client({("post", path): PLANNED})
+    client.configured_funding = setting
+    args = {"strategy_id": "str_1", "commit_id": "cmt_1", "funding": asked, "dry_run": True}
+    if allowed:
+        run(name, args, client, model_call=by_model)
+        assert next(c for c in client.calls if c[0] == "post")[2]["funding"] == asked
+        return
+    with pytest.raises(KeelError, match="on the plan only") as refused:
+        run(name, args, client, model_call=by_model)
+    assert refused.value.error_code == "funding_not_allowed"
+    assert not [c for c in client.calls if c[0] == "post"]
 
 
 @pytest.mark.parametrize("name", ["keel_backtest_run", "keel_paper_deploy", "keel_research_run"])
@@ -301,16 +343,29 @@ def test_a_listed_host_is_told_the_step_and_nothing_about_payment(listed):
 def test_a_signed_out_job_check_names_the_shortest_sign_in(home, monkeypatch):
     from keel.config import load_config
 
-    monkeypatch.setattr("keel.browser_login.browser_can_open", lambda: False)
-    facts = _task_status.signed_out_task(load_config(), "backtest.run")
-    assert facts["readiness"] == "needs_authority" and "keel auth login --pair" in facts["next"]
-    monkeypatch.setattr("keel.browser_login.browser_can_open", lambda: True)
-    assert (
-        _task_status.signed_out_task(load_config(), "backtest.run")["next"]
-        == "Sign in with `keel auth login`."
-    )
+    def step(surface: str, *, browser: bool) -> str:
+        monkeypatch.setattr("keel.surface._SURFACE", surface)
+        monkeypatch.setattr("keel.browser_login.browser_can_open", lambda: browser)
+        facts = _task_status.signed_out_task(load_config(), "backtest.run")
+        assert facts["readiness"] == "needs_authority"
+        return facts["next"]
+
+    # A terminal is told the command, an agent the tool it can call.
+    assert step("cli", browser=True) == "Sign in with `keel auth login`."
+    assert step("cli", browser=False) == "Sign in with `keel auth login --pair`."
+    assert step("local-mcp", browser=True).startswith("Sign in with keel_auth_login (")
+    without = step("local-mcp", browser=False)
+    assert without.startswith("Sign in with keel_auth_login ")
+    assert "`keel auth login --pair` from a terminal" in without
     with pytest.raises(KeelError, match="no task by that name"):
         _task_status.signed_out_task(load_config(), "backtest.fly")
+
+
+def test_a_connector_is_never_told_to_run_a_command_or_a_tool_it_lacks(home, listed):
+    from keel.config import KeelConfig
+
+    said = _task_status.signed_out_task(KeelConfig(), "backtest.run")["next"]
+    assert said == "Sign in with the connector's own sign-in (reconnect it in the client)."
 
 
 def test_a_status_never_signs_with_the_wallet(home, monkeypatch):
@@ -358,7 +413,8 @@ def test_an_account_and_a_wallet_with_no_choice_made_are_asked_to_choose(home, m
         run("keel_connection_check", {}, None)
     auth = next(c for c in e.value.input["checks"] if c["name"] == "auth")
     for said in (task["next"], auth["suggestion"]):
-        assert "KEEL_OWNER=account or KEEL_OWNER=wallet" in said and "`keel auth use`" in said
+        assert "KEEL_OWNER=account or KEEL_OWNER=wallet" in said
+        assert "`keel auth use account`" in said and "`keel auth use wallet`" in said
     assert e.value.input["environment"]["sign_in_with"] is None
 
 
@@ -499,37 +555,6 @@ def test_keel_work_reads_the_work_route_and_prints_the_commands(monkeypatch):
     assert client.calls == [("get", "/v1/work", {"state": "open", "limit": 5})]
     assert "btr_1" in text and "keel backtest watch btr_1" in text and "API key ci ends" in text
     assert OUTCOMES["keel_work_list"].cli_only and not OUTCOMES["keel_work_list"].hostable
-
-
-# ── next steps that spend point at their own dry run ─────────────────────────────────────────────────────────────────
-
-
-def test_a_suggested_call_that_spends_names_its_dry_run_and_the_check_comes_first(monkeypatch):
-    monkeypatch.setattr(
-        _backtest_steps, "is_first_backtest", lambda *a: "First backtest of this strategy."
-    )
-    given = {
-        "tried": None,
-        "strategy_id": "str_1",
-        "sequence": 1,
-        "window": {"start": "2026-01-01", "end": "2026-12-01"},
-        "total_return": 0.2,
-        "commit_id": "cmt_1",
-    }
-    with level1_context(ON):
-        line = _backtest_steps.first_backtest_line(None, **given)
-        bar = _backtest_steps.bar_met_paper_line({"met": True}, "str_1", commit_id="cmt_1")
-        with research_served_context(False):
-            unchecked = _backtest_steps.first_backtest_line(None, **given)
-    assert bar.endswith(_backtest_steps.PRICE_FIRST_WORDS)
-    assert line.index("keel_research_plan") < line.index("keel_paper_deploy")
-    # F7: after the paper start, the pricing sentence drew the reader to a paper dry run in place of the Check. It is
-    # said only where there is no Check to plan.
-    assert _backtest_steps.PRICE_FIRST_WORDS not in line
-    assert unchecked.endswith(_backtest_steps.PRICE_FIRST_WORDS)
-    with level1_context(WITHOUT_ORDERS):
-        line = _backtest_steps.first_backtest_line(None, **given)
-    assert "dry_run" not in line and "keel_paper_deploy" in line
 
 
 def test_keel_login_is_keel_auth_login():

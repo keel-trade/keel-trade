@@ -9,10 +9,12 @@ One widget codebase, two host dialects:
   Cursor, VS Code) render it in a sandboxed iframe.
 * **ChatGPT** — ChatGPT converged on the MCP Apps standard (2026-02):
   the SAME ``ui://keel/cards/{kind}.html`` resource + ``_meta.ui.resourceUri``
-  is its primary path too. A byte-identical twin is still registered at
-  ``ui://keel/cards/{kind}.openai.html`` (mime ``text/html+skybridge``)
-  and advertised via ``_meta["openai/outputTemplate"]`` — the legacy
-  Apps SDK aliases, kept because no sunset is published. The bundled
+  is its primary path too, so every tool names ONE page per card for every
+  host (``_meta["openai/outputTemplate"]``, OpenAI's alias, holds the same
+  URI; Q-11239). The older address ``ui://keel/cards/{kind}.openai.html``
+  (mime ``text/html+skybridge``) is registered but no tool names it: a
+  ChatGPT connection keeps the tool list it was made with, and those lists
+  hold it. Remove it once they have moved. The bundled
   ``host-adapter.js`` serves both bridges from one HTML: it detects the
   ``window.openai`` globals (``toolOutput`` / ``theme`` / ``displayMode``
   / ``maxHeight`` / ``notifyIntrinsicHeight``) and maps ``callTool`` ↔
@@ -114,6 +116,7 @@ enhancement.
 from __future__ import annotations
 
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -358,7 +361,8 @@ def card_resource_uri(kind: str) -> str:
 
 
 def openai_card_resource_uri(kind: str) -> str:
-    """Apps SDK (ChatGPT) resource URI for the same card."""
+    """The same card's older ChatGPT address, kept for connections that
+    already hold it; no tool names it."""
     return f"ui://keel/cards/{kind}.openai.html"
 
 
@@ -395,6 +399,30 @@ def _asset(name: str) -> str:
     return (_ASSETS / name).read_text(encoding="utf-8")
 
 
+#: A comment that has its line(s) to itself, per asset kind. Whole lines only,
+#: so no line that holds code is ever edited and no string is ever parsed.
+_BLOCK_COMMENT = re.compile(r"^[ \t]*/\*(?:(?!\*/).)*\*/[ \t]*\n", re.M | re.S)
+_LINE_COMMENT = re.compile(r"^[ \t]*//.*\n", re.M)
+_HTML_COMMENT = re.compile(r"^[ \t]*<!--(?:(?!-->).)*-->[ \t]*\n", re.M | re.S)
+
+
+@lru_cache(maxsize=None)
+def _served_asset(name: str) -> str:
+    """An asset as a card serves it: its source without the comments.
+
+    The comments are notes for us, were about a third of every page, and a
+    directory's scan reads them as page code (Q-11239: Claude's directory
+    refuses pages over 2 MB together, or with payment code in them, and one
+    comment named a payment provider). Names and layout stay, because the
+    same scan refuses code it cannot read: never minify here.
+    """
+    text = _asset(name)
+    if name.endswith(".tmpl"):
+        return _HTML_COMMENT.sub("", text)
+    text = _BLOCK_COMMENT.sub("", text)
+    return _LINE_COMMENT.sub("", text) if name.endswith(".js") else text
+
+
 #: Where the live card's PAPER stamp fragment is served ahead of the card's
 #: own script (paper-trading-v2 S06 §3.5.6).
 _PAPER_STAMP_SLOT = "<script>\n      {{CARD_JS}}"
@@ -423,7 +451,7 @@ def build_card_html(kind: str, *, paper_stamp: bool = False) -> str:
     """
     if kind not in CARD_KINDS:
         raise ValueError(f"Unknown card kind {kind!r}. Valid: {', '.join(CARD_KINDS)}")
-    template = _asset("card.html.tmpl")
+    template = _served_asset("card.html.tmpl")
     if paper_stamp:
         if kind != "live":
             raise ValueError("the PAPER stamp is the live card's only")
@@ -432,7 +460,7 @@ def build_card_html(kind: str, *, paper_stamp: bool = False) -> str:
         template = template.replace(
             _PAPER_STAMP_SLOT,
             "<script>\n      {{PAPER_JS}}\n    </script>\n    " + _PAPER_STAMP_SLOT,
-        ).replace("{{PAPER_JS}}", _asset("card-live-paper.js"))
+        ).replace("{{PAPER_JS}}", _served_asset("card-live-paper.js"))
     # R-031: listing is a later release. Existing listed resources retain
     # their pre-Screeners bytes, including the comparison's local renderer.
     # Full profile shares drawMulti; the screener candidate needs that path.
@@ -446,24 +474,24 @@ def build_card_html(kind: str, *, paper_stamp: bool = False) -> str:
     # The screener's own styles (S1 palette, field, end labels) live apart from
     # the shared card.css, so every other card, the listed connector's
     # included, keeps its base-commit bytes.
-    css = _asset("card.css")
+    css = _served_asset("card.css")
     if kind == "screener":
-        css = css + "\n" + _asset("card-screener.css")
+        css = css + "\n" + _served_asset("card-screener.css")
     if kind == "study":
-        css = css + "\n" + _asset("card-study.css")
+        css = css + "\n" + _served_asset("card-study.css")
     return (
         template.replace("{{KIND}}", kind)
         .replace("{{TITLE}}", _CARD_TITLES[kind])
         .replace("{{CSS}}", css)
-        .replace("{{ADAPTER_JS}}", _asset(adapter))
-        .replace("{{CARD_JS}}", _asset(renderer))
+        .replace("{{ADAPTER_JS}}", _served_asset(adapter))
+        .replace("{{CARD_JS}}", _served_asset(renderer))
     )
 
 
 #: The one origin a card loads a resource from ON CLAUDE: Claude serves
 #: the host font (Anthropic Sans) from here, and the host injects its own
-#: ``@font-face`` block into every card. Declared on the MCP Apps
-#: resource only — the ChatGPT twin loads nothing remote (system fonts). With an empty allow-list the
+#: ``@font-face`` block into every card. ChatGPT injects no font, so the
+#: card loads nothing from it there. With an empty allow-list the
 #: font file request is blocked by the iframe CSP and the card silently
 #: paints in a fallback face while the conversation around it does not
 #: (Q-1631 — invisible locally, since a local harness has no host).
@@ -484,15 +512,37 @@ def _csp_meta() -> dict:
     }
 
 
+def _redirect_domains() -> list[str]:
+    """Where a card's links go, for ``_meta["openai/widgetCSP"].redirect_domains``.
+
+    The one field the standard ``_meta.ui.csp`` cannot express: openExternal
+    destinations that skip ChatGPT's safe-link modal (research/05 §4
+    implication #5) — the app and the share origin, i.e. where the link row
+    points.
+    """
+    return sorted({_app_origin(), _share_origin()})
+
+
+def _card_page_meta(description: str) -> dict:
+    """``_meta`` of the one page every host draws (Q-11239).
+
+    The standard ``ui`` keys, then the three facts only ChatGPT reads and
+    only under its own keys (OpenAI's component resource reference). Never
+    ``ui.domain``: Claude refuses to draw a page whose value is not its own
+    format (:func:`_openai_widget_domain`).
+    """
+    return {
+        "ui": {"csp": _csp_meta(), "prefersBorder": False},
+        "openai/widgetCSP": {"redirect_domains": _redirect_domains()},
+        "openai/widgetDomain": _openai_widget_domain(),
+        "openai/widgetDescription": description,
+    }
+
+
 def _openai_widget_csp() -> dict:
-    """Apps SDK CSP twin (``_meta["openai/widgetCSP"]``).
+    """The older ChatGPT address's CSP (``_meta["openai/widgetCSP"]``).
 
-    ``redirect_domains`` is the one field the standard ``_meta.ui.csp``
-    cannot express: openExternal destinations that skip ChatGPT's
-    safe-link modal (research/05 §4 implication #5) — the app and the
-    share origin, i.e. where the link row points.
-
-    ``resource_domains`` is EMPTY, unlike the MCP Apps twin: the one
+    ``resource_domains`` is EMPTY, unlike the page every tool names: the one
     remote resource a card loads is Claude's host font, which only
     Claude's ``hostContext.styles.css.fonts`` ever injects. On ChatGPT
     the card paints in card.css's system stack — "Don't use custom
@@ -504,7 +554,7 @@ def _openai_widget_csp() -> dict:
     return {
         "connect_domains": [],
         "resource_domains": [],
-        "redirect_domains": sorted({_app_origin(), _share_origin()}),
+        "redirect_domains": _redirect_domains(),
     }
 
 
@@ -521,8 +571,8 @@ def _openai_widget_domain() -> str:
     Keel web app's origin, the same place the link row opens, and it
     follows ``KEEL_APP_URL`` per environment like every other link.
 
-    Set on the ChatGPT twin ONLY, and never as ``ui.domain`` on the MCP
-    Apps resource: ``ui.domain``'s format is host-dependent, and Claude
+    Always under the ``openai/`` key, never as ``ui.domain``:
+    ``ui.domain``'s format is host-dependent, and Claude
     requires exactly ``{sha256(connector URL)[:32]}.claudemcpcontent.com``
     — any other value shows "Invalid ui.domain format" / "ui.domain
     mismatch" INSTEAD of rendering the card (claude.com/docs/connectors/
@@ -550,8 +600,8 @@ def tool_ui_meta(tool_name: str) -> dict | None:
     meta: dict = {
         # MCP Apps wire key (research/05 §1: `_meta.ui.csp` shorthand).
         "ui": {"resourceUri": card_resource_uri(kind)},
-        # ChatGPT Apps SDK twin.
-        "openai/outputTemplate": openai_card_resource_uri(kind),
+        # OpenAI's alias of the line above: the same page (Q-11239).
+        "openai/outputTemplate": card_resource_uri(kind),
     }
     invocation = TOOL_INVOCATION_STRINGS.get(tool_name)
     if invocation is not None:
@@ -599,9 +649,10 @@ def active_card_kinds() -> list[str]:
 def register_card_resources(mcp_server) -> list[str]:
     """Register the card UI resources on a FastMCP server.
 
-    Two registrations per active card (MCP Apps + Apps SDK twin), same
-    HTML text. Returns the registered URIs (used by tests and the
-    startup inventory log).
+    Two registrations per active card, same HTML text: the page every tool
+    names, and the older ChatGPT address that only connections made before
+    Q-11239 still ask for. Returns the registered URIs (used by tests and
+    the startup inventory log).
     """
     from fastmcp.resources import TextResource
 
@@ -620,7 +671,7 @@ def register_card_resources(mcp_server) -> list[str]:
                 mime_type=MCP_APPS_MIME,
                 # prefersBorder false: Claude web is borderless by default
                 # and the card is transparent; mobile hosts draw their own.
-                meta={"ui": {"csp": _csp_meta(), "prefersBorder": False}},
+                meta=_card_page_meta(described),
             )
         )
         registered.append(card_resource_uri(kind))
@@ -653,9 +704,8 @@ def resource_widget_description(kind: str) -> str:
     developers.openai.com/apps-sdk/reference), and since 2026-02-02 it "takes precedence over ``resource.description``"
     (Apps SDK changelog). Keel published it on the tool descriptor only, where the reference lists no such key, and
     each resource's description read "Keel Backtest card (MCP Apps widget).", which says nothing about what the card
-    shows. So the ChatGPT twin carries the key in its ``_meta`` (the ``resources/read`` contents item, beside the CSP
-    ChatGPT already honours) and both resources carry the sentence as their MCP ``description``, the standard field a
-    host reading the MCP Apps resource gets (ChatGPT's fallback). The MCP Apps resource's ``_meta`` stays free of
-    ChatGPT keys. Same sentences as the descriptor's: no new text, and the descriptor keeps its key.
+    shows. So both addresses of a card carry the key in their ``_meta`` (the ``resources/read`` contents item, beside the CSP
+    ChatGPT already honours) and the sentence as their MCP ``description``, the standard field (ChatGPT's fallback).
+    Same sentences as the descriptor's: no new text, and the descriptor keeps its key.
     """
     return WIDGET_DESCRIPTIONS.get(kind) or f"Keel {_CARD_TITLES[kind]} card."

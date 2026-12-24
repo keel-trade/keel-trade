@@ -499,7 +499,7 @@ def fork_next_call(
 
     Q-10684 (level 4 final build, L4-C1, C2, C4): the call was the paper start whenever a slot was free, and a copy
     has no backtest of its own ("No backtest yet"); with the trade-now paper default an agent that followed it put an
-    untested copy into its paper slot, trading at once. The paper start is the step after a tested result; when no
+    untested copy into its paper slot, trading at once. The reason names the paper start as open now (F10); when no
     slot is free the slots say so (J02 leg 3 started a run it already knew would be refused)."""
     from ._toolsets import level1_on
 
@@ -519,8 +519,8 @@ def fork_next_call(
             else ""
         )
         reason = (
-            "Runs a backtest of the copy, which has none of its own. A paper start trades at once, so it is the "
-            f"step after a tested result{free}."
+            "Runs a backtest of the copy. `keel_paper_deploy` starts it on paper now, resting on its source's backtest"
+            f"{free}."
         )
     call = answer_next_call("keel_backtest_run", {"strategy_id": strategy_id}, reason)
     return call, slots

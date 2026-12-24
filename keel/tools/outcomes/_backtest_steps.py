@@ -388,24 +388,6 @@ def check_call(strategy_id: Any, sequence: Any, *, varied: Any = False) -> str |
     return _call("keel_research_plan", {"template": "check", "subjects": [subject]})
 
 
-def later_half_call(strategy_id: Any, sequence: Any, window: Any) -> str | None:
-    """The run of the later half of this run's window, alone: the second window the ``overfit-check`` method and
-    the good-result marker's ``halves`` already name (``_backtest_view.halves_for``, a run of 60 days or more), on
-    the same version. One call, its dates the run's own window's; never a chain (spec 05 R-L4 kept the halves out of
-    the good-result line as a three-call chain; spec 01 §4 K asks for the second window as one ready call)."""
-    from ._backtest_view import halves_for
-
-    halves = halves_for(window)
-    if not halves or not isinstance(strategy_id, str) or not strategy_id:
-        return None
-    start, end = halves[1]
-    args: dict[str, Any] = {"strategy_id": strategy_id}
-    if isinstance(sequence, int) and not isinstance(sequence, bool) and sequence >= 1:
-        args["version"] = sequence
-    args.update({"start_date": start, "end_date": end})
-    return _call("keel_backtest_run", args)
-
-
 def paper_call(strategy_id: Any, commit_id: Any = None) -> str | None:
     """The paper start of the VERSION a result is about, or None.
 
@@ -423,19 +405,6 @@ def paper_call(strategy_id: Any, commit_id: Any = None) -> str | None:
     if not isinstance(commit_id, str) or not commit_id or not _toolsets.level1_on(BOOKS_CAPABILITY):
         return None
     return _call("keel_paper_deploy", {"strategy_id": strategy_id, "commit_id": commit_id})
-
-
-#: agentic-finance: a suggested call that uses an allowance can be priced first, by the same call.
-PRICE_FIRST_WORDS = "The same call with `dry_run` says what it would use."
-
-
-def _price_first(*calls: str | None) -> str:
-    """:data:`PRICE_FIRST_WORDS` after a line that suggests a call that uses an allowance, once the service lists
-    ``orders`` (``dry_run`` is refused before that); else nothing."""
-    from ._orders import ORDERS_CAPABILITY
-    from ._toolsets import level1_on
-
-    return f" {PRICE_FIRST_WORDS}" if any(calls) and level1_on(ORDERS_CAPABILITY) else ""
 
 
 PAPER_WORDS = "starts a paper run of that version at live prices, with simulated fills"
@@ -464,28 +433,27 @@ def first_backtest_line(
     tried: Any,
     strategy_id: Any,
     sequence: Any,
-    window: Any,
     total_return: Any = None,
     floor: Any = None,
     varied: Any = False,
     commit_id: Any = None,
 ) -> str | None:
-    """A strategy's first backtest names what tests it next, each a ready call (report I §2.2: 112 of 175 orgs stop
-    at one backtested strategy; the first recommendation named no tool): the Check, the later half of this window
-    alone, and the paper start. Each part only where it applies: the Check where Research is served, the half for a
-    run of 60 days or more, paper where the tool is listed, the run made money and the account's plan runs paper on
-    this strategy's clock (``floor``: the submit's ``serving_floor`` heads-up says it does not).
-
-    agentic-finance F7: with the Check offered, the line ends at its offers. The sentence that prices the spending
-    calls stood last, right after the paper start, and Opus dry-ran the paper start and ran no Check where it had
-    run two before (rig J02). Planning the Check spends nothing and says what it would use; without a Check
-    to offer, the sentence stays."""
+    """A strategy's first backtest names what can come next, each a ready call (report I §2.2: 112 of 175 orgs stop
+    at one backtested strategy; the first recommendation named no tool): the paper start first, then the Check as an
+    option beside it (founder, 2026-12-23: the plain path reaches paper without extra tests in the way). Each part
+    only where it applies: paper where the tool is listed, the run made money and the account's plan runs paper on
+    this strategy's clock (``floor``: the submit's ``serving_floor`` heads-up says it does not), the Check where
+    Research is served."""
     if varied:
         return None
     fact = is_first_backtest(recent, tried)
     if fact is None:
         return None
     offers = []
+    made = _num(total_return)
+    paper = paper_call(strategy_id, commit_id) if made and made > 0 and not floor else None
+    if paper:
+        offers.append(f"{paper} {PAPER_WORDS}")
     # The Check in the words its `more` entry always had (`_backtest_view.check_more`, L2-23 and R8W item 4: what it
     # adds, and what planning spends), so the step reads the same wherever an answer names it.
     from ._backtest_view import check_more
@@ -493,18 +461,9 @@ def first_backtest_line(
     check = check_more(strategy_id, sequence, tried=tried)
     if check:
         offers.append(f"{_call(check['tool'], check['args'])} adds {check['adds']}")
-    half = later_half_call(strategy_id, sequence, window)
-    if half:
-        offers.append(f"{half} runs the later half of this window alone")
-    made = _num(total_return)
-    paper = None
-    if made is not None and made > 0 and not floor:
-        paper = paper_call(strategy_id, commit_id)
-        if paper:
-            offers.append(f"{paper} {PAPER_WORDS}")
     if not offers:
         return None
-    return f"{fact} " + "; ".join(offers) + "." + ("" if check else _price_first(half, paper))
+    return f"{fact} " + "; ".join(offers) + "."
 
 
 #: Review C M4: the marker is a set of thresholds the ``good_result`` line states, said as that ("meets Keel's bar"
@@ -524,7 +483,7 @@ def bar_met_paper_line(
     paper = paper_call(strategy_id, commit_id)
     if paper is None:
         return None
-    return f"{BAR_MET_WORDS} {paper} {PAPER_WORDS}.{_price_first(paper)}"
+    return f"{BAR_MET_WORDS} {paper} {PAPER_WORDS}."
 
 
 # ── One `next` for a finished run, and for a summary ─────────────────────────────────────────────────────────────
@@ -535,7 +494,6 @@ def run_next(
     recent: RecentRuns | None,
     metrics: Any,
     tried: Any,
-    window: Any,
     backtest_id: Any,
     strategy_id: Any,
     sequence: Any,
@@ -552,7 +510,7 @@ def run_next(
     1. Fees at least the result: the dollar line (and the compare call, when the run joins a set).
     2. A set of runs: the compare call, alone exactly as it has always read; with runs of several strategies in the
        hour, the ``set`` and settings-map sentence after it.
-    3. The strategy's first backtest: the Check, the later half and the paper start.
+    3. The strategy's first backtest: the paper start, and the Check beside it.
     4. A result that meets Keel's bar: the paper start.
     """
     compare = compare_line(recent)
@@ -575,7 +533,6 @@ def run_next(
         tried=tried,
         strategy_id=strategy_id,
         sequence=sequence,
-        window=window,
         total_return=total,
         floor=floor,
         varied=varied,
@@ -811,7 +768,6 @@ def finished_run_next(
         recent=recent,
         metrics=metrics,
         tried=extra.get("tried"),
-        window=extra.get("window"),
         backtest_id=backtest_id,
         strategy_id=strategy_id,
         sequence=sequence,

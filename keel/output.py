@@ -18,6 +18,8 @@ import json
 import sys
 from typing import Any, Callable
 
+from keel.errors import NOTHING_SAID
+
 
 def emit(
     data: Any, fmt: str = "json", columns: list[str] | None = None, *, compact: bool = False
@@ -67,6 +69,9 @@ def emit_error(
         sna = envelope.get("suggested_next_action")
         if isinstance(sna, dict) and sna.get("reason"):
             lines.append(f"  → {sna['reason']}")
+        elif envelope.get("what_was_expected") not in (None, "", NOTHING_SAID):
+            # No tool fixes it, so the envelope has no reason; what to do is here, and was not printed.
+            lines.append(f"  → {envelope['what_was_expected']}")
         nxt = envelope.get("next_call")
         if isinstance(nxt, dict) and nxt.get("tool"):
             # Present only with level 1 on (the refusal shape): the call that would work, as the command.

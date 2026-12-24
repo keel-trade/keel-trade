@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 import pytest
 from click.testing import CliRunner
-
 from keel.cli.main import cli
 from keel.errors import AuthError
 
@@ -58,11 +57,10 @@ def test_login_with_key_flag(runner, isolated_env):
         result = runner.invoke(cli, ["auth", "login", "--key", "sk_abc123"])
     assert result.exit_code == 0
     mock.assert_called_once_with("sk_abc123", api_url=None)
-    assert "prn_X" in result.output
-    assert "trader" in result.output
+    assert "Test Org (trader plan)" in result.output
     # Concise summary, NOT the full /v1/me dump.
     assert "credential_scopes" not in result.output
-    assert "next" in result.output
+    assert "Next:" in result.output
 
 
 def test_login_with_key_and_api_url(runner, isolated_env):
@@ -102,10 +100,9 @@ def test_login_no_flags_invokes_browser_flow(runner, isolated_env):
     kwargs = mock.call_args.kwargs
     assert kwargs["include_live"] is False
     assert kwargs["api_url"] is None
-    # Concise login summary surfaces principal_id, plan, tier, next hint
-    assert "prn_X" in result.output
-    assert "trader" in result.output
-    assert "base" in result.output  # tier (no runner.* in fixture)
+    # At a prompt: whose account, its plan, and nothing about live trading (no runner.* in the fixture).
+    assert "Test Org (trader plan)" in result.output
+    assert "trade live" not in result.output
 
 
 def test_login_summary_marks_live_tier(runner, isolated_env):
@@ -116,7 +113,7 @@ def test_login_summary_marks_live_tier(runner, isolated_env):
     with patch("keel.auth.browser_login", return_value=fixture_with_live):
         result = runner.invoke(cli, ["auth", "login", "--scope", "live"])
     assert result.exit_code == 0
-    assert "live" in result.output  # tier reflects runner.* presence
+    assert "It may trade live" in result.output  # tier reflects runner.* presence
 
 
 def test_login_scope_live_propagates(runner, isolated_env):
@@ -214,7 +211,8 @@ def test_logout_clears_oauth_state(runner, isolated_env):
             client_name="Keel CLI/0.4.0",
         )
     )
-    result = runner.invoke(cli, ["auth", "logout"])
+    with patch("keel.token_store.revoke_login", return_value=True):
+        result = runner.invoke(cli, ["auth", "logout"])
     assert result.exit_code == 0
     config = load_config()
     assert config.api_key is None

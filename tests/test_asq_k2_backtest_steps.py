@@ -32,22 +32,6 @@ _bootstrap()
 ON = _toolsets.Level1State(on=True, capabilities=_toolsets.LEVEL1_CAPABILITIES)
 NOW = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
 A, B, C = (f"str_01{letter * 24}" for letter in "abc")
-WINDOW = {
-    "ran": {
-        "start": "2026-06-01",
-        "end_exclusive": "2026-12-10",
-        "last_bar": "2026-12-09",
-        "days": 192,
-    }
-}
-SHORT_WINDOW = {
-    "ran": {
-        "start": "2026-11-01",
-        "end_exclusive": "2026-12-10",
-        "last_bar": "2026-12-09",
-        "days": 39,
-    }
-}
 GAINED = {"total_return": 12.0, "fees_pct_of_initial": 1.0}
 #: The id of the version the run under test measured (the run detail's ``commit_id``). Review C M4: a paper start
 #: names it, so every arm passes it and the arms that expect no paper start keep their meaning.
@@ -93,12 +77,11 @@ def _recent(rows, *, run="btr_1", strategy=A, limit=steps.RECENT_RUNS_LIMIT):
     )
 
 
-def _next(recent, *, metrics=GAINED, tried=None, window=WINDOW, strategy=A, run="btr_1", **more):
+def _next(recent, *, metrics=GAINED, tried=None, strategy=A, run="btr_1", **more):
     return steps.run_next(
         recent=recent,
         metrics=metrics,
         tried=tried,
-        window=window,
         backtest_id=run,
         strategy_id=strategy,
         sequence=1,
@@ -109,7 +92,7 @@ def _next(recent, *, metrics=GAINED, tried=None, window=WINDOW, strategy=A, run=
 # ── R1: a strategy's first backtest ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_the_first_backtest_names_the_check_the_later_half_and_paper():
+def test_the_first_backtest_names_the_paper_start_then_the_check():
     line = _next(_recent([_row(1, A, 1)]))
     assert line.startswith("First backtest of this strategy. ")
     # The Check in the words its `more` entry has had since round L2 (what it adds, and what planning spends).
@@ -118,23 +101,16 @@ def test_the_first_backtest_names_the_check_the_later_half_and_paper():
         "with where costs break it even (planning spends nothing; only a run of the plan counts toward the studies "
         "allowance)" in line
     )
-    # The later half of the run's own window (192 days: Jun 1 to Dec 10, split at Sep 4), on the same version.
-    assert (
-        f'keel_backtest_run(strategy_id="{A}", version=1, start_date="2026-09-04", end_date="2026-12-10") runs the '
-        "later half of this window alone" in line
-    )
     # The paper start of the version this run measured, named by its id (review C M4: the call without it starts
     # the strategy's newest version, which need not be this one).
     assert f"{PAPER} starts a paper run of that version at live prices" in line
     assert "keel_paper_deploy" not in _next(
         _recent([_row(1, A, 1)]), commit_id=None
     )  # no id, no offer
-    # Three ready calls, in the journey's order.
-    assert (
-        line.index("keel_research_plan(")
-        < line.index("keel_backtest_run(")
-        < line.index("keel_paper_deploy(")
-    )
+    # The start first, the Check an option beside it, and no further test (founder, 2026-12-23). Seed: the Check
+    # offered first reds this.
+    assert line.index("keel_paper_deploy(") < line.index("keel_research_plan(")
+    assert "keel_backtest_run(" not in line and "dry_run" not in line
 
 
 def test_a_strategy_with_an_earlier_run_is_not_its_first_backtest():
@@ -166,8 +142,6 @@ def test_a_full_listing_proves_a_first_backtest_only_by_the_tried_count():
 
 def test_each_first_backtest_part_is_said_only_where_it_applies():
     recent = _recent([_row(1, A, 1)])
-    # A run under 60 days has no halves: no second-window call.
-    assert "keel_backtest_run(" not in _next(recent, window=SHORT_WINDOW)
     # A losing run, and a clock the account's plan does not run on paper, name no paper start.
     assert "keel_paper_deploy" not in _next(
         recent, metrics={"total_return": -4.0, "fees_pct_of_initial": 0.5}
@@ -175,10 +149,10 @@ def test_each_first_backtest_part_is_said_only_where_it_applies():
     assert "keel_paper_deploy" not in _next(
         recent, floor="Paper on Free runs daily; this backtest is 15min."
     )
-    # Research not served: no Check; the other calls stay.
+    # Research not served: no Check; the paper start stays.
     with _toolsets.research_served_context(False):
         line = _next(recent)
-    assert "keel_research_plan" not in line and "keel_backtest_run(" in line
+    assert "keel_research_plan" not in line and "keel_paper_deploy(" in line
     # A variation is not a saved version: no first-backtest line at all.
     assert _next(recent, varied={"set": {"step[2].period": 14}}) is None
 
@@ -404,7 +378,7 @@ def test_a_run_that_meets_the_bar_names_the_paper_start_when_it_is_not_a_first_b
     line = _next(recent, good_result=GOOD)
     assert line == (
         f"This run meets the thresholds in `good_result`. {PAPER} starts a paper run of that version at live "
-        f"prices, with simulated fills. {steps.PRICE_FIRST_WORDS}"
+        f"prices, with simulated fills."
     )
     assert (
         _next(recent, good_result=GOOD, commit_id=None) is None

@@ -283,14 +283,21 @@ def test_d359_the_full_profile_keeps_card_data_out_of_model_context(monkeypatch)
     )  # control: the probe rule still governs other kinds
 
 
-def test_d363_a_check_rows_lens_and_default_ride_the_card_not_model_context(monkeypatch) -> None:
+@pytest.mark.parametrize("level1", (True, False))
+def test_d363_a_check_rows_lens_and_default_ride_the_card_not_model_context(level1) -> None:
     """D-363 (2b) (ENGINE 910e68d3fd): each check row's "stricter · looser" lens and ``bar_default_words`` are the app's
     and the card's. Over CARDUI's real chk_v3 envelope (structured + card merged back, as keel-api served it): the
     lens fields leave structuredContent for ``_meta["keel/card"]`` on the reduced rows, and the read is inside
     8,000 B (it was 8,029). SEED (reversed): ``_CHECK_ROW_CARD`` emptied -> this reds. Control: the row's bar and
-    value words (what a reply quotes) stay in structuredContent."""
-    from keel.tools.outcomes import _channels
+    value words (what a reply quotes) stay in structuredContent, level 1 on (all nine rows) and off (five). SEED
+    (AF F13): ``("page",)`` taken out of either fit order -> that arm reds, the fit moves every row to the card."""
+    from keel.tools.outcomes import _channels, _toolsets
 
+    state = (
+        _toolsets.Level1State(on=True, capabilities=_toolsets.LEVEL1_CAPABILITIES)
+        if level1
+        else _toolsets.LEVEL1_OFF
+    )
     fx = json.loads(
         (Path(__file__).parent / "fixtures" / "cards" / "study" / "study-chk_v3.json").read_text()
     )
@@ -300,8 +307,10 @@ def test_d363_a_check_rows_lens_and_default_ride_the_card_not_model_context(monk
     assert rows and all(
         "stricter" in r and "bar_default_words" in r for r in rows
     )  # not vacuous: ENGINE's fields
-    structured, card = _channels.partition(env, "study")
+    with _toolsets.level1_context(state):
+        structured, card = _channels.partition(env, "study")
     assert _compact(structured) <= 8_000, _compact(structured)
+    assert len(structured["checks"]["rows"]) == (len(rows) if level1 else 5)
     for row in structured["checks"]["rows"]:
         assert not {"stricter", "looser", "bar_default_words"} & set(row), sorted(row)
         assert row.get("bar_words") and row.get("value_words")  # control: what a reply quotes stays

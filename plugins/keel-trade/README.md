@@ -50,18 +50,14 @@ Nine skills that teach Claude how to work with Keel. They are instructions only:
 - `keel-strategy-creation`: Use when the person describes a trading idea and wants it built: to build, make, write or code a strategy, a trading system, a set of rules or a signal ("rank the coins on momentum, long the top two, short the bottom two, only trade when BTC is trending up", "put momentum on one scale at a few speeds", "long when price dips under yesterday's low and comes back"), to rebuild rules from another platform in Keel, or to change the rules of a strategy they saved. Covers writing it in Keel's DSL: finding the parts, reading their contracts, composing a rule no single component does, a clean dry run and the save. Not for a ranking of coins now (screen-creation) or for reading a backtest (backtest-and-analyze).
 - `keel-strategy-fork-and-iterate`: Use when the person names a strategy and asks for a change ("it trades too much", "give it a no-trade band", "size it properly", "no more than 2x", "use 28, make that the new version"), asks whether a setting is right ("is 20 days the right lookback?"), or wants "something tested I can run", a fork, or "like that but ...". Covers the smallest edit that does what they asked, saved as the strategy's next version with the earlier ones kept, or a Library entry or share copied first. Not for a strategy from scratch (strategy-creation).
 
-And the address of Keel's hosted connector, https://mcp.usekeel.io/mcp. You sign in to it with your Keel account. The plugin holds no key. It has no hooks, agents or scripts and runs nothing on your computer.
+And Keel's hosted connector. You sign in to it with your Keel account. The plugin holds no key and runs nothing on your computer.
 
 ## Data
 
-The plugin sends what you ask Claude to do in Keel to your Keel account through mcp.usekeel.io. It stores nothing itself.
+The plugin sends what you ask Claude to do in Keel to your Keel account through Keel's hosted connector, the only server it uses. It stores nothing itself.
 
 It reads and writes your own Keel workspace: strategies, backtests, screens, studies, notes, records and simulated paper runs. It makes a public share link only when you ask for one. Backtests and studies use your plan's allowance. It can read how the strategies you run in Keel are doing, including positions on a Hyperliquid account you linked in Keel. It cannot place real orders or move money.
 
 ## Links
 
-- Documentation: https://usekeel.io/docs/agents/setup
-- Privacy policy: https://usekeel.io/privacy
-- Terms of service: https://usekeel.io/terms
-- Support: https://usekeel.io/contact
-- Source: https://github.com/keel-trade/keel-trade
+The plugin's manifest names Keel's website, documentation, privacy policy, terms of service, support page and source.

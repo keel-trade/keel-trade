@@ -85,7 +85,8 @@ When an agent starts with Keel:
 4. With no strategy idea given, the fastest first result is a Keel Library
    entry: `keel_library_list` (its `sort` and `limit` give a short list),
    `keel_library_fork` with the chosen slug, then `keel_backtest_run` on the
-   new strategy, a finished backtest in three calls. Keel's first prompt
+   new strategy, a finished backtest in three calls. `keel_paper_deploy` on
+   the copy starts it on paper instead: also three calls. Keel's first prompt
    ("Use Keel to pick a strategy from its library, backtest it on the top 10
    Hyperliquid perps, and walk me through the result.") asks for exactly this.
 5. For a strategy idea the person describes, or substantial edits, load the

@@ -123,10 +123,12 @@ def test_seeded_the_listed_adapter_before_q7890_paints_the_os_backdrop(tmp_path,
     the agreeing arms are the control."""
     _browser()
     html = _html(kind, True, monkeypatch)
-    listed_adapter = (
-        REPO / "packages/keel-trade/keel-sdk/keel/widgets/assets/host-adapter-listed.js"
-    ).read_text()
-    assert listed_adapter in html  # non-vacuity: these are the listed directory's legacy bytes
+    from keel.widgets import _served_asset
+
+    listed_adapter = _served_asset("host-adapter-listed.js")
+    assert (
+        listed_adapter and listed_adapter in html
+    )  # non-vacuity: these are the listed directory's legacy bytes
     for old, new in SEEDS:
         assert html.count(old) == 1, old
         html = html.replace(old, new)

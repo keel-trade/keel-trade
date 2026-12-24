@@ -4,8 +4,16 @@
     {
       "contents": [
         {
-          "length": 196234,
+          "length": 118591,
           "meta": {
+            "openai/widgetCSP": {
+              "redirect_domains": [
+                "https://app.usekeel.io",
+                "https://usekeel.io"
+              ]
+            },
+            "openai/widgetDescription": "A card the user sees: the run's headline metrics, its window, the equity and drawdown curve, and a link to the tearsheet.",
+            "openai/widgetDomain": "https://app.usekeel.io",
             "ui": {
               "csp": {
                 "connectDomains": [],
@@ -15,7 +23,7 @@
             }
           },
           "mime_type": "text/html;profile=mcp-app",
-          "sha256": "4abe43bddcada00db294459f7b93e481df19f48a9126439379b65177a6644bb2"
+          "sha256": "b908df6388ee41b89ac949c99259e66e5217d7f89f52635de7ce8cf028791612"
         }
       ],
       "resource": {
@@ -23,6 +31,11 @@
           "fastmcp": {
             "tags": []
           },
+          "openai/widgetCSP": {
+            "redirect_domains": ["https://app.usekeel.io", "https://usekeel.io"]
+          },
+          "openai/widgetDescription": "A card the user sees: the run's headline metrics, its window, the equity and drawdown curve, and a link to the tearsheet.",
+          "openai/widgetDomain": "https://app.usekeel.io",
           "ui": {
             "csp": {
               "connectDomains": [],
@@ -42,7 +55,7 @@
     {
       "contents": [
         {
-          "length": 196234,
+          "length": 118591,
           "meta": {
             "openai/widgetCSP": {
               "connect_domains": [],
@@ -57,7 +70,7 @@
             "openai/widgetPrefersBorder": false
           },
           "mime_type": "text/html+skybridge",
-          "sha256": "4abe43bddcada00db294459f7b93e481df19f48a9126439379b65177a6644bb2"
+          "sha256": "b908df6388ee41b89ac949c99259e66e5217d7f89f52635de7ce8cf028791612"
         }
       ],
       "resource": {
@@ -88,8 +101,16 @@
     {
       "contents": [
         {
-          "length": 194363,
+          "length": 121757,
           "meta": {
+            "openai/widgetCSP": {
+              "redirect_domains": [
+                "https://app.usekeel.io",
+                "https://usekeel.io"
+              ]
+            },
+            "openai/widgetDescription": "A card the user sees: the runs side by side, deltas against the first, overlaid curves, and what differs between them.",
+            "openai/widgetDomain": "https://app.usekeel.io",
             "ui": {
               "csp": {
                 "connectDomains": [],
@@ -99,7 +120,7 @@
             }
           },
           "mime_type": "text/html;profile=mcp-app",
-          "sha256": "037ed8f6c36af9cfc23664a08915e8bf614d5770242721f400b95302aec82c3a"
+          "sha256": "aa7065ddb86db38d9427e6cb318634b2a7bbfa40f5fb228fca30c2d68de65548"
         }
       ],
       "resource": {
@@ -107,6 +128,11 @@
           "fastmcp": {
             "tags": []
           },
+          "openai/widgetCSP": {
+            "redirect_domains": ["https://app.usekeel.io", "https://usekeel.io"]
+          },
+          "openai/widgetDescription": "A card the user sees: the runs side by side, deltas against the first, overlaid curves, and what differs between them.",
+          "openai/widgetDomain": "https://app.usekeel.io",
           "ui": {
             "csp": {
               "connectDomains": [],
@@ -126,7 +152,7 @@
     {
       "contents": [
         {
-          "length": 194363,
+          "length": 121757,
           "meta": {
             "openai/widgetCSP": {
               "connect_domains": [],
@@ -141,7 +167,7 @@
             "openai/widgetPrefersBorder": false
           },
           "mime_type": "text/html+skybridge",
-          "sha256": "037ed8f6c36af9cfc23664a08915e8bf614d5770242721f400b95302aec82c3a"
+          "sha256": "aa7065ddb86db38d9427e6cb318634b2a7bbfa40f5fb228fca30c2d68de65548"
         }
       ],
       "resource": {
@@ -172,8 +198,16 @@
     {
       "contents": [
         {
-          "length": 192524,
+          "length": 122915,
           "meta": {
+            "openai/widgetCSP": {
+              "redirect_domains": [
+                "https://app.usekeel.io",
+                "https://usekeel.io"
+              ]
+            },
+            "openai/widgetDescription": "A card the user sees: the live strategy's current state and how fresh it is.",
+            "openai/widgetDomain": "https://app.usekeel.io",
             "ui": {
               "csp": {
                 "connectDomains": [],
@@ -183,7 +217,7 @@
             }
           },
           "mime_type": "text/html;profile=mcp-app",
-          "sha256": "a6253850db1072633317a29455cc0344b4ef0f063cc238038eef0f7e37c559f8"
+          "sha256": "c4eca02534ee7e3b7e8957b4b3b15183e8d2200c833d8c7d889927f1f0224ec7"
         }
       ],
       "resource": {
@@ -191,6 +225,11 @@
           "fastmcp": {
             "tags": []
           },
+          "openai/widgetCSP": {
+            "redirect_domains": ["https://app.usekeel.io", "https://usekeel.io"]
+          },
+          "openai/widgetDescription": "A card the user sees: the live strategy's current state and how fresh it is.",
+          "openai/widgetDomain": "https://app.usekeel.io",
           "ui": {
             "csp": {
               "connectDomains": [],
@@ -210,7 +249,7 @@
     {
       "contents": [
         {
-          "length": 192524,
+          "length": 122915,
           "meta": {
             "openai/widgetCSP": {
               "connect_domains": [],
@@ -225,7 +264,7 @@
             "openai/widgetPrefersBorder": false
           },
           "mime_type": "text/html+skybridge",
-          "sha256": "a6253850db1072633317a29455cc0344b4ef0f063cc238038eef0f7e37c559f8"
+          "sha256": "c4eca02534ee7e3b7e8957b4b3b15183e8d2200c833d8c7d889927f1f0224ec7"
         }
       ],
       "resource": {
@@ -256,8 +295,16 @@
     {
       "contents": [
         {
-          "length": 250813,
+          "length": 166632,
           "meta": {
+            "openai/widgetCSP": {
+              "redirect_domains": [
+                "https://app.usekeel.io",
+                "https://usekeel.io"
+              ]
+            },
+            "openai/widgetDescription": "A card the user sees: the strategy's block structure, what changed, its latest evidence, and a link to the editor.",
+            "openai/widgetDomain": "https://app.usekeel.io",
             "ui": {
               "csp": {
                 "connectDomains": [],
@@ -267,7 +314,7 @@
             }
           },
           "mime_type": "text/html;profile=mcp-app",
-          "sha256": "26925838ffd3adb467edd3825a797d7489d53f60f6abd6894af64dd05af5c8b1"
+          "sha256": "3b8048fbf902c43ce41dd7910b28e0c6614b4208632d0b319998060e9d795bcd"
         }
       ],
       "resource": {
@@ -275,6 +322,11 @@
           "fastmcp": {
             "tags": []
           },
+          "openai/widgetCSP": {
+            "redirect_domains": ["https://app.usekeel.io", "https://usekeel.io"]
+          },
+          "openai/widgetDescription": "A card the user sees: the strategy's block structure, what changed, its latest evidence, and a link to the editor.",
+          "openai/widgetDomain": "https://app.usekeel.io",
           "ui": {
             "csp": {
               "connectDomains": [],
@@ -294,7 +346,7 @@
     {
       "contents": [
         {
-          "length": 250813,
+          "length": 166632,
           "meta": {
             "openai/widgetCSP": {
               "connect_domains": [],
@@ -309,7 +361,7 @@
             "openai/widgetPrefersBorder": false
           },
           "mime_type": "text/html+skybridge",
-          "sha256": "26925838ffd3adb467edd3825a797d7489d53f60f6abd6894af64dd05af5c8b1"
+          "sha256": "3b8048fbf902c43ce41dd7910b28e0c6614b4208632d0b319998060e9d795bcd"
         }
       ],
       "resource": {
@@ -417,7 +469,7 @@
         "fastmcp": {
           "tags": []
         },
-        "openai/outputTemplate": "ui://keel/cards/compare.openai.html",
+        "openai/outputTemplate": "ui://keel/cards/compare.html",
         "openai/toolInvocation/invoked": "Comparison returned",
         "openai/toolInvocation/invoking": "Comparing runs…",
         "openai/widgetDescription": "A card the user sees: the runs side by side, deltas against the first, overlaid curves, and what differs between them.",
@@ -853,7 +905,7 @@
         "fastmcp": {
           "tags": []
         },
-        "openai/outputTemplate": "ui://keel/cards/backtest.openai.html",
+        "openai/outputTemplate": "ui://keel/cards/backtest.html",
         "openai/toolInvocation/invoked": "Backtest returned",
         "openai/toolInvocation/invoking": "Running backtest…",
         "openai/widgetDescription": "A card the user sees: the run's headline metrics, its window, the equity and drawdown curve, and a link to the tearsheet.",
@@ -1678,7 +1730,7 @@
         "fastmcp": {
           "tags": []
         },
-        "openai/outputTemplate": "ui://keel/cards/backtest.openai.html",
+        "openai/outputTemplate": "ui://keel/cards/backtest.html",
         "openai/toolInvocation/invoked": "Result returned",
         "openai/toolInvocation/invoking": "Reading the result…",
         "openai/widgetDescription": "A card the user sees: the run's headline metrics, its window, the equity and drawdown curve, and a link to the tearsheet.",
@@ -2460,7 +2512,7 @@
         "fastmcp": {
           "tags": []
         },
-        "openai/outputTemplate": "ui://keel/cards/backtest.openai.html",
+        "openai/outputTemplate": "ui://keel/cards/backtest.html",
         "openai/toolInvocation/invoked": "Watch returned",
         "openai/toolInvocation/invoking": "Checking the run…",
         "openai/widgetDescription": "A card the user sees: the run's headline metrics, its window, the equity and drawdown curve, and a link to the tearsheet.",
@@ -3549,7 +3601,7 @@
         "fastmcp": {
           "tags": []
         },
-        "openai/outputTemplate": "ui://keel/cards/strategy.openai.html",
+        "openai/outputTemplate": "ui://keel/cards/strategy.html",
         "openai/toolInvocation/invoked": "Fork returned",
         "openai/toolInvocation/invoking": "Forking from the library…",
         "openai/widgetDescription": "A card the user sees: the strategy's block structure, what changed, its latest evidence, and a link to the editor.",
@@ -4387,7 +4439,7 @@
         "fastmcp": {
           "tags": []
         },
-        "openai/outputTemplate": "ui://keel/cards/live.openai.html",
+        "openai/outputTemplate": "ui://keel/cards/live.html",
         "openai/toolInvocation/invoked": "Live view returned",
         "openai/toolInvocation/invoking": "Reading live state…",
         "openai/widgetDescription": "A card the user sees: the live strategy's current state and how fresh it is.",
@@ -4580,7 +4632,7 @@
         "fastmcp": {
           "tags": []
         },
-        "openai/outputTemplate": "ui://keel/cards/strategy.openai.html",
+        "openai/outputTemplate": "ui://keel/cards/strategy.html",
         "openai/toolInvocation/invoked": "Compose returned",
         "openai/toolInvocation/invoking": "Composing…",
         "openai/widgetDescription": "A card the user sees: the strategy's block structure, what changed, its latest evidence, and a link to the editor.",
@@ -5029,7 +5081,7 @@
         "fastmcp": {
           "tags": []
         },
-        "openai/outputTemplate": "ui://keel/cards/strategy.openai.html",
+        "openai/outputTemplate": "ui://keel/cards/strategy.html",
         "openai/toolInvocation/invoked": "Diff returned",
         "openai/toolInvocation/invoking": "Comparing versions…",
         "openai/widgetDescription": "A card the user sees: the strategy's block structure, what changed, its latest evidence, and a link to the editor.",
@@ -5433,7 +5485,7 @@
         "fastmcp": {
           "tags": []
         },
-        "openai/outputTemplate": "ui://keel/cards/strategy.openai.html",
+        "openai/outputTemplate": "ui://keel/cards/strategy.html",
         "openai/toolInvocation/invoked": "Fork returned",
         "openai/toolInvocation/invoking": "Forking…",
         "openai/widgetDescription": "A card the user sees: the strategy's block structure, what changed, its latest evidence, and a link to the editor.",
@@ -5850,7 +5902,7 @@
         "fastmcp": {
           "tags": []
         },
-        "openai/outputTemplate": "ui://keel/cards/strategy.openai.html",
+        "openai/outputTemplate": "ui://keel/cards/strategy.html",
         "openai/toolInvocation/invoked": "Strategy returned",
         "openai/toolInvocation/invoking": "Reading the strategy…",
         "openai/widgetDescription": "A card the user sees: the strategy's block structure, what changed, its latest evidence, and a link to the editor.",
